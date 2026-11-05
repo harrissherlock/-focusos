@@ -25,7 +25,7 @@ test('任务创建、编辑、完成、搜索、刷新与删除', async ({ page 
   await page.goto('/');
   await page.getByRole('button', { name: '新建任务' }).first().click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('textbox').fill(title);
+  await dialog.getByRole('textbox', { name: '任务名称' }).fill(title);
   await dialog.getByRole('button', { name: '创建' }).click();
   await expect(dialog).toBeHidden();
 
@@ -66,7 +66,7 @@ test('项目与目标创建、进度更新及删除', async ({ page }, testInfo)
   }
   await page.getByRole('navigation').getByRole('button', { name: '我的项目' }).click();
   await page.getByRole('button', { name: '新建项目' }).click();
-  await page.getByRole('dialog').getByRole('textbox').fill(projectName);
+  await page.getByRole('dialog').getByRole('textbox', { name: '项目名称' }).fill(projectName);
   await page.getByRole('dialog').getByRole('button', { name: '创建' }).click();
   const project = page.locator('.project-card').filter({ hasText: projectName });
   await expect(project).toBeVisible();
@@ -76,7 +76,7 @@ test('项目与目标创建、进度更新及删除', async ({ page }, testInfo)
   }
   await page.getByRole('navigation').getByRole('button', { name: '目标追踪' }).click();
   await page.getByRole('button', { name: '新建目标' }).click();
-  await page.getByRole('dialog').getByRole('textbox').fill(goalName);
+  await page.getByRole('dialog').getByRole('textbox', { name: '目标名称' }).fill(goalName);
   await page.getByRole('dialog').getByRole('combobox', { name: '关联项目' }).selectOption({ label: projectName });
   await page.getByRole('dialog').getByRole('button', { name: '创建' }).click();
   const goal = page.locator('.project-card').filter({ hasText: goalName });
