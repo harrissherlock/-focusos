@@ -19,7 +19,7 @@ test('首页、导航及页面截图', async ({ page }, testInfo) => {
   await testInfo.attach('insights', { path: testInfo.outputPath('insights.png'), contentType: 'image/png' });
 });
 
-test('任务创建、编辑、完成、搜索、刷新与删除', async ({ page }) => {
+test('任务创建、编辑、完成、搜索、刷新与删除', async ({ page }, testInfo) => {
   const title = '自动测试任务 ' + Date.now();
   const revised = title + ' 已修改';
   await page.goto('/');
@@ -44,6 +44,10 @@ test('任务创建、编辑、完成、搜索、刷新与删除', async ({ page 
   await task.getByRole('button', { name: '切换完成状态' }).click();
   await expect(task).toHaveClass(/is-done/);
   await page.reload();
+  if (testInfo.project.name.startsWith('mobile')) {
+    await page.getByRole('button', { name: '打开导航' }).click();
+  }
+  await page.getByRole('navigation').getByRole('button', { name: '任务管理' }).click();
   await page.getByRole('textbox', { name: '搜索任务' }).fill(revised);
   const persisted = page.locator('.task-row').filter({ hasText: revised });
   await expect(persisted).toHaveClass(/is-done/);
@@ -82,6 +86,10 @@ test('项目与目标创建、进度更新及删除', async ({ page }, testInfo)
   await goal.locator('input[type=range]').press('ArrowRight');
   await expect(goal).toContainText('55%');
   await page.reload();
+  if (testInfo.project.name.startsWith('mobile')) {
+    await page.getByRole('button', { name: '打开导航' }).click();
+  }
+  await page.getByRole('navigation').getByRole('button', { name: '目标追踪' }).click();
   await expect(page.locator('.project-card').filter({ hasText: goalName })).toContainText('55%');
 
   page.once('dialog', dialog => dialog.accept());
