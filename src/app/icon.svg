@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="FocusOS">
+  <rect width="64" height="64" rx="14" fill="#191b30"/>
+  <g stroke="#afa5ff" stroke-width="6" stroke-linecap="round">
+    <path d="M32 13v38"/>
+    <path d="M16.5 21.5l31 21"/>
+    <path d="M47.5 21.5l-31 21"/>
+  </g>
+</svg>
