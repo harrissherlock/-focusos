@@ -1,118 +1,87 @@
 'use client';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { LayoutDashboard, Target, CalendarDays, ChartNoAxesCombined, CheckCircle2, Plus, Circle, Trash2, Pencil, Check, X, Sparkles, ArrowUpRight, ListTodo, FolderKanban, Search, Menu, ChevronLeft, ChevronRight, Flame, Clock3, SlidersHorizontal, Sun, MoreHorizontal } from 'lucide-react';
 
-import { useCallback, useEffect, useState } from 'react';
-import {
-  LayoutDashboard, Target, CalendarDays, ChartNoAxesCombined,
-  CheckCircle2, Plus, Circle, Trash2, Pencil, Check, X, Sparkles,
-  ArrowUpRight, ListTodo
-} from 'lucide-react';
-
-type Task = { id: string; title: string; status: string; priority: string };
+type Task = { id: string; title: string; status: string; priority: string; projectId?: string | null; dueAt?: string | null; createdAt: string };
+type Project = { id: string; name: string; description?: string | null; color: string; tasks: { id: string; status: string }[]; goals: { id: string }[] };
+type Goal = { id: string; title: string; progress: number; targetDate?: string | null; projectId?: string | null; project?: { name: string; color: string } | null };
+type View = 'dashboard' | 'tasks' | 'projects' | 'goals' | 'calendar' | 'insights';
 type Filter = 'ALL' | 'TODO' | 'DONE';
-const priorityLabel: Record<string, string> = { LOW: '低', MEDIUM: '中', HIGH: '高' };
+const pLabel: Record<string,string> = { HIGH: '高优先级', MEDIUM: '中优先级', LOW: '低优先级' };
+const dayLabels = ['日','一','二','三','四','五','六'];
+function dateKey(d: Date) { return [d.getFullYear(), String(d.getMonth()+1).padStart(2,'0'), String(d.getDate()).padStart(2,'0')].join('-'); }
+function localDate(s: string) { return new Date(s+'T12:00:00'); }
 
 export default function Home() {
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [title, setTitle] = useState('');
-  const [priority, setPriority] = useState('MEDIUM');
-  const [filter, setFilter] = useState<Filter>('ALL');
-  const [editing, setEditing] = useState<string | null>(null);
-  const [draft, setDraft] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-
-  const refresh = useCallback(async () => {
-    try {
-      const res = await fetch('/api/tasks', { cache: 'no-store' });
-      if (!res.ok) throw new Error('无法读取任务');
-      setTasks(await res.json());
-      setError('');
-    } catch (e) { setError(e instanceof Error ? e.message : '请求失败'); }
-  }, []);
-  useEffect(() => { void refresh(); }, [refresh]);
-
-  async function request(url: string, method: string, body?: object) {
-    setBusy(true);
-    try {
-      const response = await fetch(url, {
-        method, headers: { 'Content-Type': 'application/json' },
-        ...(body ? { body: JSON.stringify(body) } : {}),
-      });
-      if (!response.ok) {
-        const result = await response.json().catch(() => ({}));
-        throw new Error(result.error || '操作失败');
-      }
-      await refresh();
-      return true;
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '操作失败');
-      return false;
-    } finally { setBusy(false); }
-  }
-
-  async function add(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (!title.trim()) return;
-    if (await request('/api/tasks', 'POST', { title: title.trim(), priority })) setTitle('');
-  }
-  const done = tasks.filter(t => t.status === 'DONE').length;
-  const remaining = tasks.length - done;
-  const completion = tasks.length ? Math.round(done / tasks.length * 100) : 0;
-  const visibleTasks = tasks.filter(t => filter === 'ALL' || t.status === filter);
-
-  return <div className="shell">
-    <aside className="sidebar">
-      <div className="brand"><span className="brandIcon">✳</span><span>FocusOS</span></div>
-      <div className="sideLabel">工作空间</div>
-      <div className="nav active"><LayoutDashboard size={18}/><span>总览</span></div>
-      <div className="nav"><ListTodo size={18}/><span>任务清单</span></div>
-      <div className="nav disabled"><Target size={18}/><span>目标与项目</span><small>即将推出</small></div>
-      <div className="nav disabled"><CalendarDays size={18}/><span>日历</span><small>即将推出</small></div>
-      <div className="nav disabled"><ChartNoAxesCombined size={18}/><span>数据分析</span><small>即将推出</small></div>
-      <div className="sidefoot">个人工作空间 · v0.1</div>
-    </aside>
-    <main className="main">
-      <header>
-        <div><div className="eyebrow"><Sparkles size={13}/> YOUR PERSONAL WORKSPACE</div>
-          <h1>让每一天，都更进一步。</h1>
-          <p className="muted">专注重要的事情，持续记录自己的成长。</p></div>
-        <div className="avatar" aria-label="个人工作台">F</div>
-      </header>
-      <section className="intro">
-        <div><span className="introTag">今日聚焦 <ArrowUpRight size={15}/></span>
-          <h2>从一件小事开始，积累看得见的进步。</h2>
-          <p>安排任务，查看进度，把注意力留给真正重要的目标。</p></div>
-        <div className="introArt"><span>{completion}%</span><small>当前完成率</small></div>
-      </section>
-      <div className="stats">
-        <section className="stat"><div className="statHead">任务总数 <ListTodo size={19}/></div><strong>{tasks.length}</strong><small>所有已记录的任务</small></section>
-        <section className="stat"><div className="statHead">待完成 <Circle size={19}/></div><strong>{remaining}</strong><small>选择下一件重要的事</small></section>
-        <section className="stat"><div className="statHead">已完成 <CheckCircle2 size={19}/></div><strong>{done}</strong><small>每一次完成都值得记录</small></section>
-      </div>
-      <section className="panel">
-        <div className="panelhead"><div><div className="eyebrow">YOUR TASKS</div><h2>任务清单</h2><p className="muted">轻松管理今天和未来的计划。</p></div><span className="progressText">{completion}% 已完成</span></div>
-        <div className="progressTrack"><div style={{ width: completion + '%' }}/></div>
-        <form onSubmit={add} className="taskform">
-          <input aria-label="任务标题" value={title} onChange={e=>setTitle(e.target.value)} placeholder="添加一项新任务..." maxLength={200}/>
-          <select aria-label="优先级" value={priority} onChange={e=>setPriority(e.target.value)}><option value="LOW">低优先级</option><option value="MEDIUM">中优先级</option><option value="HIGH">高优先级</option></select>
-          <button disabled={busy || !title.trim()}><Plus size={17}/> 添加任务</button>
-        </form>
-        {error && <div role="alert" className="error">{error}</div>}
-        <div className="filters">{(['ALL','TODO','DONE'] as const).map(f=><button key={f} type="button" className={filter===f?'selected':''} onClick={()=>setFilter(f)}>{f==='ALL'?'全部':f==='TODO'?'待完成':'已完成'}</button>)}</div>
-        <div className="tasks">{visibleTasks.length===0?<div className="empty">这里还没有任务。写下你准备完成的第一件事吧。</div>:visibleTasks.map(t=>
-          <div className={'task '+(t.status==='DONE'?'completed':'')} key={t.id}>
-            <button title={t.status==='DONE'?'标记待完成':'标记已完成'} aria-label={t.status==='DONE'?'标记待完成':'标记已完成'} disabled={busy} className="iconButton tick" onClick={()=>void request('/api/tasks/'+t.id,'PATCH',{status:t.status==='DONE'?'TODO':'DONE'})}>{t.status==='DONE'?<CheckCircle2 size={21}/>:<Circle size={21}/>}</button>
-            {editing===t.id ? <form className="editForm" onSubmit={async e=>{e.preventDefault();if(await request('/api/tasks/'+t.id,'PATCH',{title:draft}))setEditing(null);}}>
-              <input aria-label="修改任务名称" value={draft} onChange={e=>setDraft(e.target.value)} maxLength={200} autoFocus/>
-              <button disabled={busy || !draft.trim()} aria-label="保存"><Check size={17}/></button>
-              <button type="button" aria-label="取消" onClick={()=>setEditing(null)}><X size={17}/></button>
-            </form> : <span className="taskTitle">{t.title}</span>}
-            <span className={'priority '+t.priority.toLowerCase()}>{priorityLabel[t.priority]||t.priority}</span>
-            {editing!==t.id && <button disabled={busy} className="iconButton" title="编辑" aria-label="编辑" onClick={()=>{setEditing(t.id);setDraft(t.title);}}><Pencil size={16}/></button>}
-            <button disabled={busy} className="iconButton" title="删除" aria-label="删除" onClick={()=>{if(window.confirm('确定删除这项任务吗？'))void request('/api/tasks/'+t.id,'DELETE');}}><Trash2 size={16}/></button>
-          </div>)}</div>
-      </section>
-      <footer>FocusOS · Build your days with intention</footer>
-    </main>
-  </div>;
+ const [tasks,setTasks]=useState<Task[]>([]), [projects,setProjects]=useState<Project[]>([]), [goals,setGoals]=useState<Goal[]>([]);
+ const [view,setView]=useState<View>('dashboard'), [filter,setFilter]=useState<Filter>('ALL'), [search,setSearch]=useState('');
+ const [modal,setModal]=useState<'task'|'project'|'goal'|null>(null), [title,setTitle]=useState(''), [priority,setPriority]=useState('MEDIUM'), [due,setDue]=useState(''), [projectId,setProjectId]=useState(''), [color,setColor]=useState('#8072d8');
+ const [edit,setEdit]=useState<string|null>(null), [draft,setDraft]=useState(''), [busy,setBusy]=useState(false), [error,setError]=useState(''), [mobileNav,setMobileNav]=useState(false);
+ const [month,setMonth]=useState(()=>new Date(new Date().getFullYear(),new Date().getMonth(),1));
+ const today=new Date(), todayKey=dateKey(today);
+ const refresh=useCallback(async()=>{
+  try { const res=await Promise.all(['/api/tasks','/api/projects','/api/goals'].map(url=>fetch(url,{cache:'no-store'})));
+   if(res.some(r=>!r.ok))throw new Error('数据加载失败');
+   const [t,p,g]=await Promise.all(res.map(r=>r.json()));setTasks(t);setProjects(p);setGoals(g);setError('');
+  } catch(e){setError(e instanceof Error?e.message:'加载失败');}
+ },[]);
+ useEffect(()=>{void refresh();},[refresh]);
+ async function request(url:string,method:string,body?:object){
+  setBusy(true);try{const r=await fetch(url,{method,headers:{'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+   if(!r.ok){const v=await r.json().catch(()=>({}));throw new Error(v.error||'操作失败');}await refresh();return true;
+  }catch(e){setError(e instanceof Error?e.message:'操作失败');return false;}finally{setBusy(false);}
+ }
+ function open(kind:'task'|'project'|'goal'){setModal(kind);setTitle('');setDue('');setPriority('MEDIUM');setProjectId('');setColor('#8072d8');setError('');}
+ async function submit(e:React.FormEvent){e.preventDefault();if(!title.trim())return;
+  const url=modal==='task'?'/api/tasks':modal==='project'?'/api/projects':'/api/goals';
+  const body=modal==='task'?{title:title.trim(),priority,dueAt:due?new Date(due+'T12:00:00').toISOString():null,projectId:projectId||null}:modal==='project'?{name:title.trim(),color}:{title:title.trim(),projectId:projectId||null,targetDate:due?new Date(due+'T12:00:00').toISOString():null};
+  if(await request(url,'POST',body))setModal(null);
+ }
+ const completed=tasks.filter(t=>t.status==='DONE').length, pending=tasks.length-completed, rate=tasks.length?Math.round(completed/tasks.length*100):0;
+ const overdue=tasks.filter(t=>t.status!=='DONE'&&t.dueAt&&dateKey(new Date(t.dueAt))<todayKey).length;
+ const dueToday=tasks.filter(t=>t.status!=='DONE'&&t.dueAt&&dateKey(new Date(t.dueAt))===todayKey).length;
+ const visible=tasks.filter(t=>(filter==='ALL'||t.status===filter)&&t.title.toLowerCase().includes(search.toLowerCase()));
+ const upcoming=tasks.filter(t=>t.status!=='DONE').sort((a,b)=>(a.dueAt||'9999').localeCompare(b.dueAt||'9999')).slice(0,5);
+ const monthCells=useMemo(()=>{const start=new Date(month.getFullYear(),month.getMonth(),1),offset=start.getDay(),length=new Date(month.getFullYear(),month.getMonth()+1,0).getDate();return Array.from({length:Math.ceil((offset+length)/7)*7},(_,i)=>{const d=new Date(start);d.setDate(i-offset+1);return d;});},[month]);
+ const nav:[View,string,React.ElementType][]=[['dashboard','工作台',LayoutDashboard],['tasks','任务管理',ListTodo],['projects','我的项目',FolderKanban],['goals','目标追踪',Target],['calendar','日历计划',CalendarDays],['insights','数据统计',ChartNoAxesCombined]];
+ const taskList=(items:Task[],compact=false)=><div className="task-list">{items.length===0?<div className="empty">暂无任务，点击右上角添加一项计划。</div>:items.map(t=><div className={'task-row '+(t.status==='DONE'?'is-done':'')} key={t.id}>
+  <button className="check-button" disabled={busy} aria-label="切换完成状态" onClick={()=>void request('/api/tasks/'+t.id,'PATCH',{status:t.status==='DONE'?'TODO':'DONE'})}>{t.status==='DONE'?<CheckCircle2 size={21}/>:<Circle size={21}/>}</button>
+  <div className="task-info">{edit===t.id?<form className="edit-inline" onSubmit={async e=>{e.preventDefault();if(await request('/api/tasks/'+t.id,'PATCH',{title:draft}))setEdit(null);}}><input autoFocus value={draft} onChange={e=>setDraft(e.target.value)} maxLength={200}/><button aria-label="保存" disabled={busy||!draft.trim()}><Check size={16}/></button><button type="button" aria-label="取消" onClick={()=>setEdit(null)}><X size={16}/></button></form>:<span className="task-name">{t.title}</span>}
+  <div className="task-meta"><span className={'priority-dot '+t.priority.toLowerCase()}></span>{pLabel[t.priority]}{t.dueAt&&<span> · {new Date(t.dueAt).toLocaleDateString('zh-CN',{month:'short',day:'numeric'})}</span>}{t.projectId&&<span> · {projects.find(p=>p.id===t.projectId)?.name||'项目'}</span>}</div></div>
+  {!compact&&<button className="icon-action" title="编辑" onClick={()=>{setEdit(t.id);setDraft(t.title);}}><Pencil size={15}/></button>}
+  <button className="icon-action" title="删除" disabled={busy} onClick={()=>{if(window.confirm('确定删除任务？'))void request('/api/tasks/'+t.id,'DELETE');}}><Trash2 size={15}/></button>
+ </div>)}</div>;
+ const calendar=(small=false)=><div className={'calendar '+(small?'calendar-small':'')}>
+  <div className="calendar-head"><strong>{month.getFullYear()} 年 {month.getMonth()+1} 月</strong><div><button aria-label="上个月" onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()-1,1))}><ChevronLeft size={17}/></button><button aria-label="下个月" onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()+1,1))}><ChevronRight size={17}/></button></div></div>
+  <div className="calendar-grid">{dayLabels.map((d,i)=><div className="weekday" key={i}>{d}</div>)}{monthCells.map((d,i)=>{const key=dateKey(d),count=tasks.filter(t=>t.dueAt&&dateKey(new Date(t.dueAt))===key).length;return <div key={i} className={'calendar-day '+(d.getMonth()!==month.getMonth()?'outside ':'')+(key===todayKey?'today':'')} title={count?key+' · '+count+' 项任务':key}><span>{d.getDate()}</span>{count>0&&<i>{small?'•':count+' 项'}</i>}</div>;})}</div>
+ </div>;
+ return <div className="app-shell">
+ <aside className={'sidebar '+(mobileNav?'mobile-open':'')}>
+  <div className="logo"><div className="logo-mark">✳</div><div>Focus<span>OS</span><small>PERSONAL WORKSPACE</small></div></div>
+  <div className="nav-caption">工作空间</div><nav>{nav.map(([id,label,Icon])=><button key={id} className={'nav-item '+(view===id?'active':'')} onClick={()=>{setView(id);setMobileNav(false);setSearch('');}}><Icon size={19}/><span>{label}</span>{view===id&&<span className="active-indicator"/>}</button>)}</nav>
+  <div className="sidebar-bottom"><div className="sidebar-note"><Sparkles size={18}/><strong>持续前进</strong><p>将每一个小目标，变成看得见的成长。</p></div><div className="profile"><div className="profile-avatar">F</div><div><strong>个人空间</strong><small>FocusOS v0.2</small></div><MoreHorizontal size={18}/></div></div>
+ </aside>
+ {mobileNav&&<button className="mobile-overlay" aria-label="关闭导航" onClick={()=>setMobileNav(false)}/>}
+ <main className="main-area">
+  <div className="topbar"><div className="top-left"><button className="menu-button" aria-label="打开导航" onClick={()=>setMobileNav(true)}><Menu size={22}/></button><span>工作空间</span><span className="crumb">/</span><strong>{nav.find(n=>n[0]===view)?.[1]}</strong></div><div className="top-actions"><span className="today-pill"><Sun size={15}/> {today.toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'short'})}</span><div className="top-avatar">F</div></div></div>
+  <div className="content">
+   {error&&<div className="error-banner" role="alert">{error}<button onClick={()=>setError('')} aria-label="关闭"><X size={16}/></button></div>}
+   {view==='dashboard'&&<>
+    <div className="page-title"><div><span className="overline">YOUR DAILY OVERVIEW</span><h1>你好，今天也要保持专注 <span>✦</span></h1><p>把时间花在重要的事情上，让每一天都更有意义。</p></div><button className="primary-button" onClick={()=>open('task')}><Plus size={17}/> 新建任务</button></div>
+    <section className="hero"><div className="hero-content"><div className="hero-tag"><Sparkles size={14}/> 今日灵感</div><h2>小小的进步，<br/>也能带来大大的改变。</h2><p>每完成一项计划，你都在离目标更近一步。</p><button onClick={()=>setView('tasks')}>查看我的任务 <ArrowUpRight size={16}/></button></div><div className="hero-graphic"><div className="orbit orbit-a"/><div className="orbit orbit-b"/><div className="hero-sun">✳</div><div className="hero-mini">FOCUS<br/>ON YOU</div></div></section>
+    <div className="metrics"><div className="metric-card"><div className="metric-top"><span>任务总数</span><div className="metric-icon purple"><ListTodo size={19}/></div></div><strong>{tasks.length}<small>项</small></strong><p>所有已创建的任务</p></div><div className="metric-card"><div className="metric-top"><span>待完成任务</span><div className="metric-icon orange"><Clock3 size={19}/></div></div><strong>{pending}<small>项</small></strong><p>{overdue?overdue+' 项已超过截止日期':'继续保持良好节奏'}</p></div><div className="metric-card"><div className="metric-top"><span>已完成任务</span><div className="metric-icon green"><CheckCircle2 size={19}/></div></div><strong>{completed}<small>项</small></strong><p>每一项完成都值得记录</p></div><div className="metric-card"><div className="metric-top"><span>整体完成率</span><div className="metric-icon blue"><ChartNoAxesCombined size={19}/></div></div><strong>{rate}<small>%</small></strong><div className="tiny-progress"><i style={{width:rate+'%'}}/></div></div></div>
+    <div className="dashboard-grid"><section className="surface task-panel"><div className="section-head"><div><span className="overline">STAY ON TRACK</span><h3>待办事项</h3></div><button className="text-button" onClick={()=>setView('tasks')}>查看全部 <ArrowUpRight size={16}/></button></div>{taskList(upcoming,true)}<button className="add-line" onClick={()=>open('task')}><Plus size={16}/> 添加新任务</button></section>
+    <section className="surface calendar-panel"><div className="section-head"><div><span className="overline">PLAN YOUR TIME</span><h3>日历计划</h3></div><button className="icon-action" onClick={()=>setView('calendar')} title="打开日历"><ArrowUpRight size={17}/></button></div>{calendar(true)}</section>
+    <section className="surface goal-panel"><div className="section-head"><div><span className="overline">KEEP GROWING</span><h3>我的目标</h3></div><button className="text-button" onClick={()=>setView('goals')}>查看全部 <ArrowUpRight size={16}/></button></div>{goals.length?goals.slice(0,3).map(g=><div className="goal-row" key={g.id}><div className="goal-row-top"><strong>{g.title}</strong><span>{g.progress}%</span></div><div className="progress-track"><i style={{width:g.progress+'%'}}/></div></div>):<div className="empty compact-empty">创建一个目标，开始记录成长。</div>}<button className="add-line" onClick={()=>open('goal')}><Plus size={16}/> 创建新目标</button></section>
+    <section className="surface focus-panel"><div className="focus-head"><div className="focus-icon"><Flame size={22}/></div><div><span className="overline">TODAY'S MOMENTUM</span><h3>今日概览</h3></div></div><div className="focus-numbers"><strong>{dueToday}</strong><span>项任务今天到期</span></div><div className="focus-divider"/><div className="focus-numbers"><strong>{projects.length}</strong><span>个正在管理的项目</span></div><button className="focus-link" onClick={()=>setView('projects')}>管理我的项目 <ArrowUpRight size={16}/></button></section></div>
+   </>}
+   {view==='tasks'&&<><div className="page-title"><div><span className="overline">ORGANIZE YOUR DAY</span><h1>任务管理</h1><p>记录每一件重要的事，按照自己的节奏完成。</p></div><button className="primary-button" onClick={()=>open('task')}><Plus size={17}/> 新建任务</button></div><section className="surface full-panel"><div className="toolbar"><div className="search-box"><Search size={17}/><input aria-label="搜索任务" placeholder="搜索任务..." value={search} onChange={e=>setSearch(e.target.value)}/></div><div className="filter-tabs"><SlidersHorizontal size={16}/>{(['ALL','TODO','DONE'] as const).map(f=><button className={filter===f?'chosen':''} key={f} onClick={()=>setFilter(f)}>{f==='ALL'?'全部':f==='TODO'?'待完成':'已完成'}</button>)}</div></div>{taskList(visible)}</section></>}
+   {view==='projects'&&<><div className="page-title"><div><span className="overline">YOUR WORKSPACES</span><h1>我的项目</h1><p>将相关任务集中管理，清晰掌握每个项目的进展。</p></div><button className="primary-button" onClick={()=>open('project')}><Plus size={17}/> 新建项目</button></div><div className="project-grid">{projects.map(p=>{const total=p.tasks.length,done=p.tasks.filter(t=>t.status==='DONE').length,percent=total?Math.round(done/total*100):0;return <article className="surface project-card" key={p.id}><div className="project-card-head"><span className="project-symbol" style={{background:p.color+'20',color:p.color}}><FolderKanban size={23}/></span><button className="icon-action" title="删除项目" onClick={()=>{if(window.confirm('删除项目？其任务会保留。'))void request('/api/projects/'+p.id,'DELETE');}}><Trash2 size={16}/></button></div><h3>{p.name}</h3><p>{p.description||'持续推进，积累每一步的成果。'}</p><div className="goal-row-top"><span>{done}/{total} 项任务完成</span><strong>{percent}%</strong></div><div className="progress-track"><i style={{width:percent+'%',background:p.color}}/></div></article>;})}<button className="create-card" onClick={()=>open('project')}><Plus size={25}/><strong>创建新项目</strong><span>将想法整理为行动计划</span></button></div></>}
+   {view==='goals'&&<><div className="page-title"><div><span className="overline">MAKE IT HAPPEN</span><h1>目标追踪</h1><p>明确方向，持续更新每个目标的完成进度。</p></div><button className="primary-button" onClick={()=>open('goal')}><Plus size={17}/> 新建目标</button></div><div className="project-grid">{goals.map(g=><article className="surface project-card" key={g.id}><div className="project-card-head"><span className="project-symbol"><Target size={23}/></span><button className="icon-action" title="删除目标" onClick={()=>{if(window.confirm('确定删除目标？'))void request('/api/goals/'+g.id,'DELETE');}}><Trash2 size={16}/></button></div><h3>{g.title}</h3><p>{g.project?.name||'个人目标'}{g.targetDate?' · 截止 '+new Date(g.targetDate).toLocaleDateString('zh-CN'):''}</p><div className="goal-row-top"><span>当前完成进度</span><strong>{g.progress}%</strong></div><input className="goal-slider" type="range" min="0" max="100" step="5" value={g.progress} aria-label={'调整'+g.title+'的进度'} onChange={e=>setGoals(old=>old.map(v=>v.id===g.id?{...v,progress:Number(e.target.value)}:v))} onPointerUp={e=>void request('/api/goals/'+g.id,'PATCH',{progress:Number(e.currentTarget.value)})} onKeyUp={e=>void request('/api/goals/'+g.id,'PATCH',{progress:Number(e.currentTarget.value)})}/></article>)}<button className="create-card" onClick={()=>open('goal')}><Plus size={25}/><strong>添加新目标</strong><span>记录你的下一段成长旅程</span></button></div></>}
+   {view==='calendar'&&<><div className="page-title"><div><span className="overline">YOUR MONTH AT A GLANCE</span><h1>日历计划</h1><p>根据截止日期查看任务，合理安排每天的时间。</p></div><button className="primary-button" onClick={()=>open('task')}><Plus size={17}/> 安排任务</button></div><section className="surface full-panel">{calendar()}<div className="calendar-legend"><span><i/> 带标记的日期有已安排任务</span></div></section></>}
+   {view==='insights'&&<><div className="page-title"><div><span className="overline">REFLECT & IMPROVE</span><h1>数据统计</h1><p>用实际完成情况了解自己的工作节奏。</p></div></div><div className="metrics insights-metrics"><div className="metric-card"><span>总任务</span><strong>{tasks.length}</strong></div><div className="metric-card"><span>已完成</span><strong>{completed}</strong></div><div className="metric-card"><span>待完成</span><strong>{pending}</strong></div><div className="metric-card"><span>完成率</span><strong>{rate}%</strong></div></div><div className="insights-grid"><section className="surface insights-card"><h3>任务状态分布</h3><div className="donut" style={{background:'conic-gradient(#8a7ce2 '+rate+'%, #eae7f5 '+rate+'%)'}}><div><strong>{rate}%</strong><span>完成率</span></div></div><div className="legend"><span><i className="legend-purple"/>已完成 {completed}</span><span><i className="legend-gray"/>待完成 {pending}</span></div></section><section className="surface insights-card"><h3>优先级分布</h3>{(['HIGH','MEDIUM','LOW'] as const).map(p=>{const count=tasks.filter(t=>t.priority===p).length;return <div className="insight-bar" key={p}><div><span>{pLabel[p]}</span><strong>{count} 项</strong></div><div className="progress-track"><i style={{width:(tasks.length?count/tasks.length*100:0)+'%'}}/></div></div>})}</section></div></>}
+  </div>
+ </main>
+ {modal&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(null);}}><div className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-head"><div><span className="overline">CREATE SOMETHING NEW</span><h3 id="modal-title">{modal==='task'?'新建任务':modal==='project'?'新建项目':'新建目标'}</h3></div><button className="icon-action" onClick={()=>setModal(null)} aria-label="关闭"><X size={20}/></button></div><form onSubmit={submit}><label>{modal==='task'?'任务名称':modal==='project'?'项目名称':'目标名称'}<input required autoFocus maxLength={modal==='project'?100:160} value={title} onChange={e=>setTitle(e.target.value)} placeholder="写下你的计划..."/></label>{modal==='task'&&<label>优先级<select value={priority} onChange={e=>setPriority(e.target.value)}><option value="LOW">低优先级</option><option value="MEDIUM">中优先级</option><option value="HIGH">高优先级</option></select></label>}{modal==='project'&&<label>项目颜色<input type="color" value={color} onChange={e=>setColor(e.target.value)}/></label>}{modal!=='project'&&<label>{modal==='task'?'截止日期':'目标日期'}<input type="date" value={due} onChange={e=>setDue(e.target.value)}/></label>}{modal!=='project'&&projects.length>0&&<label>关联项目<select value={projectId} onChange={e=>setProjectId(e.target.value)}><option value="">不关联项目</option>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}<div className="modal-actions"><button type="button" className="secondary-button" onClick={()=>setModal(null)}>取消</button><button className="primary-button" disabled={busy||!title.trim()}><Plus size={16}/> 创建</button></div></form></div></div>}
+ </div>;
 }
