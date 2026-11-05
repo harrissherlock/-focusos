@@ -37,12 +37,13 @@ test('任务创建、编辑、完成、搜索、刷新与删除', async ({ page 
   const task = page.locator('.task-row').filter({ hasText: title });
   await expect(task).toHaveCount(1);
   await task.getByRole('button', { name: '编辑' }).click();
-  await task.locator('input').fill(revised);
-  await task.getByRole('button', { name: '保存' }).click();
-  await expect(page.getByText(revised)).toBeVisible();
+  await page.locator('.edit-inline input').fill(revised);
+  await page.locator('.edit-inline').getByRole('button', { name: '保存' }).click();
+  const editedTask = page.locator('.task-row').filter({ hasText: revised });
+  await expect(editedTask).toBeVisible();
 
-  await task.getByRole('button', { name: '切换完成状态' }).click();
-  await expect(task).toHaveClass(/is-done/);
+  await editedTask.getByRole('button', { name: '切换完成状态' }).click();
+  await expect(editedTask).toHaveClass(/is-done/);
   await page.reload();
   if (testInfo.project.name.startsWith('mobile')) {
     await page.getByRole('button', { name: '打开导航' }).click();
@@ -83,7 +84,9 @@ test('项目与目标创建、进度更新及删除', async ({ page }, testInfo)
   await expect(goal).toBeVisible();
   await expect(goal).toContainText(projectName);
   await goal.locator('input[type=range]').fill('50');
+  const progressSaved = page.waitForResponse(r => r.url().includes('/api/goals/') && r.request().method() === 'PATCH' && r.ok());
   await goal.locator('input[type=range]').press('ArrowRight');
+  await progressSaved;
   await expect(goal).toContainText('55%');
   await page.reload();
   if (testInfo.project.name.startsWith('mobile')) {
