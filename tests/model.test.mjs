@@ -1,0 +1,6 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {initialState,setProgress,stats,calendarDays,validateTask} from '../src/model.js';
+test('starter tasks have stable unique IDs and valid categories',()=>{const s=initialState();assert.equal(new Set(s.tasks.map(t=>t.id)).size,11);assert.equal(s.tasks.filter(t=>t.type==='today').length,6);assert.equal(s.ideas.length,3);});
+test('progress clamps bounds and updates completion',()=>{assert.deepEqual(setProgress({id:'x'},110),{id:'x',progress:100,done:true});assert.equal(setProgress({done:true},90).done,false);assert.equal(setProgress({},-10).progress,0);});
+test('statistics reflect completion and empty collections',()=>{assert.deepEqual(stats([{done:true},{done:false}]),{done:1,total:2,percent:50});assert.equal(stats([]).percent,0);});
+test('calendar is a six-week Monday-first grid including leap day',()=>{const days=calendarDays(2024,1);assert.equal(days.length,42);assert.equal(days[0].getDay(),1);assert.equal(days.filter(d=>d.getMonth()===1).length,29);});
+test('task titles are trimmed and blank titles rejected',()=>{assert.equal(validateTask({title:'  阅读  '}).title,'阅读');assert.throws(()=>validateTask({title:'  '}));});
