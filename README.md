@@ -27,11 +27,14 @@ Vercel serves `dist/` using the tracked configuration. GitHub Actions runs the s
 
 - Daily plans with date selection, completion, priorities and notes.
 - Short-, medium- and long-term projects with editable progress.
-- Idea capture, dated reading and exercise check-in history, dated journals, and editable expense records.
+- Idea capture, customizable exercise goals and dated duration records, dated journals, and categorized expense records.
 - Completion and priority charts derived from task data.
 - Responsive desktop and mobile layouts, keyboard-accessible controls.
 - Browser-local persistence, JSON export and validated backup import from the workspace or review page.
-- Date-derived project deadlines and reminders, and date-filtered daily statistics.
+- Task search, completion and priority filters, all-date browsing, and reversible deletion.
+- Date-derived project deadlines, optional task reminder times, and date-filtered daily statistics.
+- Monthly expense totals calculated in integer cents.
+- In-page due reminders; optional browser notifications while the page stays open.
 - External links to live trend pages from the news section.
 
-Data is saved in the current browser. Use the backup action to download a copy. The initial dashboard contains editable sample content. The weather line in the reference is replaced by a daily greeting; no weather service is configured.
+Data is saved in the current browser. Export JSON to keep a backup or transfer data to another browser. Existing personal records are preserved. System notifications require browser permission and an open page. Cloud synchronization, background push, weather and embedded news aggregation are not configured.

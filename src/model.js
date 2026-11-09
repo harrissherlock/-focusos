@@ -11,8 +11,8 @@ export function initialState(){return {tasks:[
 {id:'7',title:'完成季度 OKR 复盘',type:'短期',priority:'重要',color:'yellow',done:false,progress:75,date:today(),notes:'整理 Q3 关键目标\n对比实际 vs 预期\n写复盘报告'},
 {id:'8',title:'整理项目文档',type:'短期',priority:'一般',color:'rose',done:false,progress:0,date:today(),notes:'API 文档\n架构图更新'},
 {id:'9',title:'学习 React 新特性',type:'中期',priority:'一般',color:'yellow',done:false,progress:20,date:today(),notes:'React Compiler\nServer Components\nSuspense 用法'},
-{id:'10',title:'读完《认知觉醒》',type:'中期',priority:'重要',color:'green',done:false,progress:35,date:today(),notes:'每天阅读 20 页\n记录读书笔记'},
-{id:'11',title:'设计团队协作流程',type:'长期',priority:'一般',color:'purple',done:false,progress:10,date:today(),notes:'梳理协作流程\n建立工具库\n完善项目计划'}],ideas:[{id:'i1',title:'新功能想法',notes:'做一个可以随时记录想法的地方',color:'rose'},{id:'i2',title:'读书笔记',notes:'行动带来改变，保持一点点进步。',color:'green'},{id:'i3',title:'周末计划',notes:'去公园散步，给自己一点留白。',color:'blue'}],habits:{},journal:''};}
+{id:'10',title:'规划下周工作',type:'中期',priority:'重要',color:'green',done:false,progress:35,date:today(),notes:'梳理重点事项\n安排工作时间'},
+{id:'11',title:'设计团队协作流程',type:'长期',priority:'一般',color:'purple',done:false,progress:10,date:today(),notes:'梳理协作流程\n建立工具库\n完善项目计划'}],ideas:[{id:'i1',title:'新功能想法',notes:'做一个可以随时记录想法的地方',color:'rose'},{id:'i2',title:'工作笔记',notes:'行动带来改变，保持一点点进步。',color:'green'},{id:'i3',title:'周末计划',notes:'去公园散步，给自己一点留白。',color:'blue'}],habits:{},journal:''};}
 export function setProgress(task,value){const progress=Math.max(0,Math.min(100,Number(value)||0));return {...task,...(progress===100&&!task.done?{previousProgress:task.progress||0}:{}),progress,done:progress===100};}
 export function stats(tasks){const done=tasks.filter(t=>t.done).length;return {done,total:tasks.length,percent:tasks.length?Math.round(done/tasks.length*100):0};}
 export function calendarDays(year,month){const offset=(new Date(year,month,1).getDay()+6)%7;return Array.from({length:42},(_,i)=>new Date(year,month,i-offset+1));}
@@ -46,6 +46,7 @@ export function upcomingTask(tasks,from=today()) {
 export function dailyStats(tasks,date=today()){return stats(tasks.filter(t=>t.type==='today'&&t.date===date));}
 export function normalizeState(value) {
   if(!value||!Array.isArray(value.tasks)||!Array.isArray(value.ideas))throw new Error('请选择有效的 FocusOS 备份文件');
+  exerciseState(value);
   const colors=['rose','green','blue','yellow','purple'];
   const ids=new Set();
   const normalize=(item,idea=false)=>{
@@ -68,4 +69,29 @@ function normalizeExpenses(expenses){
     if(!e||typeof e.id!=='string'||!/^[a-zA-Z0-9-]+$/.test(e.id)||ids.has(e.id)||typeof e.title!=='string'||!e.title.trim()||!Number.isFinite(Number(e.amount))||Number(e.amount)<=0||!isValidDate(e.date||today()))throw new Error('支出记录格式无效');
     ids.add(e.id);return {...e,title:e.title.trim(),amount:Number(e.amount),date:e.date||today()};
   });
+}
+
+export function filterTasks(tasks,{query='',status='all',priority='all'}={}){
+  const text=query.trim().toLocaleLowerCase();
+  return tasks.filter(t=>(!text||(t.title+' '+t.notes).toLocaleLowerCase().includes(text))&&(status==='all'||(status==='done'?t.done:!t.done))&&(priority==='all'||t.priority===priority));
+}
+export function validateExercise(input){
+  const title=String(input.title||'').trim(),minutes=Number(input.minutes);
+  if(!title||!Number.isInteger(minutes)||minutes<1||minutes>1440)throw new Error('请填写运动名称和 1 至 1440 的整数分钟数');
+  return {title,minutes};
+}
+export function exerciseState(state){
+  const goal=state.exerciseGoal?validateExercise(state.exerciseGoal):{title:'日常运动',minutes:30};
+  const records=state.exerciseRecords&&typeof state.exerciseRecords==='object'&&!Array.isArray(state.exerciseRecords)?state.exerciseRecords:{};
+  for(const [date,r] of Object.entries(records)){if(!isValidDate(date)||!r||!Number.isInteger(r.minutes)||r.minutes<1||r.minutes>1440||!Number.isInteger(r.target)||r.target<1||r.target>1440)throw new Error('运动记录格式无效');}
+  return {goal,records};
+}
+export function expenseSummary(expenses,month='all'){
+  const items=expenses.filter(e=>month==='all'||e.date.startsWith(month));
+  const cents=items.reduce((sum,e)=>sum+Math.round(Number(e.amount)*100),0);
+  return {items,total:cents/100};
+}
+
+export function dueReminders(tasks,now=new Date()){
+  return tasks.filter(t=>!t.done&&t.remindAt&&Number.isFinite(new Date(t.remindAt).getTime())&&new Date(t.remindAt)<=now);
 }
