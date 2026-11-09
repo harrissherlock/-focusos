@@ -28,7 +28,7 @@ export function periodDistance(kind, from, to) {
 }
 export const reviewDate = (kind, today = dateKey()) => shiftPeriod(kind === 'day' ? 'week' : 'month', period(kind === 'day' ? 'week' : 'month', today));
 export function emptyState() {
-  return { version: 2, entities: [], events: [], inbox: [], logs: [], vaults: [], links: [], settings: { name: 'weiwei' }, legacy: null };
+  return { version: 2, entities: [], events: [], inbox: [], logs: [], vaults: [], links: [], periodReviews: [], planningSessions: [], settings: { name: 'weiwei' }, legacy: null };
 }
 export function migrate(old, today = dateKey()) {
   if (old?.version === 2) return validateState(old);
@@ -172,9 +172,65 @@ export function validateState(value) {
   for(const v of s.vaults)if(typeof v.name!=='string')throw new Error('笔记库信息无效');
   for(const l of s.links)if(!validId(l.entityId)||!validId(l.noteId)||!validId(l.vaultId)||typeof l.path!=='string')throw new Error('笔记关联无效');
   for (const event of s.events) if (!event.title || !validDate(event.date) || !event.id) throw new Error('日程无效');
+  for (const [field, type] of [['periodReviews', '复盘'], ['planningSessions', '规划记录']]) {
+    if (s[field] == null) s[field] = [];
+    if (!Array.isArray(s[field])) throw new Error(type + '结构无效');
+    const keys = new Set(), rowIds = new Set();
+    for (const row of s[field]) {
+      if (!row || !validId(row.id) || rowIds.has(row.id) || !['week', 'month'].includes(row.kind) || !validDate(row.period) || period(row.kind, row.period) !== row.period) throw new Error(type + '记录无效');
+      const key = row.kind + ':' + row.period;
+      if (keys.has(key)) throw new Error(type + '周期重复');
+      keys.add(key); rowIds.add(row.id);
+      if (field === 'periodReviews') {
+        if (['summary', 'challenges', 'nextSteps'].some(k => typeof row[k] !== 'string' || row[k].length > 5000)) throw new Error('复盘内容无效');
+        if (typeof row.updatedAt !== 'string') throw new Error('复盘更新时间无效');
+      } else if (typeof row.completedAt !== 'string') throw new Error('规划完成时间无效');
+    }
+  }
   s.settings ||= { name: 'weiwei' }; return s;
 }
 export function report(s, start, end) {
   const completed = s.entities.filter(e => e.kind === 'day' && e.status === 'done' && e.completedAt >= start && e.completedAt <= end);
   return { completed: completed.length, carried: s.entities.filter(e => e.kind === 'day' && e.status === 'active' && !e.archived && e.rollovers > 0).length, paused: s.entities.filter(e => e.status === 'paused' && !e.archived).length, projects: s.entities.filter(e => e.kind === 'project' && !e.archived).length };
+}
+
+
+export function planningOverview(s, kind, date = dateKey()) {
+  if (!['week', 'month'].includes(kind)) throw new Error('规划周期无效');
+  const target = period(kind, date);
+  const active = s.entities.filter(e => e.kind === kind && e.status === 'active' && !e.archived && e.period === target);
+  const carried = active.filter(e => (e.history || []).some(h => h.action === 'rollover' && h.to === target));
+  const reminders = dueReviews(s, date).filter(e => (e.kind === 'day' ? 'week' : 'month') === kind);
+  const session = (s.planningSessions || []).find(x => x.kind === kind && x.period === target);
+  return { target, active, carried, reminders, session };
+}
+export function finishPlanning(s, kind, date = dateKey()) {
+  const current = planningOverview(s, kind, date);
+  s.planningSessions ||= [];
+  const completedAt = new Date().toISOString();
+  const saved = current.session || { id: uid(), kind, period: current.target };
+  saved.completedAt = completedAt;
+  if (!current.session) s.planningSessions.push(saved);
+  return saved;
+}
+export function reviewOverview(s, kind, date = dateKey()) {
+  if (!['week', 'month'].includes(kind)) throw new Error('复盘周期无效');
+  const start = period(kind, date);
+  const end = shiftPeriod('day', shiftPeriod(kind, start), -1);
+  const completed = s.entities.filter(e => e.status === 'done' && e.completedAt >= start && e.completedAt <= end);
+  const rollovers = s.entities.filter(e => (e.history || []).some(h => h.action === 'rollover' && h.at >= start && h.at <= end));
+  const paused = s.entities.filter(e => (e.history || []).some(h => h.action === 'pause' && h.at >= start && h.at <= end));
+  const overdue = s.entities.filter(e => !e.archived && e.status === 'active' && e.kind === 'day' && (e.rollovers || 0) >= 3);
+  const review = (s.periodReviews || []).find(r => r.kind === kind && r.period === start) || null;
+  return { kind, start, end, completed, rollovers, paused, overdue, review };
+}
+export function savePeriodReview(s, kind, date, fields) {
+  const { start } = reviewOverview(s, kind, date);
+  const content = Object.fromEntries(['summary', 'challenges', 'nextSteps'].map(key => [key, String(fields[key] || '').trim()]));
+  if (Object.values(content).some(value => value.length > 5000)) throw new Error('每个复盘栏目最多填写 5000 字');
+  s.periodReviews ||= [];
+  const existing = s.periodReviews.find(r => r.kind === kind && r.period === start);
+  const row = { id: existing?.id || uid(), kind, period: start, ...content, updatedAt: new Date().toISOString() };
+  if (existing) Object.assign(existing, row); else s.periodReviews.push(row);
+  return row;
 }
