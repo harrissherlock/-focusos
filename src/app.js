@@ -1,4 +1,4 @@
-import { kinds, labels, uid, dateKey, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, report, validDate } from './domain.js';
+import { kinds, labels, uid, dateKey, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, report, validDate, planningOverview, finishPlanning, reviewOverview, savePeriodReview } from './domain.js';
 import { getAll, put, remove, permission, readMarkdownDirectory, reconcileNotes, obsidianUri } from './local.js';
 import { escape as esc, markdown, safeUrl } from './markdown.js';
 const KEY = 'focusos.v2';
@@ -8,7 +8,7 @@ catch { loadError = '本地数据暂时无法加载。请先导出原始数据�
 let page = 'home', viewPeriod = dateKey(), selectedProject = '', selectedEntity = '', query = '', statusFilter = 'all', parentFilter = '', archiveView = false;
 let priorityFilter = 'all', pendingExternal = null;
 let noteQuery = '', selectedNote = '', notes = [], handles = new Map(), backups = [], localWarning = '', busy = false;
-let globalQuery = '';
+let globalQuery = '', guideKind = '', guidePeriod = '', guideStep = 0, reviewKind = 'month';
 let mode = '', editing = '', confirmAction = null;
 const app = document.querySelector('#app'), dialog = document.querySelector('#editor'), form = document.querySelector('#edit-form');
 const nav = [['home', '⌂', '总览'], ['project', '▦', '项目'], ['month', '◫', '月度规划'], ['week', '☷', '每周规划'], ['day', '☑', '今日任务'], ['backlog', '◷', '待办库'], ['inbox', '＋', '收集箱'], ['calendar', '▣', '日程'], ['obsidian', '◇', 'Obsidian'], ['review', '▥', '统计复盘'], ['settings', '⚙', '设置与数据']];
@@ -58,10 +58,28 @@ function overview() {
 function reviewBanner() {
   const rows = dueReviews(state); return rows.length ? `<section class="reminder-list"><strong>${rows.length} 项暂缓事项已到重新安排周期</strong>${button('查看待办库', 'nav', 'backlog')}</section>` : '';
 }
+function planningPanel(kind) {
+  if (kind !== 'week' && kind !== 'month') return '';
+  const data = planningOverview(state, kind, viewPeriod);
+  const active = guideKind === kind && guidePeriod === data.target;
+  const history = (state.planningSessions || []).filter(x => x.kind === kind).sort((a, b) => b.period.localeCompare(a.period)).slice(0, 4);
+  const heading = '<div class="panel-head"><h2>周期规划向导</h2>' + button(data.session ? '重新查看规划' : '开始本期规划', 'guide-open', kind, 'pill') + '</div>';
+  const historyHtml = history.length ? '<div class="guide-history"><span>历史规划：</span>' + history.map(x => button(esc(titlePeriod(kind, x.period)), 'guide-period', kind + '|' + x.period)).join('') + '</div>' : '';
+  if (!active) return '<section class="panel guide-panel">' + heading + '<p class="section-copy">' + (data.session ? '本期规划已完成，可重新查看和调整原有事项。' : '按顺序检查顺延事项、待办提醒和本期规划，完成后保存规划记录。') + '</p>' + historyHtml + '</section>';
+  const labelsForSteps = ['检查顺延事项', '处理待办提醒', '安排本期内容', '确认本期规划'];
+  const itemRows = (rows, withResume = false) => rows.length ? rows.map(e => '<div class="guide-item"><div><strong>' + esc(e.title) + '</strong><small>' + esc(labels[e.kind]) + ' · ' + esc(e.period || e.reviewAt || '') + '</small></div>' + button('详情', 'detail', e.id) + (withResume ? button('重新安排', 'resume', e.id) : '') + '</div>').join('') : '<p class="section-copy">当前没有需要处理的事项。</p>';
+  const bodies = [
+    '<p class="section-copy">这些未完成事项已经进入当前周期，保留原任务标识和关联关系。</p>' + itemRows(data.carried),
+    '<p class="section-copy">到期的暂缓事项可以重新安排，也可以在待办库中继续暂缓。</p>' + itemRows(data.reminders, true) + button('打开待办库', 'nav', 'backlog'),
+    '<p class="section-copy">根据项目目标确定本期工作内容，可以直接修改已有事项或补充新计划。</p>' + itemRows(data.active) + button('＋ 新建' + labels[kind], 'new', kind, 'pill'),
+    '<p class="section-copy">当前共有 ' + data.active.length + ' 项进行中的' + labels[kind] + '，其中 ' + data.carried.length + ' 项经过顺延。完成规划后会保存本期规划记录，现有任务继续共用同一份数据。</p>'
+  ];
+  return '<section class="panel guide-panel">' + heading + '<div class="guide-steps">' + labelsForSteps.map((label, index) => '<span class="' + (index === guideStep ? 'current' : '') + '">' + (index + 1) + '. ' + label + '</span>').join('') + '</div><h3>' + labelsForSteps[guideStep] + '</h3>' + bodies[guideStep] + '<div class="guide-controls">' + (guideStep > 0 ? button('上一步', 'guide-prev') : '') + (guideStep < 3 ? button('下一步', 'guide-next', '', 'pill') : button('完成本期规划', 'guide-finish', '', 'pill')) + button('关闭向导', 'guide-close') + '</div>' + historyHtml + '</section>';
+}
 function planPage(kind) {
   const list = state.entities.filter(e => e.kind === kind && (kind === 'project' ? !!e.archived === archiveView : !e.archived && wasInPeriod(e, viewPeriod)) && (!query || (e.title + e.notes).toLowerCase().includes(query.toLowerCase())) && (statusFilter === 'all' || e.status === statusFilter) && (priorityFilter === 'all' || e.priority === priorityFilter) && (!parentFilter || projectOf(state, e)?.id === parentFilter));
   const current = kind !== 'project' && viewPeriod === period(kind);
-  return `${toolbar(kind)}${current ? reviewBanner() : ''}${current && kind !== 'day' ? `<div class="planning-hint"><strong>本期规划</strong><span>检查顺延事项，处理暂缓提醒，再补充本期重点。月度和每周事项不需要分配执行日期。</span></div>` : ''}${filters()}<div class="work-grid">${list.map(card).join('')}</div>${!list.length ? empty('当前范围没有事项。', 'new-' + kind) : ''}`;
+  return `${toolbar(kind)}${current ? reviewBanner() : ''}${planningPanel(kind)}${current && kind !== 'day' ? `<div class="planning-hint"><strong>本期规划</strong><span>检查顺延事项，处理暂缓提醒，再补充本期重点。月度和每周事项不需要分配执行日期。</span></div>` : ''}${filters()}<div class="work-grid">${list.map(card).join('')}</div>${!list.length ? empty('当前范围没有事项。', 'new-' + kind) : ''}`;
 }
 function detail() {
   const e = entity(selectedEntity); if (!e) { selectedEntity = ''; return overview(); }
@@ -92,8 +110,29 @@ function notesPage() {
   return `<div class="page-heading"><div><h2>Obsidian</h2><p>本地只读连接 · 原始 Markdown 文件由 Obsidian 编辑</p></div>${button('＋ 连接 Vault', 'vault-connect', '', 'pill')}</div>${state.vaults.map(v => `<div class="vault-row"><strong>${esc(v.name)}</strong><span>${notes.filter(n => n.vaultId === v.id && !n.missing).length} 篇笔记</span>${button(busy ? '正在扫描…' : '授权并更新索引', 'vault-scan', v.id)}${button('断开并清除索引', 'vault-disconnect', v.id)}</div>`).join('')}<form id="note-search" class="filter-bar"><label>全文搜索<input name="query" value="${esc(noteQuery)}" placeholder="搜索标题、路径和正文"></label><button class="pill">搜索</button></form><div class="notes-layout"><section class="panel note-tree">${visible.map(note => button(esc(note.path), 'note', note.id, `note-row ${note.id === selectedNote ? 'selected' : ''}`)).join('') || empty('连接现有 Vault 后即可浏览笔记，目录结构会保留。')}</section><section class="panel note-preview">${n && !n.missing ? `<div class="panel-head"><h2>${esc(n.title)}</h2><a class="pill" href="${obsidianUri(vault?.name || '', n.path)}">在 Obsidian 中打开</a></div><small>${esc(n.path)}</small><div class="markdown">${markdown(n.body)}</div>` : empty(n?.missing ? '原文件不存在，请重新扫描并修复关联。' : '选择一篇笔记预览。')}</section></div><p class="section-copy">只索引 Markdown，跳过隐藏目录和超过 2 MB 的文件。支持基本 Markdown 与双向链接；插件语法、嵌入附件和公式渲染暂不提供。</p>`;
 }
 function reviewPage() {
-  const start = period('month', viewPeriod), end = shiftPeriod('day', shiftPeriod('month', start), -1), r = report(state, start, end);
-  return `<div class="page-heading"><div><h2>统计与复盘</h2><p>按实际完成日期统计，顺延不会产生重复事项。</p></div></div><label class="date-control">统计月份<input id="review-month" type="month" value="${start.slice(0, 7)}"></label><div class="summary">${[['完成每日任务', r.completed], ['顺延待完成', r.carried], ['暂缓事项', r.paused], ['项目数量', r.projects]].map(([t, n]) => `<div class="summary-card"><b>${n}</b><p>${t}</p></div>`).join('')}</div><section class="panel"><h2>项目进展</h2>${state.entities.filter(e => e.kind === 'project' && !e.archived).map(e => { const p = progress(state, e); return `<div class="review-project">${button(esc(e.title), 'detail', e.id)}<progress max="100" value="${p.percent}"></progress><b>${p.percent}%</b></div>`; }).join('') || empty('建立项目后，可以在这里查看整体进展。')}</section><section class="panel"><h2>本月完成记录</h2>${state.entities.filter(e => e.status === 'done' && e.completedAt >= start && e.completedAt <= end).map(e => `<div class="history-row"><span>${esc(e.title)}</span><span>${esc(e.completedAt)} · ${labels[e.kind]}</span></div>`).join('') || empty('本月暂无完成记录。')}</section>`;
+  const r = reviewOverview(state, reviewKind, viewPeriod);
+  const stored = r.review;
+  const historical = (state.periodReviews || []).filter(x => x.kind === reviewKind).sort((a, b) => b.period.localeCompare(a.period)).slice(0, 6);
+  const heading = reviewKind === 'week' ? titlePeriod('week', r.start) : r.start.slice(0, 7);
+  return '<div class="page-heading"><div><h2>统计与复盘</h2><p>根据实际完成日期、顺延历史和当前任务数据自动更新。</p></div>' + button('编辑本期复盘', 'review-edit', '', 'pill') + '</div>' +
+    '<div class="tool-actions">' + button('周度复盘', 'review-kind', 'week', reviewKind === 'week' ? 'pill' : 'text-button') + button('月度复盘', 'review-kind', 'month', reviewKind === 'month' ? 'pill' : 'text-button') + '</div>' +
+    '<label class="date-control">查看周期<input id="review-period" type="' + (reviewKind === 'week' ? 'date' : 'month') + '" value="' + (reviewKind === 'week' ? r.start : r.start.slice(0, 7)) + '"></label>' +
+    '<h3>' + esc(heading) + '</h3>' +
+    '<div class="summary">' + [['完成事项',r.completed.length], ['本期顺延事项',r.rollovers.length], ['本期暂缓事项',r.paused.length], ['长期积压提醒',r.overdue.length]].map(([label, value]) => '<div class="summary-card"><b>' + value + '</b><p>' + label + '</p></div>').join('') + '</div>' +
+    '<section class="panel"><div class="panel-head"><h2>本期复盘记录</h2>' + button(stored ? '修改' : '填写复盘', 'review-edit') + '</div>' +
+    '<h3>完成情况</h3><p class="long-text">' + esc(stored?.summary || '尚未填写') + '</p><h3>问题与改进</h3><p class="long-text">' + esc(stored?.challenges || '尚未填写') + '</p><h3>下一周期安排</h3><p class="long-text">' + esc(stored?.nextSteps || '尚未填写') + '</p>' +
+    (stored ? '<small>更新于 ' + esc(new Date(stored.updatedAt).toLocaleString('zh-CN')) + '</small>' : '') + '</section>' +
+    '<div class="two-columns"><section class="panel"><h2>已完成事项</h2>' + (r.completed.map(e => button(esc(e.title) + ' · ' + esc(e.completedAt), 'detail', e.id, 'list-link')).join('') || empty('本期暂无完成事项。')) + '</section>' +
+    '<section class="panel"><h2>本期顺延及暂缓</h2>' + (r.rollovers.map(e => button('顺延：' + esc(e.title), 'detail', e.id, 'list-link')).join('') + r.paused.map(e => button('暂缓：' + esc(e.title), 'detail', e.id, 'list-link')).join('') || empty('本期没有顺延或暂缓事项。')) + '</section></div>' +
+    '<section class="panel"><h2>长期积压提醒</h2><p class="section-copy">连续顺延达到三个周期的未完成每日任务。</p>' +
+    (r.overdue.map(e => button(esc(e.title) + ' · 已顺延 ' + e.rollovers + ' 次', 'detail', e.id, 'list-link')).join('') || empty('没有需要提醒的长期积压任务。')) + '</section>' +
+    '<section class="panel"><h2>项目进展</h2>' + (state.entities.filter(e => e.kind === 'project' && !e.archived).map(e => { const p = progress(state, e); return '<div class="review-project">' + button(esc(e.title), 'detail', e.id) + '<progress max="100" value="' + p.percent + '"></progress><b>' + p.percent + '%</b></div>'; }).join('') || empty('建立项目后，可以在这里查看整体进展。')) + '</section>' +
+    (historical.length ? '<section class="panel"><h2>历史复盘</h2>' + historical.map(x => button(esc(titlePeriod(x.kind, x.period)), 'review-period', x.kind + '|' + x.period, 'list-link')).join('') + '</section>' : '');
+}
+function reviewForm() {
+  const r = reviewOverview(state, reviewKind, viewPeriod).review;
+  const textarea = (label, name, value) => '<label>' + label + '<textarea name="' + name + '" rows="5" maxlength="5000">' + esc(value || '') + '</textarea></label>';
+  openForm('编辑' + (reviewKind === 'week' ? '周度' : '月度') + '复盘', textarea('完成情况', 'summary', r?.summary) + textarea('问题与改进', 'challenges', r?.challenges) + textarea('下一周期安排', 'nextSteps', r?.nextSteps), 'period-review');
 }
 function searchPage() {
   const q=globalQuery.toLowerCase();
@@ -204,6 +243,15 @@ app.addEventListener('click', async event => {
     else if (action === 'child') { const e = entity(id); editEntity(kinds[kinds.indexOf(e.kind) + 1], '', id); }
     else if (action === 'prev' || action === 'next') { viewPeriod = shiftPeriod(page, viewPeriod, action === 'prev' ? -1 : 1); render(); }
     else if (action === 'current') { viewPeriod = period(page); render(); }
+    else if (action === 'guide-open') { guideKind = id; guidePeriod = period(id, viewPeriod); guideStep = 0; render(); }
+    else if (action === 'guide-period') { const [kind, selected] = id.split('|'); page = kind; selectedEntity = ''; viewPeriod = selected; guideKind = kind; guidePeriod = selected; guideStep = 0; render(); }
+    else if (action === 'guide-next') { guideStep = Math.min(3, guideStep + 1); render(); }
+    else if (action === 'guide-prev') { guideStep = Math.max(0, guideStep - 1); render(); }
+    else if (action === 'guide-close') { guideKind = ''; render(); }
+    else if (action === 'guide-finish') { finishPlanning(state, guideKind, guidePeriod); guideKind = ''; commit('本期规划已保存'); }
+    else if (action === 'review-kind') { reviewKind = id; viewPeriod = period(id); render(); }
+    else if (action === 'review-period') { const [kind, selected] = id.split('|'); reviewKind = kind; viewPeriod = selected; page = 'review'; selectedEntity = ''; render(); }
+    else if (action === 'review-edit') reviewForm();
     else if (action === 'archive-view') { archiveView = !archiveView; render(); }
     else if (action === 'reset-filter') { query = ''; statusFilter = 'all'; priorityFilter = 'all'; parentFilter = ''; render(); }
     else if (action === 'pause') pauseForm(id);
@@ -261,7 +309,8 @@ form.addEventListener('submit', async event => {
       const item = upsert(state, { ...old, ...data, steps, id: editing || uid(), period: data.month ? data.month + '-01' : data.period, manualProgress: data.progressMode === 'manual' ? Number(data.manualProgress) : '' });
       if (data.inboxId) state.inbox = state.inbox.filter(i => i.id !== data.inboxId);
       log(state, item.id, `${old ? '更新' : '创建'}${labels[item.kind]}：${item.title}`, 'plan');
-    } else if (mode === 'pause') suspend(state, editing, values.getAll('keep'));
+    } else if (mode === 'period-review') savePeriodReview(state, reviewKind, viewPeriod, data);
+    else if (mode === 'pause') suspend(state, editing, values.getAll('keep'));
     else if (mode === 'resume') resume(state, editing, values.getAll('resume'));
     else if (mode === 'review-date') { if (!validDate(data.date)) throw new Error('请选择有效日期'); for (const e of state.entities.filter(e => e.id === editing || e.suspendedBy === editing)) e.reviewAt = data.date; }
     else if (mode === 'capture') {
@@ -301,7 +350,8 @@ app.addEventListener('change', async event => {
     else if (el.dataset.done) { setDone(state, el.dataset.done, el.checked); commit(); }
     else if (el.dataset.milestone) { const e = entity(el.dataset.parent), m = e.milestones.find(m => m.id === el.dataset.milestone); m.done = el.checked; log(state, e.id, `${m.done ? '完成' : '重新开始'}里程碑：${m.title}`, 'milestone'); commit(); }
     else if (el.dataset.eventDone) { state.events.find(e => e.id === el.dataset.eventDone).done = el.checked; commit(); }
-    else if (el.id === 'calendar-month' || el.id === 'review-month') { if (el.value) { viewPeriod = el.value + '-01'; render(); } }
+    else if (el.id === 'calendar-month') { if (el.value) { viewPeriod = el.value + '-01'; render(); } }
+    else if (el.id === 'review-period') { if (el.value) { viewPeriod = reviewKind === 'month' ? el.value + '-01' : period('week', el.value); render(); } }
     else if (el.id === 'import-file') {
       const file = el.files[0]; if (!file) return; if (file.size > 10 * 1024 * 1024) throw new Error('备份不能超过 10 MB');
       const imported = migrate(JSON.parse(await file.text()));
