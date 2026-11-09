@@ -177,7 +177,7 @@ export function validateState(value) {
     if (!Array.isArray(s[field])) throw new Error(type + '结构无效');
     const keys = new Set(), rowIds = new Set();
     for (const row of s[field]) {
-      if (!row || !validId(row.id) || rowIds.has(row.id) || !['week', 'month'].includes(row.kind) || !validDate(row.period) || period(row.kind, row.period) !== row.period) throw new Error(type + '记录无效');
+      if (!row || !validId(row.id) || rowIds.has(row.id) || !['week', 'month'].includes(row.kind) || !validDate(row.period) || period(row.kind, row.period) !== row.period) throw new Error(type + '无效');
       const key = row.kind + ':' + row.period;
       if (keys.has(key)) throw new Error(type + '周期重复');
       keys.add(key); rowIds.add(row.id);
