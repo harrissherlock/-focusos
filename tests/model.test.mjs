@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {initialState,setProgress,stats,calendarDays,validateTask} from '../src/model.js';
 test('starter tasks have stable unique IDs and valid categories',()=>{const s=initialState();assert.equal(new Set(s.tasks.map(t=>t.id)).size,11);assert.equal(s.tasks.filter(t=>t.type==='today').length,6);assert.equal(s.ideas.length,3);});
-test('progress clamps bounds and updates completion',()=>{assert.deepEqual(setProgress({id:'x'},110),{id:'x',progress:100,done:true});assert.equal(setProgress({done:true},90).done,false);assert.equal(setProgress({},-10).progress,0);});
+test('progress clamps bounds and updates completion',()=>{assert.deepEqual(setProgress({id:'x'},110),{id:'x',previousProgress:0,progress:100,done:true});assert.equal(setProgress({done:true},90).done,false);assert.equal(setProgress({},-10).progress,0);});
 test('statistics reflect completion and empty collections',()=>{assert.deepEqual(stats([{done:true},{done:false}]),{done:1,total:2,percent:50});assert.equal(stats([]).percent,0);});
 test('calendar is a six-week Monday-first grid including leap day',()=>{const days=calendarDays(2024,1);assert.equal(days.length,42);assert.equal(days[0].getDay(),1);assert.equal(days.filter(d=>d.getMonth()===1).length,29);});
 test('task titles are trimmed and blank titles rejected',()=>{assert.equal(validateTask({title:'  阅读  '}).title,'阅读');assert.throws(()=>validateTask({title:'  '}));});
@@ -12,3 +12,10 @@ test('daily counts exclude projects and other dates',()=>{assert.deepEqual(daily
 test('backup validation preserves user data and rejects unsafe IDs',()=>{const s=initialState();s.journals={'2026-11-09':'记录'};s.expenses=[{id:'e1',title:'午餐',amount:18,date:'2026-11-09'}];assert.equal(normalizeState(JSON.parse(JSON.stringify(s))).journals['2026-11-09'],'记录');assert.equal(normalizeState(s).expenses[0].amount,18);assert.throws(()=>normalizeState({tasks:{},ideas:[]}));s.tasks[0].id='"><script>';assert.throws(()=>normalizeState(s));});
 test('editing preserves card order and appends only new cards',()=>{const items=[{id:'a',title:'first'},{id:'b',title:'second'}];const result=upsertItem(items,{id:'a',title:'updated'});assert.deepEqual(result.map(i=>i.id),['a','b']);assert.equal(result[0].title,'updated');assert.equal(upsertItem(items,{id:'c'}).length,3);});
 test('date keys do not depend on locale formatting',()=>{assert.equal(dateKey(new Date(2026,0,2)),'2026-01-02');});
+
+import {isValidDate,toggleCompletion} from '../src/model.js';
+test('date validation rejects impossible calendar days',()=>{assert.equal(isValidDate('2026-02-30'),false);assert.equal(isValidDate('2024-02-29'),true);assert.equal(isValidDate('2026-02-29'),false);assert.throws(()=>validateTask({title:'task',type:'today',date:'2026-02-30'}));});
+test('unchecking a project restores its previous progress',()=>{const task={type:'中期',progress:35,done:false};const complete=toggleCompletion(task,true);assert.equal(complete.progress,100);assert.equal(complete.done,true);const restored=toggleCompletion(complete,false);assert.equal(restored.progress,35);assert.equal(restored.done,false);});
+test('backup import rejects malformed expenses without discarding them',()=>{const state=initialState();state.expenses=[{title:'午餐',amount:20}];assert.throws(()=>normalizeState(state));state.expenses=[{id:'e1',title:'午餐',amount:20,date:'2026-02-30'}];assert.throws(()=>normalizeState(state));});
+
+test('progress buttons preserve progress when completing a project',()=>{const task={type:'中期',progress:90,done:false};assert.equal(toggleCompletion(setProgress(task,100),false).progress,90);});

@@ -1,4 +1,4 @@
-import {key,today,initialState,setProgress,stats,calendarDays,validateTask,dateKey,deadlineLabel,upcomingTask,dailyStats,normalizeState,upsertItem} from './model.js';
+import {key,today,initialState,setProgress,stats,calendarDays,validateTask,dateKey,deadlineLabel,upcomingTask,dailyStats,normalizeState,upsertItem,toggleCompletion} from './model.js';
 let state;try{const raw=localStorage.getItem(key);state=raw?normalizeState(JSON.parse(raw)):initialState();}catch{state=initialState();}
 state.habits ||= {};state.journals ||= {};if(state.journal&&!state.journals[today()])state.journals[today()]=state.journal;let journalDate=today();let storageWarning='';
 let page='待办与计划',selected=today(),month=new Date().getMonth(),year=new Date().getFullYear(),editing=null;
@@ -53,10 +53,10 @@ app.addEventListener('click',e=>{
   else if(el.hasAttribute('data-export'))exportData();
   else if(el.hasAttribute('data-import'))document.querySelector('#import-file').click();
   else if(el.dataset.expense)editExpense(el.dataset.expense);
-  else if(el.dataset.deleteExpense){state.expenses=state.expenses.filter(t=>t.id!==el.dataset.deleteExpense);save();render();toast('支出已删除');}
+  else if(el.dataset.deleteExpense){state.expenses=state.expenses.filter(t=>t.id!==el.dataset.deleteExpense);const saved=save();render();if(saved)toast('支出已删除');}
 });
 app.addEventListener('change',async e=>{
-  if(e.target.dataset.check){state.tasks=state.tasks.map(t=>t.id===e.target.dataset.check?{...t,done:e.target.checked,...(t.type!=='today'?{progress:e.target.checked?100:0}:{})}:t);save();render();}
+  if(e.target.dataset.check){state.tasks=state.tasks.map(t=>t.id===e.target.dataset.check?toggleCompletion(t,e.target.checked):t);save();render();}
   else if(e.target.id==='journal-date'&&e.target.value){journalDate=e.target.value;render();}
   else if(e.target.id==='import-file'){
     const file=e.target.files[0];if(!file)return;
@@ -69,7 +69,7 @@ app.addEventListener('input',e=>{if(e.target.id==='journal'){state.journals[jour
 app.addEventListener('keydown',e=>{if(e.target.matches('.idea')&&(e.key==='Enter'||e.key===' ')){e.preventDefault();edit(e.target.dataset.edit);}});
 form.addEventListener('click',e=>{
   if(e.target.closest('[data-close]'))dialog.close();
-  else if(e.target.closest('#delete-item')){state.tasks=state.tasks.filter(t=>t.id!==editing);state.ideas=state.ideas.filter(t=>t.id!==editing);save();dialog.close();render();toast('已删除');}
+  else if(e.target.closest('#delete-item')){state.tasks=state.tasks.filter(t=>t.id!==editing);state.ideas=state.ideas.filter(t=>t.id!==editing);const saved=save();dialog.close();render();if(saved)toast('已删除');}
 });
 form.addEventListener('submit',e=>{
   e.preventDefault();
@@ -77,14 +77,14 @@ form.addEventListener('submit',e=>{
     const title=form.elements.title.value.trim(),amount=Number(form.elements.amount.value),date=form.elements.date.value;
     if(!title||!Number.isFinite(amount)||amount<=0||!date)return;
     state.expenses=upsertItem(state.expenses||[],{id:editing||crypto.randomUUID(),title,amount,date});
-    save();dialog.close();render();toast('支出已保存');return;
+    const saved=save();dialog.close();render();if(saved)toast('支出已保存');return;
   }
   let data;try{data=validateTask(Object.fromEntries(new FormData(form)));}catch(error){toast(error.message);return;}
   const old=[...state.tasks,...state.ideas].find(t=>t.id===editing);
   const item={...old,...data,id:editing||crypto.randomUUID(),done:old?.done||false,progress:old?.progress||0};
   if(data.type==='idea'){state.tasks=state.tasks.filter(t=>t.id!==editing);state.ideas=upsertItem(state.ideas,item);}
   else{state.ideas=state.ideas.filter(t=>t.id!==editing);state.tasks=upsertItem(state.tasks,item);}
-  save();dialog.close();if(data.type==='today'){selected=data.date;const date=new Date(selected+'T12:00:00');year=date.getFullYear();month=date.getMonth();page='待办与计划';}render();toast('已保存');
+  const saved=save();dialog.close();if(data.type==='today'){selected=data.date;const date=new Date(selected+'T12:00:00');year=date.getFullYear();month=date.getMonth();page='待办与计划';}render();if(saved)toast('已保存');
 });
 function editExpense(id){
   editing=id==='new'?null:id;const item=(state.expenses||[]).find(e=>e.id===editing);form.dataset.expense='1';
