@@ -1,5 +1,6 @@
 export const key='focusos.v1';
-export const today=()=>new Date().toLocaleDateString('en-CA');
+export function dateKey(date=new Date()){return [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');}
+export const today=()=>dateKey();
 export function initialState(){return {tasks:[
 {id:'1',title:'洗衣服',type:'today',priority:'随手',color:'rose',done:true,date:today(),notes:''},
 {id:'2',title:'运动 30min',type:'today',priority:'一般',color:'green',done:false,date:today(),notes:''},
@@ -16,3 +17,32 @@ export function setProgress(task,value){const progress=Math.max(0,Math.min(100,N
 export function stats(tasks){const done=tasks.filter(t=>t.done).length;return {done,total:tasks.length,percent:tasks.length?Math.round(done/tasks.length*100):0};}
 export function calendarDays(year,month){const offset=(new Date(year,month,1).getDay()+6)%7;return Array.from({length:42},(_,i)=>new Date(year,month,i-offset+1));}
 export function validateTask(input){const title=String(input.title||'').trim();if(!title)throw new Error('请填写标题');return {...input,title};}
+
+export function daysUntil(date,from=today()) {
+  const parse = value => {const [y,m,d]=value.split('-').map(Number);return Date.UTC(y,m-1,d);};
+  return Math.round((parse(date)-parse(from))/86400000);
+}
+export function deadlineLabel(task,from=today()) {
+  if(task.done)return '已完成';
+  const days=daysUntil(task.date,from);
+  return days<0?`逾期 ${-days} 天`:days===0?'今天截止':`还剩 ${days} 天`;
+}
+export function upcomingTask(tasks,from=today()) {
+  return tasks.filter(t=>!t.done&&t.type!=='today'&&t.date).sort((a,b)=>a.date.localeCompare(b.date))[0]||null;
+}
+export function dailyStats(tasks,date=today()){return stats(tasks.filter(t=>t.type==='today'&&t.date===date));}
+export function normalizeState(value) {
+  if(!value||!Array.isArray(value.tasks)||!Array.isArray(value.ideas))throw new Error('请选择有效的 FocusOS 备份文件');
+  const colors=['rose','green','blue','yellow','purple'];
+  const ids=new Set();
+  const normalize=(item,idea=false)=>{
+    if(!item||typeof item.title!=='string'||!item.title.trim()||typeof item.id!=='string'||!/^[a-zA-Z0-9-]+$/.test(item.id)||ids.has(item.id))throw new Error('备份内容格式无效');
+    ids.add(item.id);
+    if(!idea&&!['today','短期','中期','长期'].includes(item.type))throw new Error('任务分类无效');
+    if(!idea&&(!/^\d{4}-\d{2}-\d{2}$/.test(item.date)||Number.isNaN(Date.parse(item.date))))throw new Error('任务日期无效');
+    const progress=Math.max(0,Math.min(100,Number(item.progress)||0));
+    return {...item,title:item.title.trim(),notes:String(item.notes||''),color:colors.includes(item.color)?item.color:'rose',priority:['重要','一般','随手'].includes(item.priority)?item.priority:'一般',done:!!item.done,progress:item.done?100:Math.min(progress,99)};
+  };
+  return {...value,tasks:value.tasks.map(i=>normalize(i)),ideas:value.ideas.map(i=>normalize(i,true)),habits:value.habits&&typeof value.habits==='object'?value.habits:{},journal:typeof value.journal==='string'?value.journal:'',journals:value.journals&&typeof value.journals==='object'?value.journals:{},expenses:(Array.isArray(value.expenses)?value.expenses:[]).filter(e=>e&&typeof e.title==='string'&&Number.isFinite(Number(e.amount))&&Number(e.amount)>0).map(e=>({...e,date:e.date||today()}))};
+}
+export function upsertItem(items,item){const index=items.findIndex(t=>t.id===item.id);if(index<0)return [...items,item];return items.map((t,i)=>i===index?item:t);}
