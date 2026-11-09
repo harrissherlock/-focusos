@@ -8,8 +8,8 @@ async function navigate(page: import('@playwright/test').Page, name: string, mob
 
 test('页面导航及桌面和移动端截图', async ({ page }, testInfo) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: /你好，今天也要保持专注/ })).toBeVisible();
-  await expect(page.getByText('任务总数')).toBeVisible();
+  await expect(page.getByRole('heading', { name: /weiwei/ })).toBeVisible();
+  await expect(page.getByRole('heading', {name: /今日计划 TODAY/})).toBeVisible();
   const dashboard = testInfo.outputPath('dashboard.png');
   await page.screenshot({ path: dashboard, fullPage: true });
   await testInfo.attach('dashboard', { path: dashboard, contentType: 'image/png' });
@@ -76,3 +76,4 @@ test('项目、目标及进度持久化', async ({ page, request }, testInfo) =>
     expect((await request.delete('/api/projects/' + project.id)).status()).toBe(204);
   }
 });
+

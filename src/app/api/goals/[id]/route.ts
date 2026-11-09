@@ -16,3 +16,4 @@ export async function DELETE(_req: Request, { params }: Ctx) {
  if (!await db.goal.findUnique({ where: { id } })) return NextResponse.json({ error: '目标不存在' }, { status: 404 });
  await db.goal.delete({ where: { id } }); return new Response(null, { status: 204 });
 }
+

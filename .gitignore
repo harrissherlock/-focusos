@@ -7,3 +7,7 @@ node_modules/
 *.db-shm
 *.db-wal
 *.tsbuildinfo
+
+
+test-results/
+playwright-report/

@@ -10,3 +10,4 @@ export async function POST(req:Request){
  if(rest.projectId&&!await db.project.findUnique({where:{id:rest.projectId}}))return NextResponse.json({error:'关联项目不存在'},{status:400});
  return NextResponse.json(await db.task.create({data:{...rest,dueAt:dueAt?new Date(dueAt):null}}),{status:201});
 }
+
