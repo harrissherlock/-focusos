@@ -57,3 +57,4 @@ model FocusSession {
   durationMinutes Int?
   taskId          String?
 }
+

@@ -8,3 +8,4 @@ export async function POST(req: Request) {
  if (!input.success) return NextResponse.json({ error: '项目名称或颜色无效' }, { status: 400 });
  return NextResponse.json(await db.project.create({ data: input.data }), { status: 201 });
 }
+

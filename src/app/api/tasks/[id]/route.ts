@@ -26,3 +26,4 @@ export async function DELETE(_req: Request, context: Context) {
   await db.task.delete({ where: { id } });
   return new Response(null, { status: 204 });
 }
+

@@ -14,3 +14,4 @@ export async function DELETE(_req: Request, { params }: Ctx) {
  if (!await db.project.findUnique({ where: { id } })) return NextResponse.json({ error: '项目不存在' }, { status: 404 });
  await db.project.delete({ where: { id } }); return new Response(null, { status: 204 });
 }
+
