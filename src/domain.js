@@ -1,0 +1,180 @@
+export const kinds = ['project', 'month', 'week', 'day'];
+export const labels = { project: '项目', month: '月度目标', week: '每周计划', day: '每日任务' };
+export const uid = () => crypto.randomUUID();
+export function dateKey(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+export function validDate(s) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(s))) return false;
+  const d = new Date(`${s}T12:00:00`);
+  return !Number.isNaN(d.getTime()) && dateKey(d) === s;
+}
+export function period(kind, date = dateKey()) {
+  if (!validDate(date)) throw new Error('日期无效');
+  const d = new Date(`${date}T12:00:00`);
+  if (kind === 'week') d.setDate(d.getDate() - (d.getDay() + 6) % 7);
+  if (kind === 'month') d.setDate(1);
+  return kind === 'project' ? '' : dateKey(d);
+}
+export function shiftPeriod(kind, value, amount = 1) {
+  const d = new Date(`${value}T12:00:00`);
+  if (kind === 'month') { d.setDate(1); d.setMonth(d.getMonth() + amount); }
+  else d.setDate(d.getDate() + amount * (kind === 'week' ? 7 : 1));
+  return period(kind, dateKey(d));
+}
+export function periodDistance(kind, from, to) {
+  if (kind === 'month') return (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7));
+  return Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86400000 / (kind === 'week' ? 7 : 1));
+}
+export const reviewDate = (kind, today = dateKey()) => shiftPeriod(kind === 'day' ? 'week' : 'month', period(kind === 'day' ? 'week' : 'month', today));
+export function emptyState() {
+  return { version: 2, entities: [], events: [], inbox: [], logs: [], vaults: [], links: [], settings: { name: 'weiwei' }, legacy: null };
+}
+export function migrate(old, today = dateKey()) {
+  if (old?.version === 2) return validateState(old);
+  const s = emptyState();
+  if (!old) return s;
+  s.legacy = old;
+  const map = { today: 'day', '短期': 'week', '中期': 'month', '长期': 'project' };
+  s.entities = (old.tasks || []).map(t => {
+    const kind = map[t.type] || 'day';
+    return { id: String(t.id), kind, title: t.title, notes: t.notes || '', parentId: '', period: period(kind, validDate(t.date) ? t.date : today), originalPeriod: period(kind, validDate(t.date) ? t.date : today), status: t.done ? 'done' : 'active', completedAt: t.done ? today : '', createdAt: today, history: [], rollovers: 0, priority: t.priority || '一般', archived: false, noteIds: [], milestones: [], folderName: '', folderPath: '', remindAt: t.remindAt || '' };
+  });
+  s.inbox = (old.ideas || []).map(i => ({ id: `inbox-${i.id}`, title: i.title, notes: i.notes || '', createdAt: today }));
+  return s;
+}
+export function children(s, id) { return s.entities.filter(e => e.parentId === id); }
+export function descendants(s, id) {
+  const result = [], visited = new Set([id]);
+  const visit = parent => { for (const e of children(s, parent)) if (!visited.has(e.id)) { visited.add(e.id); result.push(e); visit(e.id); } };
+  visit(id); return result;
+}
+export function projectOf(s, entity) {
+  const visited = new Set();
+  let e = entity;
+  while (e && !visited.has(e.id)) { if (e.kind === 'project') return e; visited.add(e.id); e = s.entities.find(x => x.id === e.parentId); }
+  return null;
+}
+export function validateEntity(s, input, today = dateKey()) {
+  const e = { priority: '一般', notes: '', parentId: '', status: 'active', archived: false, noteIds: [], milestones: [], history: [], rollovers: 0, createdAt: today, ...input };
+  e.title = String(e.title || '').trim();
+  if(typeof e.notes!=='string')throw new Error('说明内容无效');
+  if (!e.title || e.title.length > 200 || !kinds.includes(e.kind)) throw new Error('请填写标题并选择有效类型');
+  if (!['active', 'paused', 'done'].includes(e.status)) throw new Error('状态无效');
+  if (e.parentId) {
+    const parent = s.entities.find(x => x.id === e.parentId);
+    if (!parent || kinds.indexOf(parent.kind) !== kinds.indexOf(e.kind) - 1 || parent.id === e.id) throw new Error('请选择上一级关联事项');
+  }
+  e.period = e.kind === 'project' ? '' : period(e.kind, e.period || today);
+  e.originalPeriod ||= e.period;
+  if (e.deadline && !validDate(e.deadline)) throw new Error('截止日期无效');
+  if (e.manualProgress !== '' && e.manualProgress != null && (!Number.isFinite(Number(e.manualProgress)) || Number(e.manualProgress) < 0 || Number(e.manualProgress) > 100)) throw new Error('进度应在 0 到 100 之间');
+  return e;
+}
+export function upsert(s, input, today = dateKey()) {
+  const e = validateEntity(s, { ...input, id: input.id || uid() }, today);
+  const index = s.entities.findIndex(x => x.id === e.id);
+  if (index < 0) s.entities.push(e); else s.entities[index] = e;
+  return e;
+}
+export function log(s, entityId, text, type = 'manual', at = new Date().toISOString()) {
+  s.logs.push({ id: uid(), entityId, text, type, at });
+}
+export function rollForward(s, today = dateKey()) {
+  let count = 0;
+  for (const e of s.entities) {
+    if (e.kind === 'project' || e.status !== 'active' || e.archived) continue;
+    const target = period(e.kind, today);
+    if (e.period >= target) continue;
+    const from = e.period, steps = periodDistance(e.kind, from, target);
+    e.history ||= []; e.history.push({ action: 'rollover', from, to: target, steps, at: today });
+    e.rollovers = (e.rollovers || 0) + steps; e.period = target; count++;
+  }
+  return count;
+}
+export function setDone(s, id, done, today = dateKey()) {
+  const e = s.entities.find(x => x.id === id); if (!e) return;
+  e.status = done ? 'done' : 'active'; e.completedAt = done ? today : '';
+  e.history.push({ action: done ? 'complete' : 'reopen', at: today, period: e.period });
+  log(s, id, done ? `完成：${e.title}` : `重新开始：${e.title}`, 'status');
+  if (!done) rollForward(s, today);
+}
+export function suspend(s, id, keepIds = [], today = dateKey()) {
+  const root = s.entities.find(e => e.id === id); if (!root) throw new Error('事项不存在');
+  const kept = new Set(keepIds);
+  for (const keep of keepIds) for (const e of descendants(s, keep)) kept.add(e.id);
+  const next = reviewDate(root.kind, today);
+  for (const e of [root, ...descendants(s, id)]) {
+    if (kept.has(e.id) || e.status !== 'active' || e.archived) continue;
+    e.status = 'paused'; e.suspendedBy = id; e.reviewAt = next;
+    e.history.push({ action: 'pause', at: today, period: e.period });
+  }
+  log(s, id, `移入待办库：${root.title}`, 'status');
+}
+export function resume(s, id, selectedIds = null, today = dateKey()) {
+  const root = s.entities.find(e => e.id === id); if (!root) throw new Error('事项不存在');
+  const chosen = new Set(selectedIds || descendants(s, id).map(e => e.id)); chosen.add(id);
+  for (const e of s.entities) {
+    if (!chosen.has(e.id) || e.status !== 'paused' || e.archived) continue;
+    e.status = 'active'; e.period = period(e.kind, today); e.reviewAt = ''; e.suspendedBy = '';
+    e.history.push({ action: 'resume', at: today, period: e.period });
+  }
+  log(s, id, `重新安排：${root.title}`, 'status');
+}
+export function deferReview(s, id, today = dateKey()) {
+  const root = s.entities.find(e => e.id === id); if (!root) return;
+  for (const e of s.entities.filter(e => e.id === id || e.suspendedBy === id)) if (e.status === 'paused') e.reviewAt = reviewDate(root.kind, today);
+}
+export function archive(s, id, value = true) {
+  for (const e of [s.entities.find(e => e.id === id), ...descendants(s, id)].filter(Boolean)) e.archived = value;
+}
+export function dueReviews(s, today = dateKey()) {
+  return s.entities.filter(e => !e.archived && e.status === 'paused' && e.reviewAt <= today && (!e.suspendedBy || e.suspendedBy === e.id || !s.entities.some(p => p.id === e.suspendedBy && p.status === 'paused' && !p.archived)));
+}
+export function progress(s, e) {
+  if(e.kind==='day'&&e.steps?.length){const done=e.steps.filter(step=>step.done).length;return {percent:Math.round(done/e.steps.length*100),label:'步骤进度',completed:done,total:e.steps.length,paused:0};}
+  const list = children(s, e.id).filter(x => !x.archived);
+  const completed = list.filter(x => x.status === 'done').length;
+  const paused = list.filter(x => x.status === 'paused').length;
+  if (e.kind === 'project' && e.manualProgress !== '' && e.manualProgress != null) return { percent: Number(e.manualProgress), label: '手动进度', completed, total: list.length, paused };
+  if (e.kind === 'project' && e.milestones?.length) {
+    const total = e.milestones.reduce((n, m) => n + Number(m.weight || 1), 0);
+    const done = e.milestones.filter(m => m.done).reduce((n, m) => n + Number(m.weight || 1), 0);
+    return { percent: Math.round(done / total * 100), label: '里程碑进度', completed, total: list.length, paused };
+  }
+  return { percent: list.length ? Math.round(completed / list.length * 100) : e.status === 'done' ? 100 : 0, label: '下级事项进度', completed, total: list.length, paused };
+}
+export function wasInPeriod(e, value) {
+  return e.period === value || e.originalPeriod === value || (e.history || []).some(h => h.period === value || h.from && h.to && value >= h.from && value <= h.to);
+}
+export function validateState(value) {
+  if (value?.version !== 2 || !Array.isArray(value.entities)) throw new Error('请选择 FocusOS 备份');
+  const s = structuredClone(value), ids = new Set();
+  for (const field of ['events', 'inbox', 'logs', 'vaults', 'links']) if (!Array.isArray(s[field])) throw new Error('备份结构不完整');
+  for (const e of s.entities) {
+    if (typeof e.id !== 'string' || !/^[a-zA-Z0-9-]+$/.test(e.id) || ids.has(e.id)) throw new Error('事项标识无效');
+    ids.add(e.id); validateEntity(s, e);
+    if (!Array.isArray(e.history) || !Array.isArray(e.noteIds) || !Array.isArray(e.milestones)) throw new Error('事项记录无效');
+    if (e.milestones.some(m => !m.title || !Number.isFinite(Number(m.weight)) || Number(m.weight) <= 0)) throw new Error('里程碑权重无效');
+    if (e.status === 'paused' && !validDate(e.reviewAt)) throw new Error('待办提醒周期无效');
+  }
+  const validId = id => typeof id === 'string' && /^[a-zA-Z0-9-]+$/.test(id);
+  for (const field of ['events', 'inbox', 'logs', 'vaults', 'links']) {
+    const seen = new Set();
+    for (const row of s[field]) { if(!row || !validId(row.id) || seen.has(row.id))throw new Error('记录标识无效');seen.add(row.id); }
+  }
+  for (const e of s.entities) {
+    if(e.milestones.some(m=>!validId(m.id)))throw new Error('里程碑标识无效');
+    if(e.completedAt&&!validDate(e.completedAt))throw new Error('完成日期无效');
+  }
+  for(const l of s.logs)if(typeof l.text!=='string'||typeof l.at!=='string'||!validId(l.entityId))throw new Error('进展记录无效');
+  for(const i of s.inbox)if(typeof i.title!=='string'||typeof i.notes!=='string')throw new Error('收集记录无效');
+  for(const v of s.vaults)if(typeof v.name!=='string')throw new Error('笔记库信息无效');
+  for(const l of s.links)if(!validId(l.entityId)||!validId(l.noteId)||!validId(l.vaultId)||typeof l.path!=='string')throw new Error('笔记关联无效');
+  for (const event of s.events) if (!event.title || !validDate(event.date) || !event.id) throw new Error('日程无效');
+  s.settings ||= { name: 'weiwei' }; return s;
+}
+export function report(s, start, end) {
+  const completed = s.entities.filter(e => e.kind === 'day' && e.status === 'done' && e.completedAt >= start && e.completedAt <= end);
+  return { completed: completed.length, carried: s.entities.filter(e => e.kind === 'day' && e.status === 'active' && !e.archived && e.rollovers > 0).length, paused: s.entities.filter(e => e.status === 'paused' && !e.archived).length, projects: s.entities.filter(e => e.kind === 'project' && !e.archived).length };
+}

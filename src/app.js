@@ -1,126 +1,356 @@
-import {key,today,initialState,setProgress,stats,calendarDays,validateTask,dateKey,deadlineLabel,upcomingTask,dailyStats,normalizeState,upsertItem,toggleCompletion,filterTasks,validateExercise,exerciseState,expenseSummary,dueReminders} from './model.js';
-let state;try{const raw=localStorage.getItem(key);state=raw?normalizeState(JSON.parse(raw)):initialState();}catch{state=initialState();}
-state.habits ||= {};let storageWarning='';
-const exercise=exerciseState(state);state.exerciseGoal=exercise.goal;state.exerciseRecords=exercise.records;
-let taskFilters={query:'',status:'all',priority:'all'},allDates=false,expenseMonth='all',undoState=null;
-let page='待办与计划',selected=today(),month=new Date().getMonth(),year=new Date().getFullYear(),editing=null;
-const app=document.querySelector('#app'),dialog=document.querySelector('#editor'),form=document.querySelector('#edit-form');
-const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const nav=[['⌂','首页'],['☷','待办与计划'],['⌁','每日锻炼'],['▤','记账本'],['♧','今日热点'],['▦','工作空间'],['▥','洞察复盘']];
-const save=()=>{try{localStorage.setItem(key,JSON.stringify(state));storageWarning='';return true;}catch{storageWarning='本次更改未能保存，请导出数据备份';toast(storageWarning);return false;}};
-function toast(message){const el=document.querySelector('#toast');el.textContent=message;el.classList.add('visible');setTimeout(()=>el.classList.remove('visible'),2200);}
-function taskCard(t){return `<article class="task ${escape(t.color)} ${t.done?'done':''}"><div class="task-top"><input class="check" type="checkbox" data-check="${t.id}" aria-label="完成 ${escape(t.title)}" ${t.done?'checked':''}><button class="task-title" data-edit="${t.id}">${escape(t.title)}</button></div>${t.notes?`<p class="task-note">${escape(t.notes)}</p>`:''}<div class="tags"><span class="tag">${escape(t.priority)}</span><span>${t.done?'已完成':'待完成'}</span>${allDates?`<span>${escape(t.date)}</span>`:''}<button class="edit-mini" data-edit="${t.id}" aria-label="编辑 ${escape(t.title)}">✎</button></div></article>`;}
-function projectCard(t,index){return `<article class="project ${t.done?'done':''}"><div class="project-header ${escape(t.color)}"><input class="check" type="checkbox" data-check="${t.id}" aria-label="完成 ${escape(t.title)}" ${t.done?'checked':''}><button class="task-title" data-edit="${t.id}">${escape(t.title)}</button><span class="deadline">${escape(deadlineLabel(t))}</span></div><div class="project-body"><div class="project-meta"><span style="font-size:9px;color:#b8aaa0">目标日期 ${escape(t.date)}</span><button class="note-button" data-edit="${t.id}">✎ 备注</button></div><ul>${t.notes.split('\n').filter(Boolean).map(n=>`<li>${escape(n)}</li>`).join('')}</ul><div class="progress"><button data-progress="${t.id}" data-step="-10" aria-label="减少 ${escape(t.title)} 的进度">−</button><progress value="${t.progress||0}" max="100" aria-label="${escape(t.title)} 的进度"></progress><small>${t.progress||0}%</small><button data-progress="${t.id}" data-step="10" aria-label="增加 ${escape(t.title)} 的进度">+</button></div></div></article>`;}
-function ideasPanel(){return `<section class="panel"><header class="panel-head"><h2><i class="dot"></i>想法<small>${state.ideas.length} 个</small></h2><button class="pill" data-new="idea">＋ 新建</button></header>${state.ideas.map(i=>`<article class="idea ${escape(i.color)}" tabindex="0" role="button" data-edit="${i.id}" aria-label="编辑想法 ${escape(i.title)}"><h3>${escape(i.title)}</h3><p>${escape(i.notes)}</p></article>`).join('')||'<div class="empty">记录一个新的想法吧</div>'}</section>`;}
-function dashboard(){const scope=state.tasks.filter(t=>t.type==='today'&&(allDates||t.date===selected)),tasks=filterTasks(scope,taskFilters),s=stats(scope);return `<div class="stack">${filterControls()}<section class="panel"><header class="panel-head"><h2><i class="dot"></i>${allDates?'每日计划':'今日计划'}<small>${allDates?'所有日期':selected===today()?'今天':escape(selected)} ${s.done}/${s.total}</small></h2><button class="pill" data-new="today">＋ 新建</button></header><div class="today-grid">${tasks.map(taskCard).join('')}</div>${!tasks.length?'<div class="empty">没有符合条件的计划。</div>':''}</section><section class="panel"><header class="panel-head"><h2><i class="dot" style="background:var(--gold)"></i>近日待办<small>${stats(state.tasks.filter(t=>t.type!=='today')).done}/${state.tasks.filter(t=>t.type!=='today').length}</small></h2><button class="pill gold" data-new="短期">＋ 新建</button></header>${['短期','中期','长期'].map((group,g)=>{const ts=filterTasks(state.tasks.filter(t=>t.type===group),taskFilters);return `<div class="group-head">${group}<small>${stats(ts).done}/${ts.length}</small></div><div class="project-grid">${ts.map((t,i)=>projectCard(t,g*2+i)).join('')}</div>`;}).join('')}</section>${ideasPanel()}</div>`;}
-function calendar(){return `<div class="calendar-wrap"><div class="calendar-title"><span>${year}年 ${month+1}月</span><button class="calendar-today" data-today>今天</button><div class="calendar-controls"><button data-month="-1" aria-label="上个月">‹</button><button data-month="1" aria-label="下个月">›</button></div></div><div class="weekdays">${'一二三四五六日'.split('').map(d=>`<span>${d}</span>`).join('')}</div><div class="calendar-grid">${calendarDays(year,month).map(d=>{const value=dateKey(d);return `<button data-date="${value}" aria-label="${value}" class="${d.getMonth()!==month?'outside ':''}${value===selected?'selected ':''}${value===today()?'today':''}">${d.getDate()}</button>`;}).join('')}</div></div>`;}
-function charts(){const ts=state.tasks,s=stats(ts),daily=dailyStats(ts,selected),a=ts.filter(t=>t.priority==='重要').length,b=ts.filter(t=>t.priority==='一般').length;return `<div class="chart-block"><div class="chart-title"><span>☆</span>总进度</div><div class="ring" style="--value:${s.percent}%"><div class="ring-inner"><strong>${s.percent}%</strong><small>完成率</small></div></div></div><div class="chart-block"><div class="chart-title"><span>☆</span>${selected===today()?'今日':escape(selected)}计划</div><div class="bars"><div class="bar-item"><span class="bar-num">${daily.done}</span><div class="bar" style="height:${daily.total?daily.done/daily.total*85:0}px"></div><span class="bar-label">已完成</span></div><div class="bar-item"><span class="bar-num">${daily.total-daily.done}</span><div class="bar" style="height:${daily.total?(daily.total-daily.done)/daily.total*85:0}px;background:#e6dfd8"></div><span class="bar-label">待完成</span></div></div><div class="mini-legend">每一步，都算数。</div></div><div class="chart-block"><div class="chart-title"><span>☆</span>待办分布</div><div class="donut-row"><div class="donut ${ts.length?'':'empty-chart'}" style="--a:${ts.length?a/ts.length*100:0}%;--b:${ts.length?(a+b)/ts.length*100:0}%" role="img" aria-label="重要 ${a}，一般 ${b}，随手 ${ts.length-a-b}"></div><div class="legend">${['重要','一般','随手'].map((n,i)=>`<div><i class="legend-dot" style="background:${['#a76c76','#b6a16c','#9a91ad'][i]}"></i>${n} ${[a,b,ts.length-a-b][i]}</div>`).join('')}</div></div></div>`;}
-function backupControls(){return `<div class="tool-actions"><button class="pill" data-export>导出数据</button><button class="text-button" data-import>导入备份</button><input class="import-file" type="file" id="import-file" accept="application/json,.json"></div>`;}
-function secondary(){
-  if(page==='洞察复盘')return `<section class="panel"><div class="page-heading"><h2>洞察复盘</h2>${backupControls()}</div>${charts()}</section>`;
-  if(page==='工作空间')return `<section class="panel"><div class="page-heading"><h2>工作空间</h2>${backupControls()}</div><div class="tool-actions"><button class="text-button" data-notifications>启用浏览器提醒</button></div><p class="section-copy">任务可设置提醒时间。浏览器提醒在页面保持打开时生效。管理计划和灵感，导出备份或恢复到本浏览器。导入前可先保存当前数据。</p><button class="pill" data-nav="待办与计划">打开计划面板</button></section>${ideasPanel()}`;
-  if(page==='今日热点')return `<section class="panel"><div class="page-heading"><h2>今日热点</h2></div><p class="section-copy">打开以下网站查看实时榜单。</p><div class="news-grid">${[['知乎热榜','https://www.zhihu.com/hot','关注正在讨论的问题'],['微博热搜','https://s.weibo.com/top/summary','查看热门话题'],['哔哩哔哩热门','https://www.bilibili.com/v/popular/all','发现热门视频'],['GitHub Trending','https://github.com/trending','发现今日热门开源项目']].map(([title,url,desc])=>`<a class="news-link" href="${url}" target="_blank" rel="noopener noreferrer"><strong>${title} ↗</strong><span>${desc}</span></a>`).join('')}</div></section>`;
-  if(page==='每日锻炼'){
-    const goal=state.exerciseGoal,record=state.exerciseRecords[selected],legacy=state.habits[selected+'exercise'];
-    const dates=[...new Set([...Object.keys(state.exerciseRecords),...Object.keys(state.habits).filter(k=>k.endsWith('exercise')&&state.habits[k]).map(k=>k.slice(0,10))])].sort().reverse();
-    return `<section class="panel"><div class="page-heading"><h2>每日锻炼</h2><button class="pill" data-goal>设置运动目标</button></div><p class="section-copy">${selected} · ${escape(goal.title)} · 每日目标 ${goal.minutes} 分钟</p><div class="habit-row"><div><strong>${record?record.minutes:legacy?goal.minutes:0} 分钟</strong><p class="section-copy">${record?`当日目标 ${record.target} 分钟 · ${record.minutes>=record.target?'已达成':'继续加油'}`:legacy?'已打卡':'尚未记录'}</p></div><div class="entry-actions"><button data-exercise-record>记录运动</button>${record||legacy?'<button class="text-button" data-exercise-clear>撤销记录</button>':''}</div></div><h3>运动记录 · ${dates.length} 天</h3>${dates.map(date=>{const r=state.exerciseRecords[date];return `<button class="history-row history-button" data-exercise-date="${date}"><span>${date}</span><span>${r?`${r.minutes} / ${r.target} 分钟`:'已打卡'}　编辑</span></button>`;}).join('')||'<p class="section-copy">记录第一次运动，逐步积累。</p>'}</section>`;
-  }
-  const expense=expenseSummary(state.expenses||[],expenseMonth);
-  return `<section class="panel"><div class="page-heading"><h2>记账本</h2><button class="pill" data-expense="new">＋ 记一笔</button></div><label>统计月份<select id="expense-month"><option value="all">全部月份</option>${[...new Set([...(state.expenses||[]).map(e=>e.date.slice(0,7)),...(expenseMonth==='all'?[]:[expenseMonth])])].sort().reverse().map(m=>`<option ${m===expenseMonth?'selected':''}>${m}</option>`).join('')}</select></label>${expense.items.map(e=>`<div class="habit-row"><div class="entry-main"><span>${escape(e.title)}</span><small>${escape(e.date||today())} · ${escape(e.category||'其它')}</small></div><div class="entry-actions"><span>¥ ${Number(e.amount).toFixed(2)}</span><button class="text-button" data-expense="${escape(e.id)}" aria-label="编辑支出 ${escape(e.title)}">编辑</button><button class="text-button" data-delete-expense="${escape(e.id)}" aria-label="删除支出 ${escape(e.title)}">删除</button></div></div>`).join('')||'<div class="empty">记录每一笔日常开支</div>'}<div class="habit-row"><strong>${expenseMonth==='all'?'总支出':expenseMonth+' 支出'}</strong><strong>¥ ${expense.total.toFixed(2)}</strong></div></section>`;
+import { kinds, labels, uid, dateKey, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, report, validDate } from './domain.js';
+import { getAll, put, remove, permission, readMarkdownDirectory, reconcileNotes, obsidianUri } from './local.js';
+import { escape as esc, markdown, safeUrl } from './markdown.js';
+const KEY = 'focusos.v2';
+let state = emptyState(), loadError = '', storageError = '', lastSaved = '';
+try { const raw = localStorage.getItem(KEY); state = raw ? validateState(JSON.parse(raw)) : migrate(JSON.parse(localStorage.getItem('focusos.v1') || 'null')); }
+catch { loadError = '本地数据暂时无法加载。请先导出原始数据，再恢复备份。'; }
+let page = 'home', viewPeriod = dateKey(), selectedProject = '', selectedEntity = '', query = '', statusFilter = 'all', parentFilter = '', archiveView = false;
+let priorityFilter = 'all', pendingExternal = null;
+let noteQuery = '', selectedNote = '', notes = [], handles = new Map(), backups = [], localWarning = '', busy = false;
+let globalQuery = '';
+let mode = '', editing = '', confirmAction = null;
+const app = document.querySelector('#app'), dialog = document.querySelector('#editor'), form = document.querySelector('#edit-form');
+const nav = [['home', '⌂', '总览'], ['project', '▦', '项目'], ['month', '◫', '月度规划'], ['week', '☷', '每周规划'], ['day', '☑', '今日任务'], ['backlog', '◷', '待办库'], ['inbox', '＋', '收集箱'], ['calendar', '▣', '日程'], ['obsidian', '◇', 'Obsidian'], ['review', '▥', '统计复盘'], ['settings', '⚙', '设置与数据']];
+const statusText = { active: '进行中', paused: '已暂缓', done: '已完成' };
+function toast(message) { const el = document.querySelector('#toast'); el.textContent = message; el.classList.add('visible'); clearTimeout(toast.timer); toast.timer = setTimeout(() => el.classList.remove('visible'), 4500); }
+function save() {
+  if (loadError) { toast(loadError); return false; }
+  try { localStorage.setItem(KEY, JSON.stringify(state)); lastSaved = new Date().toLocaleTimeString('zh-CN'); storageError = ''; return true; }
+  catch { storageError = '更改尚未写入浏览器，请立即导出备份。'; toast(storageError); return false; }
 }
-function render(){const reminders=dueReminders(state.tasks);const upcoming=upcomingTask(state.tasks);const dayTasks=state.tasks.filter(t=>t.type==='today'&&t.date===today()),s=stats(dayTasks),recent=state.tasks.filter(t=>t.type!=='today'&&!t.done).length,hour=new Date().getHours(),greet=hour<12?'早上好':hour<18?'下午好':'晚上好';app.innerHTML=`<aside><div class="brand"><div class="avatar">♙</div><div class="brand-text"><strong>weiwei</strong><small>weiwei 的工作台</small></div></div><nav>${nav.map(([icon,name],i)=>`${i===1?'<div class="nav-label">功能模块</div>':name==='洞察复盘'?'<div class="nav-label">统计</div>':''}<button data-nav="${name}" class="${page===name?'active':''}" aria-label="${name}"><span>${icon}</span><span class="nav-text">${name}</span></button>`).join('')}</nav><div class="sidebar-foot">数据保存在此浏览器</div></aside><main><header class="hero"><div><h1>${greet}，weiwei ☀</h1><div class="date-line">${new Date().toLocaleDateString('zh-CN',{year:'numeric',month:'long',day:'numeric',weekday:'long'})}</div><div class="greeting-note">☁ 慢慢来，让每一天都有小小的收获</div></div><div class="summary"><div class="summary-card"><b>${s.done}</b><em>/${s.total}</em><p>今日计划</p><small>一步一步，刚刚好</small><span class="doodle">♧</span></div><div class="summary-card gold"><b>${recent}</b><p>近日待办</p><small>短期 · 中期 · 长期</small><span class="doodle">♞</span></div><button class="summary-card reminder" ${upcoming?`data-edit="${upcoming.id}"`:'data-nav="待办与计划"'}><p>截止提醒</p><strong>${upcoming?escape(upcoming.title):'当前没有待完成项目'}</strong><small>${upcoming?escape(deadlineLabel(upcoming)):'安排下一件想做的事'}</small></button><button class="summary-card lilac" data-new="idea"><b>${state.ideas.length}</b><p>灵感想法</p><small>随手记录灵感</small><span class="doodle">☁</span></button></div></header><div class="layout"><div>${reminders.length?`<section class="reminder-list" role="status"><strong>到期提醒 · ${reminders.length}</strong>${reminders.map(t=>`<button class="text-button" data-edit="${t.id}">${escape(t.title)}</button>`).join('')}</section>`:''}${['首页','待办与计划'].includes(page)?dashboard():`<div class="stack">${secondary()}</div>`}</div><section class="right-rail" aria-label="日历与统计">${calendar()}<button class="idea-add" data-new="idea">＋ 写一个想法</button>${charts()}</section></div>${undoState?'<div class="undo-bar" role="status">已删除记录 <button class="text-button" data-undo>撤销删除</button></div>':''}<p class="footer-note">FocusOS · 认真生活，也给自己留一点空白</p></main>`;}
-const originalForm=form.innerHTML;
-function restoreForm(){form.innerHTML=originalForm;delete form.dataset.expense;delete form.dataset.mode;}
-function edit(id,type){
-  restoreForm();editing=id||null;
-  const item=[...state.tasks,...state.ideas].find(t=>t.id===id);
-  form.reset();form.elements.title.value=item?.title||'';
-  form.elements.type.value=item?(state.ideas.includes(item)?'idea':item.type):type;
-  form.elements.priority.value=item?.priority||'一般';form.elements.date.value=item?.date||selected;
-  form.elements.remindAt.value=item?.remindAt||'';form.elements.notes.value=item?.notes||'';form.elements.color.value=item?.color||'rose';
-  document.querySelector('#dialog-title').textContent=item?'编辑内容':type==='idea'?'记录想法':'新建计划';
-  document.querySelector('#delete-item').hidden=!item;dialog.showModal();form.elements.title.focus();
+function commit(message = '') { const ok = save(); render(); if (message && ok) toast(message); }
+function button(text, action, id = '', cls = 'text-button') { return `<button type="button" class="${cls}" data-action="${action}" data-id="${esc(id)}">${text}</button>`; }
+function field(label, name, value = '', type = 'text', required = false) { return `<label>${label}<input name="${name}" type="${type}" value="${esc(value)}" ${required ? 'required' : ''} ${type === 'text' ? 'maxlength="200"' : ''}></label>`; }
+function option(value, title, selected) { return `<option value="${esc(value)}" ${value === selected ? 'selected' : ''}>${esc(title)}</option>`; }
+function empty(text, action = '', caption = '＋ 新建') { return `<div class="empty">${text}${action ? `<div>${button(caption, action, '', 'pill')}</div>` : ''}</div>`; }
+function entity(id) { return state.entities.find(e => e.id === id); }
+function titlePeriod(kind, value) { if (kind === 'month') return value.slice(0, 7); if (kind === 'week') return `${value} 至 ${shiftPeriod('day', value, 6)}`; return value; }
+function navigate(target) { history.replaceState(null,'',location.pathname); page = target; selectedEntity = ''; archiveView = false; viewPeriod = period(kinds.includes(page) ? page : 'day'); query = ''; statusFilter = 'all'; priorityFilter = 'all'; parentFilter = ''; render(); }
+async function saveSnapshot(id = uid()) {
+  await put('backups', { id, at: new Date().toISOString(), state: structuredClone(state) });
+  backups = (await getAll('backups')).sort((a, b) => b.at.localeCompare(a.at));
+  for (const old of backups.slice(10)) await remove('backups', old.id);
+  backups = backups.slice(0, 10);
 }
-function rememberDeletion(collection,id){const items=state[collection]||[],index=items.findIndex(t=>t.id===id),item=items[index];undoState=()=>{if(item&&!state[collection].some(t=>t.id===id))state[collection].splice(Math.min(index,state[collection].length),0,item);};}
-function exportData(){const a=document.createElement('a');const url=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:'application/json'}));a.href=url;a.download='focusos-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-app.addEventListener('click',e=>{
-  const el=e.target.closest('button,[data-edit]');if(!el)return;
-  if(el.hasAttribute('data-notifications')){if(!('Notification' in window)){toast('此浏览器不支持系统通知');return;}Notification.requestPermission().then(result=>toast(result==='granted'?'已启用，保持页面打开以接收提醒':'通知未开启，到期事项仍显示在页面内'));}
-  else if(el.hasAttribute('data-undo')){undoState();undoState=null;save();render();}
-  else if(el.hasAttribute('data-goal'))editExercise('goal');
-  else if(el.hasAttribute('data-exercise-record'))editExercise('record');
-  else if(el.dataset.exerciseDate){selected=el.dataset.exerciseDate;const date=new Date(selected+'T12:00:00');year=date.getFullYear();month=date.getMonth();editExercise('record');}
-  else if(el.hasAttribute('data-exercise-clear')){const date=selected,record=state.exerciseRecords[date],legacy=state.habits[date+'exercise'];undoState=()=>{if(record)state.exerciseRecords[date]=record;if(legacy)state.habits[date+'exercise']=legacy;};delete state.exerciseRecords[date];delete state.habits[date+'exercise'];save();render();}
-  else if(el.dataset.nav){page=el.dataset.nav;render();}
-  else if(el.dataset.new)edit(null,el.dataset.new);
-  else if(el.dataset.edit)edit(el.dataset.edit);
-  else if(el.dataset.progress){state.tasks=state.tasks.map(t=>t.id===el.dataset.progress?setProgress(t,(t.progress||0)+Number(el.dataset.step)):t);save();render();}
-  else if(el.dataset.month){const date=new Date(year,month+Number(el.dataset.month),1);year=date.getFullYear();month=date.getMonth();render();}
-  else if(el.hasAttribute('data-today')){selected=today();year=new Date().getFullYear();month=new Date().getMonth();render();}
-  else if(el.dataset.date){selected=el.dataset.date;const date=new Date(selected+'T12:00:00');year=date.getFullYear();month=date.getMonth();render();}
-  else if(el.dataset.habit){const k=selected+el.dataset.habit;state.habits[k]=!state.habits[k];save();render();}
-  else if(el.hasAttribute('data-export'))exportData();
-  else if(el.hasAttribute('data-import'))document.querySelector('#import-file').click();
-  else if(el.dataset.expense)editExpense(el.dataset.expense);
-  else if(el.dataset.deleteExpense){rememberDeletion('expenses',el.dataset.deleteExpense);state.expenses=state.expenses.filter(t=>t.id!==el.dataset.deleteExpense);const saved=save();render();if(saved)toast('支出已删除');}
+async function checkpoint() {
+  if (loadError) return;
+  try { const id = `auto-${dateKey()}`; const previous = await getAll('backups'); if (!previous.some(b => b.id === id)) await saveSnapshot(id); }
+  catch { localWarning = '自动备份不可用，请使用 JSON 导出。'; }
+}
+function dataStatus() { return `<span class="save-status">${esc(storageError || (lastSaved ? `已保存 ${lastSaved}` : '数据保存在当前浏览器'))}</span>`; }
+function toolbar(kind) {
+  return `<div class="page-heading"><div><h2>${labels[kind]}</h2><p>${kind === 'project' ? '集中管理规划、里程碑与项目资料' : `${titlePeriod(kind, viewPeriod)} · 周期内自由安排工作内容`}</p></div><div class="tool-actions">${kind !== 'project' ? button('‹ 上期', 'prev') + button('本期', 'current') + button('下期 ›', 'next') : button(archiveView ? '进行中的项目' : '查看归档', 'archive-view')}${button('＋ 新建', 'new', kind, 'pill')}</div></div>`;
+}
+function filters() {
+  return `<form id="filters" class="filter-bar"><label>搜索<input name="query" placeholder="标题或备注" value="${esc(query)}"></label><label>状态<select name="status">${[['all', '全部'], ['active', '进行中'], ['paused', '已暂缓'], ['done', '已完成']].map(([v, t]) => option(v, t, statusFilter)).join('')}</select></label><label>优先级<select name="priority">${option('all','全部',priorityFilter)}${['重要','一般','随手'].map(p=>option(p,p,priorityFilter)).join('')}</select></label><label>项目<select name="project">${option('', '全部项目', parentFilter)}${state.entities.filter(e => e.kind === 'project').map(e => option(e.id, e.title, parentFilter)).join('')}</select></label><button class="pill" type="submit">筛选</button>${button('重置', 'reset-filter')}</form>`;
+}
+function card(e) {
+  const p = progress(state, e), parent = entity(e.parentId), project = projectOf(state, e);
+  return `<article class="work-card ${e.status === 'done' ? 'done' : ''}"><div class="work-card-head ${e.kind}"><input class="check" type="checkbox" data-done="${e.id}" aria-label="完成 ${esc(e.title)}" ${e.status === 'done' ? 'checked' : ''} ${e.archived || e.status === 'paused' ? 'disabled' : ''}><button class="task-title" data-action="detail" data-id="${e.id}">${esc(e.title)}</button><span class="status">${e.archived ? '已归档' : statusText[e.status]}</span></div><div class="work-body">${parent ? `<div class="breadcrumbs">${esc(labels[parent.kind])}：${esc(parent.title)}${parent.status === 'paused' ? '（已暂缓）' : ''}</div>` : ''}${e.notes ? `<p class="task-note">${esc(e.notes).slice(0, 350)}</p>` : ''}<div class="card-tags"><span>${esc(e.priority || '一般')}</span>${e.kind !== 'project' ? `<span>${esc(titlePeriod(e.kind, e.period))}</span>` : ''}${e.rollovers ? `<span class="carry">已顺延 ${e.rollovers} 个周期</span>` : ''}${e.deadline ? `<span>${e.deadline<dateKey()&&e.status!=='done'?'已逾期 · ':''}截止 ${esc(e.deadline)}</span>` : ''}</div>${e.kind !== 'day' ? `<div class="progress-info"><span>${p.label} · ${p.completed}/${p.total}${p.paused ? ` · 暂缓 ${p.paused}` : ''}</span><b>${p.percent}%</b></div><progress max="100" value="${p.percent}"></progress>` : ''}<div class="card-actions">${button('详情', 'detail', e.id)}${!e.archived ? button('编辑', 'edit', e.id) : ''}${e.status === 'active' && !e.archived ? button('暂缓', 'pause', e.id) : ''}${e.status === 'paused' && !e.archived ? button('重新安排', 'resume', e.id) : ''}${e.kind === 'project' ? button(e.archived ? '恢复项目' : '归档', 'archive', e.id) : ''}</div>${project && e.kind !== 'project' ? `<small class="project-name">${esc(project.title)}</small>` : ''}</div></article>`;
+}
+function overview() {
+  const active = state.entities.filter(e => !e.archived && e.status === 'active');
+  const today = active.filter(e => e.kind === 'day' && e.period === dateKey());
+  const reviews = dueReviews(state);
+  return `<div class="page-heading"><div><h2>今天，从重要的事开始</h2><p>项目有方向，每周有重点，每天有进展。</p></div>${button('＋ 快速记录', 'capture', '', 'pill')}</div><div class="summary">${[['今日任务', today.length, 'day'], ['本周事项', active.filter(e => e.kind === 'week' && e.period === period('week')).length, 'week'], ['进行中项目', active.filter(e => e.kind === 'project').length, 'project'], ['待重新安排', reviews.length, 'backlog']].map(([t, n, a]) => `<button class="summary-card" data-action="nav" data-id="${a}"><b>${n}</b><p>${t}</p></button>`).join('')}</div>${reviewBanner()}<section class="panel"><div class="panel-head"><h2>今日任务</h2>${button('＋ 新建', 'new', 'day', 'pill')}</div><div class="work-grid">${today.map(card).join('')}</div>${!today.length ? empty('今天还没有安排。可以从周计划中创建任务，也可以直接添加。') : ''}</section><div class="two-columns"><section class="panel"><h2>本周重点</h2>${active.filter(e => e.kind === 'week' && e.period === period('week')).map(e => button(esc(e.title), 'detail', e.id, 'list-link')).join('') || empty('打开每周规划，确定本周要推进的事项。')}</section><section class="panel"><h2>近期日程</h2>${eventRows(state.events.filter(e => !e.done && e.date >= dateKey()).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)).slice(0, 5))}</section></div>`;
+}
+function reviewBanner() {
+  const rows = dueReviews(state); return rows.length ? `<section class="reminder-list"><strong>${rows.length} 项暂缓事项已到重新安排周期</strong>${button('查看待办库', 'nav', 'backlog')}</section>` : '';
+}
+function planPage(kind) {
+  const list = state.entities.filter(e => e.kind === kind && (kind === 'project' ? !!e.archived === archiveView : !e.archived && wasInPeriod(e, viewPeriod)) && (!query || (e.title + e.notes).toLowerCase().includes(query.toLowerCase())) && (statusFilter === 'all' || e.status === statusFilter) && (priorityFilter === 'all' || e.priority === priorityFilter) && (!parentFilter || projectOf(state, e)?.id === parentFilter));
+  const current = kind !== 'project' && viewPeriod === period(kind);
+  return `${toolbar(kind)}${current ? reviewBanner() : ''}${current && kind !== 'day' ? `<div class="planning-hint"><strong>本期规划</strong><span>检查顺延事项，处理暂缓提醒，再补充本期重点。月度和每周事项不需要分配执行日期。</span></div>` : ''}${filters()}<div class="work-grid">${list.map(card).join('')}</div>${!list.length ? empty('当前范围没有事项。', 'new-' + kind) : ''}`;
+}
+function detail() {
+  const e = entity(selectedEntity); if (!e) { selectedEntity = ''; return overview(); }
+  const p = progress(state, e), childKind = kinds[kinds.indexOf(e.kind) + 1];
+  const logs = state.logs.filter(l => l.entityId === e.id || projectOf(state, entity(l.entityId))?.id === e.id).sort((a, b) => b.at.localeCompare(a.at));
+  const associated = state.links.filter(l => l.entityId === e.id);
+  return `<div class="page-heading"><div><p>${labels[e.kind]}详情</p><h2>${esc(e.title)}</h2></div><div class="tool-actions">${button('返回列表', 'back')}${button('复制事项链接', 'copy-link', e.id)}${button('编辑', 'edit', e.id, 'pill')}</div></div><div class="two-columns"><section class="panel"><div class="status-line"><span class="badge">${statusText[e.status]}</span><b>${p.percent}%</b><span>${p.label}</span></div><p class="long-text">${esc(e.notes || '添加目标、阶段和预期成果，让规划更清晰。')}</p>${e.kind !== 'project' ? `<p class="section-copy">当前周期 ${esc(e.period)} · 原始周期 ${esc(e.originalPeriod)} · 顺延 ${e.rollovers || 0} 次</p>` : ''}${e.kind === 'project' ? `<div class="folder-box"><strong>本地项目目录</strong><p>${esc(e.folderName || '尚未关联')}</p>${e.folderPath ? `<code>${esc(e.folderPath)}</code>` : ''}<div class="tool-actions">${button('关联目录', 'folder', e.id)}${button('复制路径', 'copy-path', e.id)}${e.folderName ? button('解除关联', 'unlink-folder', e.id) : ''}</div><small>只保存目录关联，不扫描、复制或上传项目文件。</small></div>` : ''}<div class="tool-actions">${e.status === 'active' ? button('移入待办库', 'pause', e.id) : e.status === 'paused' ? button('重新安排', 'resume', e.id) : ''}${button(e.archived ? '取消归档' : '归档事项', 'archive', e.id)}</div></section><section class="panel"><div class="panel-head"><h2>关联笔记</h2>${button('＋ 关联', 'link-note', e.id, 'pill')}</div>${associated.map(l => { const n = notes.find(n => n.id === l.noteId); return `<div class="note-association">${button(esc(n?.title || l.path || '关联笔记'), 'note', l.noteId)}<small>${n?.missing ? '文件缺失，请重新关联' : esc(n?.path || l.path || '索引尚未加载')}</small>${button('解除', 'unlink-note', l.id)}</div>`; }).join('') || empty('可关联 Obsidian 中的项目文档。')}</section></div>${e.kind === 'project' ? `<section class="panel"><div class="panel-head"><h2>阶段与里程碑</h2>${button('＋ 里程碑', 'milestone', e.id, 'pill')}</div>${(e.milestones || []).map(m => `<div class="milestone"><input type="checkbox" data-milestone="${m.id}" data-parent="${e.id}" aria-label="完成里程碑 ${esc(m.title)}" ${m.done ? 'checked' : ''}><div><strong>${esc(m.title)}</strong><small>${esc(m.date || '未设置日期')} · 权重 ${m.weight}</small></div>${button('编辑', 'edit-milestone', m.id)}${button('删除', 'delete-milestone', m.id)}</div>`).join('') || empty('为重要阶段设置里程碑，可根据权重计算项目进度。')}</section>` : ''}${e.kind==='day'&&e.steps?.length?`<section class="panel"><h2>任务步骤</h2>${e.steps.map(step=>`<label class="inline-check"><input type="checkbox" data-step="${step.id}" data-owner="${e.id}" aria-label="完成步骤 ${esc(step.title)}" ${step.done?'checked':''}>${esc(step.title)}</label>`).join('')}</section>`:''}${childKind ? `<section class="panel"><div class="panel-head"><h2>关联${labels[childKind]}</h2>${button('＋ 创建', 'child', e.id, 'pill')}</div><div class="work-grid">${children(state, e.id).map(card).join('')}</div>${!children(state, e.id).length ? empty('尚未创建下级事项。') : ''}</section>` : ''}<section class="panel"><div class="panel-head"><h2>进展与历史</h2>${button('＋ 记录进展', 'log', e.id, 'pill')}</div>${logs.map(l => `<div class="timeline"><small>${esc(new Date(l.at).toLocaleString('zh-CN'))}</small><p>${esc(l.text)}</p>${button('编辑', 'edit-log', l.id)}${button('删除', 'delete-log', l.id)}</div>`).join('') || empty('任务完成和里程碑变化会记录在这里，也可以手动记录。')}${e.history.map(h => `<div class="history-row"><span>${esc(h.at)}</span><span>${esc(({ rollover: '自动顺延', pause: '移入待办库', resume: '重新安排', complete: '完成', reopen: '重新开始' })[h.action] || h.action)} ${esc(h.from || '')}${h.to ? ' → ' + esc(h.to) : ''}</span></div>`).join('')}</section>`;
+}
+function backlogPage() {
+  const roots = state.entities.filter(e => !e.archived && e.status === 'paused' && (!e.suspendedBy || e.suspendedBy === e.id || entity(e.suspendedBy)?.status !== 'paused'));
+  return `<div class="page-heading"><div><h2>待办库</h2><p>暂时不执行的事项。每日任务在下周提醒，每周事项在下月提醒。</p></div></div>${reviewBanner()}${roots.map(e => `<section class="panel"><div class="panel-head"><h2>${esc(e.title)}</h2><span class="badge">${labels[e.kind]}</span></div><p class="section-copy">${e.reviewAt <= dateKey() ? '现在可以重新安排' : '下次提醒：' + esc(e.reviewAt)} · ${descendants(state, e.id).filter(x => x.status === 'paused').length} 项下级事项已暂缓</p><div class="tool-actions">${button('重新安排', 'resume', e.id, 'pill')}${button('继续暂缓', 'defer', e.id)}${button('修改提醒日期', 'review-date', e.id)}${button('详情', 'detail', e.id)}${button('归档', 'archive', e.id)}</div></section>`).join('') || empty('待办库为空。可在事项详情中选择暂缓。')}`;
+}
+function eventRows(rows) {
+  return rows.map(e => `<div class="event-row"><input type="checkbox" data-event-done="${e.id}" aria-label="完成日程 ${esc(e.title)}" ${e.done ? 'checked' : ''}><div><strong>${esc(e.title)}</strong><small>${esc(e.date)} ${esc(e.time || '全天')} ${esc(e.location || '')}</small></div>${button('编辑', 'event-edit', e.id)}${button('删除', 'event-delete', e.id)}</div>`).join('') || empty('暂无日程。');
+}
+function calendarPage() {
+  const first=new Date(viewPeriod.slice(0,7)+'-01T12:00:00');first.setDate(first.getDate()-(first.getDay()+6)%7);
+  const days=Array.from({length:42},(_,i)=>{const d=new Date(first);d.setDate(d.getDate()+i);return dateKey(d);});
+  const grid=`<div class="month-grid">${['一','二','三','四','五','六','日'].map(d=>`<span class="weekday">${d}</span>`).join('')}${days.map(date=>{const rows=state.events.filter(e=>e.date===date);return `<button class="calendar-cell ${date.startsWith(viewPeriod.slice(0,7))?'':'outside'} ${date===dateKey()?'today':''}" data-action="calendar-day" data-id="${date}" aria-label="${date} 新建日程"><b>${Number(date.slice(-2))}</b>${rows.slice(0,2).map(e=>`<small>${esc(e.title)}</small>`).join('')}${rows.length>2?`<small>另有 ${rows.length-2} 项</small>`:''}</button>`;}).join('')}</div>`;
+  return `<div class="page-heading"><div><h2>日程与提醒</h2><p>会议、预约和明确的截止时间</p></div>${button('＋ 日程', 'event-new', '', 'pill')}</div><label class="date-control">查看月份<input id="calendar-month" type="month" value="${viewPeriod.slice(0, 7)}"></label><section class="panel">${grid}${eventRows(state.events.filter(e => e.date.startsWith(viewPeriod.slice(0, 7))).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)))}</section><p class="section-copy">系统通知需要浏览器授权，并保持页面打开。未完成的日程保留原日期。</p>`;
+}
+function inboxPage() {
+  return `<div class="page-heading"><div><h2>快速收集箱</h2><p>先记下来，再决定放入哪一个项目或规划周期。</p></div>${button('＋ 记录', 'capture', '', 'pill')}</div>${state.inbox.map(i => `<section class="panel inbox-row"><div><h3>${esc(i.title)}</h3><p>${esc(i.notes || '')}</p></div><div class="tool-actions">${button('整理为事项', 'inbox-convert', i.id)}${button('编辑', 'capture-edit', i.id)}${button('删除', 'inbox-delete', i.id)}</div></section>`).join('') || empty('还没有待整理内容。')}`;
+}
+function notesPage() {
+  const visible = notes.filter(n => !n.missing && (!noteQuery || (n.title + n.path + n.body).toLowerCase().includes(noteQuery.toLowerCase())));
+  const n = notes.find(n => n.id === selectedNote), vault = n && state.vaults.find(v => v.id === n.vaultId);
+  return `<div class="page-heading"><div><h2>Obsidian</h2><p>本地只读连接 · 原始 Markdown 文件由 Obsidian 编辑</p></div>${button('＋ 连接 Vault', 'vault-connect', '', 'pill')}</div>${state.vaults.map(v => `<div class="vault-row"><strong>${esc(v.name)}</strong><span>${notes.filter(n => n.vaultId === v.id && !n.missing).length} 篇笔记</span>${button(busy ? '正在扫描…' : '授权并更新索引', 'vault-scan', v.id)}${button('断开并清除索引', 'vault-disconnect', v.id)}</div>`).join('')}<form id="note-search" class="filter-bar"><label>全文搜索<input name="query" value="${esc(noteQuery)}" placeholder="搜索标题、路径和正文"></label><button class="pill">搜索</button></form><div class="notes-layout"><section class="panel note-tree">${visible.map(note => button(esc(note.path), 'note', note.id, `note-row ${note.id === selectedNote ? 'selected' : ''}`)).join('') || empty('连接现有 Vault 后即可浏览笔记，目录结构会保留。')}</section><section class="panel note-preview">${n && !n.missing ? `<div class="panel-head"><h2>${esc(n.title)}</h2><a class="pill" href="${obsidianUri(vault?.name || '', n.path)}">在 Obsidian 中打开</a></div><small>${esc(n.path)}</small><div class="markdown">${markdown(n.body)}</div>` : empty(n?.missing ? '原文件不存在，请重新扫描并修复关联。' : '选择一篇笔记预览。')}</section></div><p class="section-copy">只索引 Markdown，跳过隐藏目录和超过 2 MB 的文件。支持基本 Markdown 与双向链接；插件语法、嵌入附件和公式渲染暂不提供。</p>`;
+}
+function reviewPage() {
+  const start = period('month', viewPeriod), end = shiftPeriod('day', shiftPeriod('month', start), -1), r = report(state, start, end);
+  return `<div class="page-heading"><div><h2>统计与复盘</h2><p>按实际完成日期统计，顺延不会产生重复事项。</p></div></div><label class="date-control">统计月份<input id="review-month" type="month" value="${start.slice(0, 7)}"></label><div class="summary">${[['完成每日任务', r.completed], ['顺延待完成', r.carried], ['暂缓事项', r.paused], ['项目数量', r.projects]].map(([t, n]) => `<div class="summary-card"><b>${n}</b><p>${t}</p></div>`).join('')}</div><section class="panel"><h2>项目进展</h2>${state.entities.filter(e => e.kind === 'project' && !e.archived).map(e => { const p = progress(state, e); return `<div class="review-project">${button(esc(e.title), 'detail', e.id)}<progress max="100" value="${p.percent}"></progress><b>${p.percent}%</b></div>`; }).join('') || empty('建立项目后，可以在这里查看整体进展。')}</section><section class="panel"><h2>本月完成记录</h2>${state.entities.filter(e => e.status === 'done' && e.completedAt >= start && e.completedAt <= end).map(e => `<div class="history-row"><span>${esc(e.title)}</span><span>${esc(e.completedAt)} · ${labels[e.kind]}</span></div>`).join('') || empty('本月暂无完成记录。')}</section>`;
+}
+function searchPage() {
+  const q=globalQuery.toLowerCase();
+  const found=state.entities.filter(e=>(e.title+' '+e.notes).toLowerCase().includes(q));
+  const foundNotes=notes.filter(n=>!n.missing&&(n.title+' '+n.body).toLowerCase().includes(q));
+  return `<div class="page-heading"><div><h2>全局搜索</h2><p>${esc(globalQuery)}</p></div></div><section class="panel"><h2>项目与规划 · ${found.length}</h2><div class="work-grid">${found.map(card).join('')}</div></section><section class="panel"><h2>笔记 · ${foundNotes.length}</h2>${foundNotes.map(n=>button(esc(n.path),'note',n.id,'list-link')).join('')||empty('没有匹配笔记。')}</section><section class="panel"><h2>日程</h2>${eventRows(state.events.filter(e=>(e.title+' '+(e.notes||'')).toLowerCase().includes(q)))}</section><section class="panel"><h2>收集箱</h2>${state.inbox.filter(i=>(i.title+' '+i.notes).toLowerCase().includes(q)).map(i=>button(esc(i.title),'capture-edit',i.id,'list-link')).join('')||empty('没有匹配内容。')}</section>`;
+}
+function settingsPage() {
+  return `<div class="page-heading"><div><h2>设置与数据</h2><p>项目文件和 Vault 正文始终保留在本地。</p></div></div><section class="panel"><h2>数据备份</h2><p class="section-copy">每日首次打开时保存一份本机备份，最多保留十份。备份包含规划和关联信息，不包含笔记正文及目录权限。</p><div class="tool-actions">${button('导出 JSON', 'export', '', 'pill')}${button('导出原始存储', 'export-raw')}${button('导入备份', 'import')}${button('立即备份', 'checkpoint')}</div><input id="import-file" type="file" accept=".json,application/json" hidden>${backups.map(b => `<div class="history-row"><span>${esc(new Date(b.at).toLocaleString('zh-CN'))}</span>${button('恢复', 'restore-backup', b.id)}</div>`).join('')}</section><section class="panel"><h2>提醒与本地访问</h2><div class="tool-actions">${button('启用浏览器通知', 'notification')}${button('清除本地笔记缓存', 'clear-notes')}</div><p class="section-copy">网页关闭期间不会发送系统通知。再次打开时会补算顺延并显示待处理事项。目录连接仅适用于当前设备及网站地址，重新部署的预览地址可能需要重新授权。</p></section>`;
+}
+function render() {
+  const today = dateKey(), done = state.entities.filter(e => e.kind === 'day' && e.status === 'done' && e.completedAt === today).length;
+  app.innerHTML = `<aside><div class="brand"><div class="avatar">F</div><div class="brand-text"><strong>FocusOS</strong><small>项目与规划工作台</small></div></div><nav>${nav.map(([id, icon, title]) => `<button data-action="nav" data-id="${id}" aria-label="${title}" class="${page === id ? 'active' : ''}"><span>${icon}</span><span class="nav-text">${title}</span></button>`).join('')}</nav><div class="sidebar-foot">${dataStatus()}</div></aside><main><header class="hero"><div><h1>你好，${esc(state.settings?.name || 'weiwei')} ☀</h1><p class="date-line">${new Date().toLocaleDateString('zh-CN', { dateStyle: 'full' })}</p><small>今天已完成 ${done} 项任务 · ${state.inbox.length} 项内容待整理</small></div><div class="header-actions"><form id="global-search"><input name="query" aria-label="全局搜索" placeholder="搜索项目、任务、笔记…" required><button type="submit" aria-label="搜索">⌕</button></form>${button('＋ 快速记录', 'capture', '', 'pill')}</div></header>${loadError || storageError || localWarning ? `<div class="warning" role="alert">${esc(loadError || storageError || localWarning)}</div>` : ''}<div class="content">${selectedEntity ? detail() : page === 'home' ? overview() : kinds.includes(page) ? planPage(page) : page === 'backlog' ? backlogPage() : page === 'inbox' ? inboxPage() : page === 'calendar' ? calendarPage() : page === 'obsidian' ? notesPage() : page === 'review' ? reviewPage() : page === 'search' ? searchPage() : settingsPage()}</div><footer>FocusOS · 项目有方向，行动有记录</footer></main>`;
+}
+function openForm(title, body, type, id = '') {
+  mode = type; editing = id;
+  form.innerHTML = `<div class="dialog-heading"><h2>${esc(title)}</h2>${button('×', 'close', '', 'close-button')}</div>${body}<p id="form-error" class="error-message" role="alert"></p><div class="dialog-actions">${button('取消', 'close')}<button class="primary" type="submit">${['pause', 'resume'].includes(type) ? '确认' : '保存'}</button></div>`;
+  dialog.showModal(); form.querySelector('input:not([type=checkbox]),textarea,select')?.focus();
+}
+function editEntity(kind, id = '', parentId = '', inboxId = '') {
+  const old = entity(id), item = old || { kind, title: '', parentId, notes: '', period: period(kind, viewPeriod || dateKey()), priority: '一般' };
+  const incoming = state.inbox.find(i => i.id === inboxId);
+  if (incoming && !old) { item.title = incoming.title; item.notes = incoming.notes; }
+  const parentKind = kinds[kinds.indexOf(item.kind) - 1];
+  openForm(`${old ? '编辑' : '新建'}${labels[item.kind]}`, `${field('标题', 'title', item.title, 'text', true)}<input type="hidden" name="kind" value="${item.kind}"><input type="hidden" name="inboxId" value="${inboxId}">${parentKind ? `<label>关联${labels[parentKind]}（可选）<select name="parentId">${option('', '独立事项', item.parentId)}${state.entities.filter(e => e.kind === parentKind && !e.archived).map(e => option(e.id, `${e.title}${e.status === 'paused' ? '（已暂缓）' : ''}`, item.parentId)).join('')}</select></label>` : ''}${item.kind === 'month' ? field('所属月份', 'month', item.period.slice(0, 7), 'month', true) : item.kind === 'week' ? field('所属周（选择该周任意日期）', 'period', item.period, 'date', true) : item.kind === 'day' ? field('任务日期', 'period', item.period, 'date', true) : ''}<label>规划与说明<textarea name="notes" rows="5">${esc(item.notes)}</textarea></label><div class="form-row"><label>优先级<select name="priority">${['重要', '一般', '随手'].map(v => option(v, v, item.priority)).join('')}</select></label>${field('截止日期（可选）', 'deadline', item.deadline || '', 'date')}</div>${item.kind === 'day' ? `<label>步骤清单（每行一项）<textarea name="steps" rows="4">${esc((item.steps||[]).map(step=>step.title).join('\n'))}</textarea></label>` : ''}${field('提醒时间（可选）', 'remindAt', item.remindAt || '', 'datetime-local')}${item.kind === 'project' ? `${field('本地目录路径（用于复制，可选）', 'folderPath', item.folderPath || '')}<label>进度计算<select name="progressMode">${option('auto', '里程碑或下级事项', item.manualProgress !== '' && item.manualProgress != null ? 'manual' : 'auto')}${option('manual', '手动设置', item.manualProgress !== '' && item.manualProgress != null ? 'manual' : 'auto')}</select></label><label>手动进度（0–100）<input name="manualProgress" type="number" min="0" max="100" value="${item.manualProgress || 0}"></label>` : ''}`, 'entity', id);
+}
+function pauseForm(id) {
+  const e = entity(id), list = descendants(state, id).filter(x => x.status === 'active' && !x.archived);
+  openForm('移入待办库', `<p>默认一起暂缓下属未完成事项，停止自动顺延。勾选需要继续执行的事项。</p><strong>${esc(e.title)}</strong><div class="selection-list">${list.map(x => `<label class="inline-check"><input type="checkbox" name="keep" value="${x.id}">${esc(x.title)} · ${labels[x.kind]}</label>`).join('')}</div>`, 'pause', id);
+}
+function resumeForm(id) {
+  const e = entity(id), list = descendants(state, id).filter(x => x.status === 'paused' && !x.archived);
+  openForm('重新安排', `<p>事项将回到当前对应周期，原有关联和进度保留。选择一起恢复的下级事项。</p><strong>${esc(e.title)}</strong><div class="selection-list">${list.map(x => `<label class="inline-check"><input type="checkbox" name="resume" value="${x.id}" checked>${esc(x.title)} · ${labels[x.kind]}</label>`).join('')}</div>`, 'resume', id);
+}
+function confirm(title, text, callback) {
+  confirmAction = callback; openForm(title, `<p class="long-text">${esc(text)}</p>`, 'confirm');
+}
+async function scanVault(id, request = true) {
+  if (busy) return;
+  const handle = handles.get(`vault-${id}`);
+  if (!await permission(handle, request)) { toast('请在当前设备重新连接该 Vault 并授予只读访问权限。'); return; }
+  busy = true; render();
+  try {
+    const { files, warnings } = await readMarkdownDirectory(handle);
+    const updated = reconcileNotes(notes, files, id);
+    for (const n of updated) await put('notes', n);
+    notes = [...notes.filter(n => n.vaultId !== id), ...updated];
+    const vault = state.vaults.find(v => v.id === id); if (vault) vault.scannedAt = new Date().toISOString();
+    for (const link of state.links) { const n = notes.find(n => n.id === link.noteId); if (n && !n.missing) link.path = n.path; }
+    save(); toast(`索引已更新：${files.length} 篇${warnings.length ? `，${warnings.length} 个大文件未索引` : ''}`);
+  } catch (error) { toast(`索引未完成：${error.message}`); }
+  finally { busy = false; render(); }
+}
+async function connectVault() {
+  if (!window.showDirectoryPicker) { toast('请使用支持目录授权的 Chrome 或 Edge。'); return; }
+  try {
+    const handle = await window.showDirectoryPicker({ mode: 'read' });
+    let existing;
+    for (const v of state.vaults) { const stored = handles.get(`vault-${v.id}`); if (stored && await handle.isSameEntry(stored)) existing = v; }
+    const id = existing?.id || uid();
+    handles.set(`vault-${id}`, handle); await put('handles', { id: `vault-${id}`, handle });
+    if (!existing) state.vaults.push({ id, name: handle.name });
+    save(); await scanVault(id, false);
+  } catch (error) { if (error.name !== 'AbortError') toast(`连接未完成：${error.message}`); }
+}
+async function connectFolder(id) {
+  if (!window.showDirectoryPicker) { toast('此浏览器不支持目录选择，可在项目编辑页记录路径。'); return; }
+  try {
+    const handle = await window.showDirectoryPicker({ mode: 'read' });
+    handles.set(`project-${id}`, handle); await put('handles', { id: `project-${id}`, handle });
+    entity(id).folderName = handle.name; commit('目录关联已保存');
+  } catch (error) { if (error.name !== 'AbortError') toast(error.message); }
+}
+function download(value, name) {
+  const url = URL.createObjectURL(new Blob([typeof value === 'string' ? value : JSON.stringify(value, null, 2)], { type: 'application/json' }));
+  const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function eventForm(id = '', chosenDate = '') {
+  const e = state.events.find(e => e.id === id) || {};
+  openForm(id ? '编辑日程' : '新建日程', `${field('标题', 'title', e.title, 'text', true)}${field('日期', 'date', e.date || chosenDate || dateKey(), 'date', true)}${field('时间（留空为全天）', 'time', e.time, 'time')}${field('地点或会议链接', 'location', e.location)}${field('提前提醒（分钟）', 'minutes', e.minutes ?? 15, 'number')}<label>说明<textarea name="notes">${esc(e.notes)}</textarea></label>`, 'event', id);
+}
+function noteLinkForm(id) {
+  openForm('关联 Obsidian 笔记', `<label>选择笔记<select name="noteId" required>${option('', '请选择一篇笔记', '')}${notes.filter(n => !n.missing).map(n => option(n.id, `${state.vaults.find(v => v.id === n.vaultId)?.name || ''}/${n.path}`, '')).join('')}</select></label><p>移动或重命名的文件会按唯一内容匹配保留关联；无法确定时可以解除后重新关联。</p>`, 'note-link', id);
+}
+function milestoneForm(parent, milestoneId = '') {
+  const e = entity(parent), m = e.milestones.find(m => m.id === milestoneId) || {};
+  openForm(milestoneId ? '编辑里程碑' : '新建里程碑', `<input type="hidden" name="parentId" value="${parent}">${field('阶段名称', 'title', m.title, 'text', true)}${field('目标日期（可选）', 'date', m.date, 'date')}<label>权重<input name="weight" type="number" min="1" max="100" step="1" required value="${m.weight || 1}"></label>`, 'milestone', milestoneId);
+}
+function capture(id = '') {
+  const i = state.inbox.find(i => i.id === id) || {};
+  openForm('快速记录', `${field('标题', 'title', i.title, 'text', true)}<label>内容<textarea name="notes" rows="5">${esc(i.notes)}</textarea></label>`, 'capture', id);
+}
+app.addEventListener('click', async event => {
+  const el = event.target.closest('[data-action],[data-wiki]'); if (!el) return;
+  const action = el.dataset.action, id = el.dataset.id;
+  try {
+    if (el.dataset.wiki) {
+      const target = el.dataset.wiki.split('#')[0].replace(/\.md$/i, '');
+      const current = notes.find(n => n.id === selectedNote);
+      const found = notes.filter(n => !n.missing && n.vaultId === current?.vaultId && (n.path.replace(/\.md$/i, '') === target || n.title === target));
+      if (found.length === 1) { selectedNote = found[0].id; render(); } else toast(found.length ? '存在重名笔记，请通过搜索选择完整路径。' : '未找到对应笔记。');
+    } else if (action === 'nav') navigate(id);
+    else if (action === 'new' || action?.startsWith('new-')) editEntity(id || action.slice(4));
+    else if (action === 'edit') editEntity(entity(id).kind, id);
+    else if (action === 'detail') { selectedEntity = id; history.replaceState(null,'','#item='+encodeURIComponent(id)); render(); }
+    else if(action==='copy-link'){const url=new URL(location.href);url.hash='item='+encodeURIComponent(id);await navigator.clipboard.writeText(url.href);toast('事项链接已复制，可粘贴到 Obsidian。');}
+    else if (action === 'back') { selectedEntity = '';history.replaceState(null,'',location.pathname);render(); }
+    else if (action === 'child') { const e = entity(id); editEntity(kinds[kinds.indexOf(e.kind) + 1], '', id); }
+    else if (action === 'prev' || action === 'next') { viewPeriod = shiftPeriod(page, viewPeriod, action === 'prev' ? -1 : 1); render(); }
+    else if (action === 'current') { viewPeriod = period(page); render(); }
+    else if (action === 'archive-view') { archiveView = !archiveView; render(); }
+    else if (action === 'reset-filter') { query = ''; statusFilter = 'all'; priorityFilter = 'all'; parentFilter = ''; render(); }
+    else if (action === 'pause') pauseForm(id);
+    else if (action === 'resume') resumeForm(id);
+    else if (action === 'defer') { deferReview(state, id); commit('下个规划周期再提醒'); }
+    else if (action === 'review-date') openForm('修改待办提醒日期', field('提醒日期', 'date', entity(id).reviewAt, 'date', true), 'review-date', id);
+    else if (action === 'archive') confirm(entity(id).archived ? '恢复归档事项' : '归档事项', '将同时处理下属事项，历史和关联信息会保留。', () => { archive(state, id, !entity(id).archived); rollForward(state); commit(); });
+    else if (action === 'capture' || action === 'capture-edit') capture(id);
+    else if (action === 'inbox-delete') confirm('删除收集记录', '确认移除这条记录？可通过本机备份恢复。', () => { state.inbox = state.inbox.filter(i => i.id !== id); commit(); });
+    else if (action === 'inbox-convert') openForm('整理为规划事项', `<input type="hidden" name="inboxId" value="${id}"><label>放入<select name="kind">${kinds.map(k => option(k, labels[k], 'day')).join('')}</select></label>`, 'convert');
+    else if (action === 'folder') await connectFolder(id);
+    else if (action === 'copy-path') { const path = entity(id).folderPath; if (!path) toast('请在编辑项目时填写 Windows 完整目录路径。'); else { await navigator.clipboard.writeText(path); toast('路径已复制，可粘贴到文件资源管理器地址栏。'); } }
+    else if (action === 'unlink-folder') { handles.delete(`project-${id}`); await remove('handles', `project-${id}`); entity(id).folderName = ''; entity(id).folderPath = ''; commit(); }
+    else if (action === 'milestone') milestoneForm(id);
+    else if (action === 'edit-milestone') milestoneForm(selectedEntity, id);
+    else if (action === 'delete-milestone') confirm('删除里程碑', '确认移除这个里程碑？项目进度将重新计算。', () => { entity(selectedEntity).milestones = entity(selectedEntity).milestones.filter(m => m.id !== id); commit(); });
+    else if (action === 'log' || action === 'edit-log') { const old = state.logs.find(l => l.id === id); openForm(old ? '编辑进展' : '记录进展', `<label>内容<textarea name="text" rows="6" required>${esc(old?.text || '')}</textarea></label><input type="hidden" name="entityId" value="${old?.entityId || id}">`, 'log', old?.id || ''); }
+    else if (action === 'delete-log') confirm('删除进展记录', '确认移除这条记录？', () => { state.logs = state.logs.filter(l => l.id !== id); commit(); });
+    else if (action === 'calendar-day') eventForm('',id);
+    else if (action === 'event-new' || action === 'event-edit') eventForm(id);
+    else if (action === 'event-delete') confirm('删除日程', '确认移除这条日程？', () => { state.events = state.events.filter(e => e.id !== id); commit(); });
+    else if (action === 'vault-connect') await connectVault();
+    else if (action === 'vault-scan') await scanVault(id);
+    else if (action === 'vault-disconnect') confirm('断开 Vault', '清除当前设备的访问句柄和笔记索引，原文件不变，规划中的关联信息保留。', async () => {
+      for (const n of notes.filter(n => n.vaultId === id)) await remove('notes', n.id);
+      notes = notes.filter(n => n.vaultId !== id); handles.delete(`vault-${id}`); await remove('handles', `vault-${id}`);
+      state.vaults = state.vaults.filter(v => v.id !== id); commit();
+    });
+    else if (action === 'note') { selectedNote = id; selectedEntity = '';history.replaceState(null,'',location.pathname);page = 'obsidian'; render(); }
+    else if (action === 'link-note') noteLinkForm(id);
+    else if (action === 'unlink-note') { state.links = state.links.filter(l => l.id !== id); commit(); }
+    else if (action === 'export') download(state, `FocusOS-${dateKey()}.json`);
+    else if (action === 'export-raw') download({ current: localStorage.getItem(KEY), previous: localStorage.getItem('focusos.v1') }, `FocusOS-raw-${dateKey()}.json`);
+    else if (action === 'import') document.querySelector('#import-file').click();
+    else if (action === 'checkpoint') { await saveSnapshot(); render(); toast('本机备份已保存'); }
+    else if (action === 'restore-backup') confirm('恢复本机备份', '恢复前会保存当前数据。笔记索引和目录权限不受影响。', async () => {
+      const b = backups.find(b => b.id === id); const recovered = validateState(b.state);
+      await saveSnapshot();
+      state = recovered; loadError = ''; rollForward(state); commit('备份已恢复');
+    });
+    else if (action === 'clear-notes') confirm('清除笔记索引', '只清除浏览器中的笔记缓存，之后可重新扫描。不会修改原文件。', async () => { for (const n of notes) await remove('notes', n.id); notes = []; commit(); });
+    else if (action === 'notification') { if (!('Notification' in window)) toast('此浏览器不支持系统通知。'); else toast(await Notification.requestPermission() === 'granted' ? '通知已启用，请保持页面打开。' : '系统通知未开启，页面内提醒仍可使用。'); }
+  } catch (error) { toast(error.message); }
 });
-app.addEventListener('change',async e=>{
-  if(e.target.id==='expense-month'){expenseMonth=e.target.value;render();}
-  else if(e.target.dataset.check){state.tasks=state.tasks.map(t=>t.id===e.target.dataset.check?toggleCompletion(t,e.target.checked):t);save();render();}
-  else if(e.target.id==='import-file'){
-    const file=e.target.files[0];if(!file)return;
-    try{if(file.size>5*1024*1024)throw new Error('备份文件不能超过 5 MB');const imported=normalizeState(JSON.parse(await file.text()));
-      const previous=state;state=imported;const exercise=exerciseState(state);state.exerciseGoal=exercise.goal;state.exerciseRecords=exercise.records;if(!save()){state=previous;return;}undoState=null;render();toast('备份已恢复');
-    }catch(error){toast(error instanceof SyntaxError?'备份文件不是有效的 JSON':error.message);}
-  }
+form.addEventListener('click', e => { if (e.target.closest('[data-action="close"]')) dialog.close(); });
+form.addEventListener('submit', async event => {
+  event.preventDefault(); const data = Object.fromEntries(new FormData(form)), values = new FormData(form);
+  if(pendingExternal){document.querySelector('#form-error').textContent='另一个页面已更新数据。请先取消并重新打开编辑，以使用最新内容。';return;}
+  try {
+    if (mode === 'confirm') { await confirmAction?.(); dialog.close(); return; }
+    if (loadError) throw new Error(loadError);
+    if (mode === 'entity') {
+      const old = entity(editing);
+      const steps=String(data.steps||'').split('\n').map(t=>t.trim()).filter(Boolean).map((title,index)=>{const prior=old?.steps?.[index];return prior?.title===title?prior:{id:uid(),title,done:false};});
+      const item = upsert(state, { ...old, ...data, steps, id: editing || uid(), period: data.month ? data.month + '-01' : data.period, manualProgress: data.progressMode === 'manual' ? Number(data.manualProgress) : '' });
+      if (data.inboxId) state.inbox = state.inbox.filter(i => i.id !== data.inboxId);
+      log(state, item.id, `${old ? '更新' : '创建'}${labels[item.kind]}：${item.title}`, 'plan');
+    } else if (mode === 'pause') suspend(state, editing, values.getAll('keep'));
+    else if (mode === 'resume') resume(state, editing, values.getAll('resume'));
+    else if (mode === 'review-date') { if (!validDate(data.date)) throw new Error('请选择有效日期'); for (const e of state.entities.filter(e => e.id === editing || e.suspendedBy === editing)) e.reviewAt = data.date; }
+    else if (mode === 'capture') {
+      const item = { id: editing || uid(), title: data.title.trim(), notes: data.notes, createdAt: dateKey() }; if (!item.title) throw new Error('请填写标题');
+      const index = state.inbox.findIndex(i => i.id === item.id); if (index < 0) state.inbox.push(item); else state.inbox[index] = item;
+    } else if (mode === 'convert') { dialog.close(); editEntity(data.kind, '', '', data.inboxId); return; }
+    else if (mode === 'event') {
+      if (!validDate(data.date) || !data.title.trim()) throw new Error('请填写标题和有效日期');
+      const minutes = Number(data.minutes); if (!Number.isInteger(minutes) || minutes < 0 || minutes > 10080) throw new Error('提醒分钟数应在 0 到 10080 之间');
+      const old = state.events.find(e => e.id === editing), item = { ...old, ...data, steps, id: editing || uid(), title: data.title.trim(), minutes, done: old?.done || false };
+      const i = state.events.findIndex(e => e.id === item.id); if (i < 0) state.events.push(item); else state.events[i] = item;
+    } else if (mode === 'milestone') {
+      const parent = entity(data.parentId), weight = Number(data.weight);
+      if (!data.title.trim() || !Number.isFinite(weight) || weight <= 0 || weight > 100 || data.date && !validDate(data.date)) throw new Error('请填写有效里程碑和权重');
+      const old = parent.milestones.find(m => m.id === editing), item = { id: editing || uid(), title: data.title.trim(), date: data.date, weight, done: old?.done || false };
+      const i = parent.milestones.findIndex(m => m.id === item.id); if (i < 0) parent.milestones.push(item); else parent.milestones[i] = item;
+      log(state, parent.id, `更新里程碑：${item.title}`, 'milestone');
+    } else if (mode === 'log') {
+      if (!data.text.trim()) throw new Error('请填写进展内容');
+      const old = state.logs.find(l => l.id === editing); if (old) old.text = data.text.trim(); else log(state, data.entityId, data.text.trim());
+    } else if (mode === 'note-link') {
+      const note = notes.find(n => n.id === data.noteId && !n.missing); if (!note) throw new Error('请选择已索引的笔记');
+      if (!state.links.some(l => l.entityId === editing && l.noteId === note.id)) state.links.push({ id: uid(), entityId: editing, noteId: note.id, vaultId: note.vaultId, path: note.path });
+    }
+    dialog.close(); rollForward(state); commit('已保存');
+  } catch (error) { document.querySelector('#form-error').textContent = error.message; }
 });
-app.addEventListener('keydown',e=>{if(e.target.matches('.idea')&&(e.key==='Enter'||e.key===' ')){e.preventDefault();edit(e.target.dataset.edit);}});
-form.addEventListener('click',e=>{
-  if(e.target.closest('[data-close]'))dialog.close();
-  else if(e.target.closest('#delete-item')){rememberDeletion(state.tasks.some(t=>t.id===editing)?'tasks':'ideas',editing);state.tasks=state.tasks.filter(t=>t.id!==editing);state.ideas=state.ideas.filter(t=>t.id!==editing);const saved=save();dialog.close();render();if(saved)toast('已删除');}
+app.addEventListener('submit', event => {
+  if(event.target.id==='global-search'){event.preventDefault();globalQuery=String(new FormData(event.target).get('query')).trim();page='search';selectedEntity='';render();}
+  else if (event.target.id === 'filters') { event.preventDefault(); const data = new FormData(event.target); query = String(data.get('query')); statusFilter = String(data.get('status')); priorityFilter=String(data.get('priority')); parentFilter = String(data.get('project')); render(); }
+  else if (event.target.id === 'note-search') { event.preventDefault(); noteQuery = String(new FormData(event.target).get('query')); render(); }
 });
-form.addEventListener('submit',e=>{
-  e.preventDefault();
-  if(form.dataset.mode){
-    try{const data=validateExercise({title:form.elements.title.value,minutes:form.elements.minutes.value});
-      if(form.dataset.mode==='goal')state.exerciseGoal=data;
-      else{state.exerciseRecords[selected]={minutes:data.minutes,target:state.exerciseRecords[selected]?.target||state.exerciseGoal.minutes,title:data.title};delete state.habits[selected+'exercise'];}
-      const saved=save();dialog.close();render();if(saved)toast('已保存');
-    }catch(error){toast(error.message);}return;
-  }
-  if(form.dataset.expense){
-    const title=form.elements.title.value.trim(),amount=Number(form.elements.amount.value),date=form.elements.date.value;
-    if(!title||!Number.isFinite(amount)||amount<=0||!date)return;
-    state.expenses=upsertItem(state.expenses||[],{id:editing||crypto.randomUUID(),title,amount,date,category:form.elements.category.value});
-    const saved=save();dialog.close();render();if(saved)toast('支出已保存');return;
-  }
-  let data;try{data=validateTask(Object.fromEntries(new FormData(form)));}catch(error){toast(error.message);return;}
-  const old=[...state.tasks,...state.ideas].find(t=>t.id===editing);
-  const item={...old,...data,id:editing||crypto.randomUUID(),done:old?.done||false,progress:old?.progress||0};
-  if(data.type==='idea'){state.tasks=state.tasks.filter(t=>t.id!==editing);state.ideas=upsertItem(state.ideas,item);}
-  else{state.ideas=state.ideas.filter(t=>t.id!==editing);state.tasks=upsertItem(state.tasks,item);}
-  const saved=save();dialog.close();if(data.type==='today'){selected=data.date;const date=new Date(selected+'T12:00:00');year=date.getFullYear();month=date.getMonth();page='待办与计划';}render();if(saved)toast('已保存');
+app.addEventListener('change', async event => {
+  const el = event.target;
+  try {
+    if(el.dataset.step){const e=entity(el.dataset.owner),step=e.steps.find(s=>s.id===el.dataset.step);step.done=el.checked;commit();}
+    else if (el.dataset.done) { setDone(state, el.dataset.done, el.checked); commit(); }
+    else if (el.dataset.milestone) { const e = entity(el.dataset.parent), m = e.milestones.find(m => m.id === el.dataset.milestone); m.done = el.checked; log(state, e.id, `${m.done ? '完成' : '重新开始'}里程碑：${m.title}`, 'milestone'); commit(); }
+    else if (el.dataset.eventDone) { state.events.find(e => e.id === el.dataset.eventDone).done = el.checked; commit(); }
+    else if (el.id === 'calendar-month' || el.id === 'review-month') { if (el.value) { viewPeriod = el.value + '-01'; render(); } }
+    else if (el.id === 'import-file') {
+      const file = el.files[0]; if (!file) return; if (file.size > 10 * 1024 * 1024) throw new Error('备份不能超过 10 MB');
+      const imported = migrate(JSON.parse(await file.text()));
+      confirm('恢复导入数据', '将保存当前数据作为本机备份，再恢复导入内容。目录权限不会随 JSON 转移。', async () => {
+        await saveSnapshot();
+        state = imported; loadError = ''; rollForward(state); commit('导入成功');
+      });
+    }
+  } catch (error) { toast(error.message); }
 });
-function editExpense(id){
-  editing=id==='new'?null:id;const item=(state.expenses||[]).find(e=>e.id===editing);form.dataset.expense='1';
-  form.innerHTML=`<div class="dialog-heading"><h2>${item?'编辑支出':'记一笔支出'}</h2><button type="button" data-close aria-label="关闭">×</button></div><label>用途<input name="title" value="${escape(item?.title||'')}" required maxlength="120" placeholder="例如：午餐"></label><label>金额（元）<input name="amount" type="number" value="${item?.amount||''}" min="0.01" step="0.01" required></label><label>日期<input name="date" type="date" value="${item?.date||selected}" required></label><label>分类<select name="category">${['餐饮','交通','购物','居住','健康','娱乐','其它'].map(c=>`<option ${c===(item?.category||'其它')?'selected':''}>${c}</option>`).join('')}</select></label><div class="dialog-actions"><button type="button" data-close>取消</button><button class="primary" type="submit">保存</button></div>`;
-  dialog.showModal();form.elements.title.focus();
+dialog.addEventListener('close',()=>{if(pendingExternal){state=pendingExternal;pendingExternal=null;render();}});
+window.addEventListener('storage',event=>{
+  if(event.key!==KEY||!event.newValue)return;
+  try{const incoming=validateState(JSON.parse(event.newValue));if(dialog.open){pendingExternal=incoming;document.querySelector('#form-error').textContent='另一个页面已更新数据。请先取消并重新打开编辑。';}else{state=incoming;render();}}catch{toast('另一个页面的数据未能加载，请先导出备份。');}
+});
+const notified = new Set();
+function checkReminders() {
+  const now = new Date();
+  const tasks = state.entities.filter(e => !e.archived && e.status === 'active' && e.remindAt && new Date(e.remindAt) <= now).map(e => ({ id: e.id, title: e.title, time: e.remindAt }));
+  const events = state.events.filter(e => !e.done && new Date(`${e.date}T${e.time || '09:00'}`) - Number(e.minutes || 0) * 60000 <= now && e.date === dateKey()).map(e => ({ id: e.id, title: e.title, time: e.date + e.time }));
+  for (const e of [...tasks, ...events]) {
+    const key = e.id + e.time; if (notified.has(key)) continue; notified.add(key);
+    toast(`到期提醒：${e.title}`);
+    if ('Notification' in window && Notification.permission === 'granted') try { new Notification('FocusOS 提醒', { body: e.title, tag: e.id }); } catch { /* Page reminders remain available. */ }
+  }
 }
-function filterControls(){return `<form id="task-filters" class="filter-bar"><label>搜索任务<input name="query" placeholder="搜索标题或备注" value="${escape(taskFilters.query)}"></label><label>完成状态<select name="status">${[['all','全部'],['pending','待完成'],['done','已完成']].map(([v,t])=>`<option value="${v}" ${v===taskFilters.status?'selected':''}>${t}</option>`).join('')}</select></label><label>优先级<select name="priority">${['all','重要','一般','随手'].map(v=>`<option value="${v}" ${v===taskFilters.priority?'selected':''}>${v==='all'?'全部':v}</option>`).join('')}</select></label><label class="inline-check"><input name="allDates" type="checkbox" ${allDates?'checked':''}>所有日期</label><button class="pill" type="submit">筛选</button><button class="text-button" type="button" data-reset-filters>重置</button></form>`;}
-app.addEventListener('submit',e=>{if(e.target.id==='task-filters'){e.preventDefault();const data=new FormData(e.target);taskFilters={query:String(data.get('query')||''),status:String(data.get('status')),priority:String(data.get('priority'))};allDates=data.has('allDates');render();}});
-app.addEventListener('click',e=>{if(e.target.closest('[data-reset-filters]')){taskFilters={query:'',status:'all',priority:'all'};allDates=false;render();}});
-function editExercise(mode){
-  restoreForm();form.dataset.mode=mode;
-  const record=state.exerciseRecords[selected],goal=state.exerciseGoal;
-  form.innerHTML=`<div class="dialog-heading"><h2>${mode==='goal'?'运动目标':'记录运动 · '+selected}</h2><button type="button" data-close aria-label="关闭">×</button></div><label>运动名称<input name="title" value="${escape(mode==='record'?record?.title||goal.title:goal.title)}" required maxlength="120"></label><label>${mode==='goal'?'每日目标分钟数':'实际运动分钟数'}<input name="minutes" type="number" min="1" max="1440" step="1" value="${mode==='record'?record?.minutes||goal.minutes:goal.minutes}" required></label><div class="dialog-actions"><button type="button" data-close>取消</button><button class="primary" type="submit">保存</button></div>`;
-  dialog.showModal();form.elements.title.focus();
+let lastDay = dateKey();
+function refreshDay() {
+  if (loadError) return;
+  const today = dateKey();
+  if (today !== lastDay) { lastDay = today; rollForward(state); save(); checkpoint(); if (!dialog.open) render(); }
+  checkReminders();
 }
-const notified=new Set();
-function checkReminders(){
-  const due=dueReminders(state.tasks);
-  if('Notification' in window&&Notification.permission==='granted')for(const task of due){const id=task.id+task.remindAt;if(!notified.has(id)){notified.add(id);try{new Notification('FocusOS 任务提醒',{body:task.title,tag:task.id});}catch{}}}
+window.addEventListener('focus', refreshDay);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshDay(); });
+setInterval(refreshDay, 30000);
+setInterval(async () => {
+  if (page !== 'obsidian' || busy || document.hidden) return;
+  for (const v of state.vaults) if (await permission(handles.get(`vault-${v.id}`))) await scanVault(v.id, false);
+}, 120000);
+async function boot() {
+  if (!loadError) { rollForward(state); save(); checkpoint(); }
+  const deepLink=location.hash.match(/^#item=(.*)$/);if(deepLink){const id=decodeURIComponent(deepLink[1]);if(entity(id)){selectedEntity=id;page=entity(id).kind;}}
+  render();
+  try {
+    handles = new Map((await getAll('handles')).map(r => [r.id, r.handle])); notes = await getAll('notes');
+    backups = (await getAll('backups')).sort((a, b) => b.at.localeCompare(a.at));
+    render();
+  } catch { localWarning = '本地文件索引存储不可用，规划仍可使用，建议导出 JSON 备份。'; render(); }
+  checkReminders();
 }
-setInterval(()=>{checkReminders();if(!dialog.open&&document.activeElement===document.body)render();},60000);
-window.addEventListener('focus',checkReminders);
-dialog.addEventListener('close',restoreForm);
-render();
+boot();
