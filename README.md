@@ -27,7 +27,7 @@ Vercel serves `dist/` using the tracked configuration. GitHub Actions runs the s
 
 - Daily plans with date selection, completion, priorities and notes.
 - Short-, medium- and long-term projects with editable progress.
-- Idea capture, customizable exercise goals and dated duration records, dated journals, and categorized expense records.
+- Idea capture, customizable exercise goals and dated duration records and categorized expense records.
 - Completion and priority charts derived from task data.
 - Responsive desktop and mobile layouts, keyboard-accessible controls.
 - Browser-local persistence, JSON export and validated backup import from the workspace or review page.

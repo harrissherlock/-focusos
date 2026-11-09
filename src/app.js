@@ -1,12 +1,12 @@
 import {key,today,initialState,setProgress,stats,calendarDays,validateTask,dateKey,deadlineLabel,upcomingTask,dailyStats,normalizeState,upsertItem,toggleCompletion,filterTasks,validateExercise,exerciseState,expenseSummary,dueReminders} from './model.js';
 let state;try{const raw=localStorage.getItem(key);state=raw?normalizeState(JSON.parse(raw)):initialState();}catch{state=initialState();}
-state.habits ||= {};state.journals ||= {};if(state.journal&&!state.journals[today()])state.journals[today()]=state.journal;let journalDate=today();let storageWarning='';
+state.habits ||= {};let storageWarning='';
 const exercise=exerciseState(state);state.exerciseGoal=exercise.goal;state.exerciseRecords=exercise.records;
 let taskFilters={query:'',status:'all',priority:'all'},allDates=false,expenseMonth='all',undoState=null;
 let page='待办与计划',selected=today(),month=new Date().getMonth(),year=new Date().getFullYear(),editing=null;
 const app=document.querySelector('#app'),dialog=document.querySelector('#editor'),form=document.querySelector('#edit-form');
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const nav=[['⌂','首页'],['☷','待办与计划'],['⌁','每日锻炼'],['▤','记账本'],['♧','心情日记'],['♧','今日热点'],['▦','工作空间'],['▥','洞察复盘']];
+const nav=[['⌂','首页'],['☷','待办与计划'],['⌁','每日锻炼'],['▤','记账本'],['♧','今日热点'],['▦','工作空间'],['▥','洞察复盘']];
 const save=()=>{try{localStorage.setItem(key,JSON.stringify(state));storageWarning='';return true;}catch{storageWarning='本次更改未能保存，请导出数据备份';toast(storageWarning);return false;}};
 function toast(message){const el=document.querySelector('#toast');el.textContent=message;el.classList.add('visible');setTimeout(()=>el.classList.remove('visible'),2200);}
 function taskCard(t){return `<article class="task ${escape(t.color)} ${t.done?'done':''}"><div class="task-top"><input class="check" type="checkbox" data-check="${t.id}" aria-label="完成 ${escape(t.title)}" ${t.done?'checked':''}><button class="task-title" data-edit="${t.id}">${escape(t.title)}</button></div>${t.notes?`<p class="task-note">${escape(t.notes)}</p>`:''}<div class="tags"><span class="tag">${escape(t.priority)}</span><span>${t.done?'已完成':'待完成'}</span>${allDates?`<span>${escape(t.date)}</span>`:''}<button class="edit-mini" data-edit="${t.id}" aria-label="编辑 ${escape(t.title)}">✎</button></div></article>`;}
@@ -20,7 +20,6 @@ function secondary(){
   if(page==='洞察复盘')return `<section class="panel"><div class="page-heading"><h2>洞察复盘</h2>${backupControls()}</div>${charts()}</section>`;
   if(page==='工作空间')return `<section class="panel"><div class="page-heading"><h2>工作空间</h2>${backupControls()}</div><div class="tool-actions"><button class="text-button" data-notifications>启用浏览器提醒</button></div><p class="section-copy">任务可设置提醒时间。浏览器提醒在页面保持打开时生效。管理计划和灵感，导出备份或恢复到本浏览器。导入前可先保存当前数据。</p><button class="pill" data-nav="待办与计划">打开计划面板</button></section>${ideasPanel()}`;
   if(page==='今日热点')return `<section class="panel"><div class="page-heading"><h2>今日热点</h2></div><p class="section-copy">打开以下网站查看实时榜单。</p><div class="news-grid">${[['知乎热榜','https://www.zhihu.com/hot','关注正在讨论的问题'],['微博热搜','https://s.weibo.com/top/summary','查看热门话题'],['哔哩哔哩热门','https://www.bilibili.com/v/popular/all','发现热门视频'],['GitHub Trending','https://github.com/trending','发现今日热门开源项目']].map(([title,url,desc])=>`<a class="news-link" href="${url}" target="_blank" rel="noopener noreferrer"><strong>${title} ↗</strong><span>${desc}</span></a>`).join('')}</div></section>`;
-  if(page==='心情日记')return `<section class="panel"><div class="page-heading"><h2>心情日记</h2><small class="save-status" role="status">${storageWarning||'自动保存到此浏览器'}</small></div><label class="journal-date">日记日期<input type="date" id="journal-date" value="${journalDate}" required></label><textarea class="journal" id="journal" placeholder="今天有什么值得记录的事？">${escape(state.journals[journalDate]||'')}</textarea></section>`;
   if(page==='每日锻炼'){
     const goal=state.exerciseGoal,record=state.exerciseRecords[selected],legacy=state.habits[selected+'exercise'];
     const dates=[...new Set([...Object.keys(state.exerciseRecords),...Object.keys(state.habits).filter(k=>k.endsWith('exercise')&&state.habits[k]).map(k=>k.slice(0,10))])].sort().reverse();
@@ -68,7 +67,6 @@ app.addEventListener('click',e=>{
 app.addEventListener('change',async e=>{
   if(e.target.id==='expense-month'){expenseMonth=e.target.value;render();}
   else if(e.target.dataset.check){state.tasks=state.tasks.map(t=>t.id===e.target.dataset.check?toggleCompletion(t,e.target.checked):t);save();render();}
-  else if(e.target.id==='journal-date'&&e.target.value){journalDate=e.target.value;render();}
   else if(e.target.id==='import-file'){
     const file=e.target.files[0];if(!file)return;
     try{if(file.size>5*1024*1024)throw new Error('备份文件不能超过 5 MB');const imported=normalizeState(JSON.parse(await file.text()));
@@ -76,7 +74,6 @@ app.addEventListener('change',async e=>{
     }catch(error){toast(error instanceof SyntaxError?'备份文件不是有效的 JSON':error.message);}
   }
 });
-app.addEventListener('input',e=>{if(e.target.id==='journal'){state.journals[journalDate]=e.target.value;state.journal='';const ok=save();document.querySelector('.save-status').textContent=ok?'已保存':storageWarning;}});
 app.addEventListener('keydown',e=>{if(e.target.matches('.idea')&&(e.key==='Enter'||e.key===' ')){e.preventDefault();edit(e.target.dataset.edit);}});
 form.addEventListener('click',e=>{
   if(e.target.closest('[data-close]'))dialog.close();
