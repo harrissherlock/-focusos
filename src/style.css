@@ -68,3 +68,13 @@ dialog{border:1px solid #dfd1c5;border-radius:17px;width:min(540px,calc(100% - 3
 .danger-button:hover { background: #f8e9e8; }
 .board-parent-link { padding: 0; color: #77434e; text-align: left; overflow-wrap: anywhere; min-width: 0; }
 .board-parent-link:hover { text-decoration: underline; }
+
+/* Bulk planning operations */
+.work-card-head:has(.bulk-item){grid-template-columns:18px 18px minmax(0,1fr) auto}
+.bulk-item{width:17px;height:17px}
+.bulk-tools{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:11px 16px}
+.bulk-tools .inline-check{margin:0}
+.bulk-tools strong{margin-right:auto;font-size:12px}
+.danger-button{color:#a3444e;border-color:#dfbfc1}
+@media(max-width:1150px){.work-card-head:has(.bulk-item){grid-template-columns:18px 18px minmax(0,1fr)}.work-card-head:has(.bulk-item) .status{grid-column:3}}
+@media(max-width:560px){.bulk-tools{gap:7px}.bulk-tools strong{width:100%}.work-card-head:has(.bulk-item){grid-template-columns:18px 18px minmax(0,1fr) auto}.work-card-head:has(.bulk-item) .status{grid-column:auto}}
