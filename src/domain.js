@@ -246,6 +246,27 @@ export function progress(s, e) {
 export function wasInPeriod(e, value) {
   return e.period === value || e.originalPeriod === value || (e.history || []).some(h => h.period === value || h.from && h.to && value >= h.from && value <= h.to);
 }
+export function dayTaskOverview(s, date) {
+  if (!validDate(date)) throw new Error('日期无效');
+  const daily = [];
+  for (const task of s.entities) {
+    if (task.kind !== 'day') continue;
+    const completedAt = task.status === 'done' ? task.completedAt || task.period : '';
+    if (completedAt === date) {
+      daily.push({ task, status: 'done', completedAt });
+      continue;
+    }
+    if (task.archived || completedAt && completedAt < date || !wasInPeriod(task, date)) continue;
+    const transitions = (task.history || []).filter(entry => entry.action === 'pause' || entry.action === 'resume');
+    const lastChange = transitions.findLast(entry => entry.at <= date);
+    const paused = lastChange?.action === 'pause' ||
+      !transitions.length && task.status === 'paused' && task.period === date;
+    daily.push({ task, status: paused ? 'paused' : 'open', completedAt });
+  }
+  const board = (s.boardTasks || []).filter(task => task.completedAt === date ||
+    task.period === date && (!task.completedAt || task.completedAt > date));
+  return { daily, board };
+}
 export function validateState(value) {
   if (value?.version !== 2 || !Array.isArray(value.entities)) throw new Error('请选择 FocusOS 备份');
   const s = structuredClone(value), ids = new Set();
@@ -335,14 +356,49 @@ export function reviewOverview(s, kind, date = dateKey()) {
   const start = period(kind, date);
   const end = shiftPeriod('day', shiftPeriod(kind, start), -1);
   const completed = s.entities.filter(e => e.status === 'done' && e.completedAt >= start && e.completedAt <= end);
+  const boardCompleted = (s.boardTasks || []).filter(task => task.stage === 'done' && task.completedAt >= start && task.completedAt <= end);
   const rollovers = s.entities.filter(e => (e.history || []).some(h => h.action === 'rollover' && h.at >= start && h.at <= end));
   const paused = s.entities.filter(e => (e.history || []).some(h => h.action === 'pause' && h.at >= start && h.at <= end));
+  const pending = s.entities.filter(e => {
+    if (e.archived || e.status !== 'active' || kinds.indexOf(e.kind) < kinds.indexOf(kind)) return false;
+    const first = period(e.kind, start), last = period(e.kind, end);
+    const inRange = value => value >= first && value <= last;
+    return inRange(e.period) || inRange(e.originalPeriod) || (e.history || []).some(h =>
+      inRange(h.period) || h.action === 'rollover' && h.from <= last && h.to >= first);
+  });
   const overdue = s.entities.filter(e => !e.archived && e.status === 'active' && e.kind === 'day' && (e.rollovers || 0) >= 3);
   const review = (s.periodReviews || []).find(r => r.kind === kind && r.period === start) || null;
-  return { kind, start, end, completed, rollovers, paused, overdue, review };
+  return { kind, start, end, completed, boardCompleted, rollovers, paused, pending, overdue, review };
+}
+export function reviewDraft({ completed, boardCompleted, rollovers, paused, pending }) {
+  const examples = (items, label) => {
+    if (!items.length) return '';
+    const titles = items.slice(0, 5).map(item => item.title.replace(/\s+/g, ' ').trim());
+    const extra = items.length - titles.length;
+    return `${label}：${titles.join('、')}${extra ? `，另有 ${extra} 项` : ''}。`;
+  };
+  const summary = [
+    `本期完成 ${completed.length} 项事项，另有 ${boardCompleted.length} 张看板卡片完成。`,
+    examples(completed, '已完成事项'),
+    examples(boardCompleted, '已完成看板卡片')
+  ].filter(Boolean).join('\n');
+  const challenges = [
+    `本期有 ${rollovers.length} 项事项顺延，${paused.length} 项事项移入待办库。`,
+    examples(rollovers, '顺延事项'),
+    examples(paused, '暂缓事项'),
+    rollovers.length ? '复核顺延事项的优先级、所需时间和执行条件。' : ''
+  ].filter(Boolean).join('\n');
+  const important = [...pending.filter(item => item.priority === '重要'), ...pending.filter(item => item.priority !== '重要')];
+  const nextSteps = [
+    pending.length ? `本期还有 ${pending.length} 项进行中事项，可在下个周期重新安排。` : '根据下个周期的目标安排优先事项。',
+    examples(important, '待安排事项'),
+    paused.length ? '查看待办库中已到提醒日期的事项，决定是否重新安排。' : ''
+  ].filter(Boolean).join('\n');
+  return { summary, challenges, nextSteps };
 }
 export function savePeriodReview(s, kind, date, fields) {
-  const { start } = reviewOverview(s, kind, date);
+  if (!['week', 'month'].includes(kind)) throw new Error('复盘周期无效');
+  const start = period(kind, date);
   const content = Object.fromEntries(['summary', 'challenges', 'nextSteps'].map(key => [key, String(fields[key] || '').trim()]));
   if (Object.values(content).some(value => value.length > 5000)) throw new Error('每个复盘栏目最多填写 5000 字');
   s.periodReviews ||= [];

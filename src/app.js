@@ -1,4 +1,4 @@
-import { kinds, labels, uid, dateKey, validateEntity, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, report, validDate, planningOverview, finishPlanning, reviewOverview, savePeriodReview, boardColumns, boardTaskContext, saveBoardTask, moveBoardTask, withoutBoardTask, withoutEntities } from './domain.js';
+import { kinds, labels, uid, dateKey, validateEntity, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, dayTaskOverview, validDate, planningOverview, finishPlanning, reviewOverview, reviewDraft, savePeriodReview, boardColumns, boardTaskContext, saveBoardTask, moveBoardTask, withoutBoardTask, withoutEntities } from './domain.js';
 import { getAll, put, remove, permission, readMarkdownDirectory, reconcileNotes, obsidianUri, updateProjectHandles } from './local.js';
 import { escape as esc, markdown, safeUrl } from './markdown.js';
 import { prepareMonthlyImport, importGroup, importedTaskKeys, dailyTasksFromImport, readDiaryFiles } from './obsidian-tasks.js';
@@ -293,12 +293,53 @@ function eventRows(rows, selecting = false) {
     ? `<input type="checkbox" data-other-id="event:${e.id}" aria-label="选择日程 ${esc(e.title)}" ${otherSelected.has('event:' + e.id) ? 'checked' : ''}>`
     : `<input type="checkbox" data-event-done="${e.id}" aria-label="完成日程 ${esc(e.title)}" title="${e.done ? '取消完成' : '标记完成'}" ${e.done ? 'checked' : ''}>`}<div><strong>${esc(e.title)}</strong><small>${esc(e.date)} ${esc(e.time || '全天')} ${esc(e.location || '')}</small></div>${button('编辑', 'event-edit', e.id)}${button('删除', 'event-delete', e.id)}</div>`).join('') || empty('暂无日程。');
 }
+function dayCompletionPanel(date, { daily, board }) {
+  const completed = daily.filter(row => row.status === 'done');
+  const open = daily.filter(row => row.status === 'open');
+  const paused = daily.filter(row => row.status === 'paused');
+  const rows = [...completed, ...open, ...paused];
+  const labelsForDay = { done: '已完成', open: '未完成', paused: '已暂缓' };
+  return `<section class="panel calendar-detail" aria-labelledby="calendar-detail-title">
+    <div class="panel-head"><h2 id="calendar-detail-title">${esc(date)} 任务完成情况</h2></div>
+    <p class="calendar-totals"><strong>已完成 ${completed.length} 项</strong><span>未完成 ${open.length} 项</span>${paused.length ? `<span>已暂缓 ${paused.length} 项</span>` : ''}</p>
+    ${rows.length ? `<ul class="calendar-task-list" aria-label="每日任务">${rows.map(({ task, status, completedAt }) => `<li>
+      ${button(esc(task.title), 'detail', task.id, 'list-link')}
+      <span class="badge ${status === 'done' ? 'calendar-done' : ''}">${labelsForDay[status]}</span>
+      ${status !== 'done' && completedAt ? `<small>${esc(completedAt)} 完成</small>` : ''}
+    </li>`).join('')}</ul>` : empty('当天没有每日任务记录。')}
+    ${board.length ? `<section class="calendar-board"><h3>看板卡片</h3>
+      <ul class="calendar-task-list">${board.map(task => `<li><span>${esc(task.title)}</span><span class="badge ${task.completedAt === date ? 'calendar-done' : ''}">${task.completedAt === date ? '已完成' : task.stage === 'done' ? '未完成' : stageLabel(task.stage)}</span></li>`).join('')}</ul>
+    </section>` : ''}
+  </section>`;
+}
 function calendarPage() {
-  const events = state.events.filter(e => e.date.startsWith(viewPeriod.slice(0, 7))).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
-  const first=new Date(viewPeriod.slice(0,7)+'-01T12:00:00');first.setDate(first.getDate()-(first.getDay()+6)%7);
-  const days=Array.from({length:42},(_,i)=>{const d=new Date(first);d.setDate(d.getDate()+i);return dateKey(d);});
-  const grid=`<div class="month-grid">${['一','二','三','四','五','六','日'].map(d=>`<span class="weekday">${d}</span>`).join('')}${days.map(date=>{const rows=state.events.filter(e=>e.date===date);return `<button class="calendar-cell ${date.startsWith(viewPeriod.slice(0,7))?'':'outside'} ${date===dateKey()?'today':''}" data-action="calendar-day" data-id="${date}" aria-label="${date} 新建日程"><b>${Number(date.slice(-2))}</b>${rows.slice(0,2).map(e=>`<small>${esc(e.title)}</small>`).join('')}${rows.length>2?`<small>另有 ${rows.length-2} 项</small>`:''}</button>`;}).join('')}</div>`;
-  return `<div class="page-heading"><div><h2>日程与提醒</h2><p>会议、预约和明确的截止时间</p></div>${button('＋ 日程', 'event-new', '', 'pill')}</div><label class="date-control">查看月份<input id="calendar-month" type="month" value="${viewPeriod.slice(0, 7)}"></label><section class="panel">${grid}${simpleBulkTools(events, 'event')}${eventRows(events, bulkScope === 'event')}</section><p class="section-copy">系统通知需要浏览器授权，并保持页面打开。未完成的日程保留原日期。</p>`;
+  const selected = viewPeriod;
+  const today = dateKey();
+  const month = selected.slice(0, 7);
+  const events = state.events.filter(e => e.date.startsWith(month))
+    .sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
+  const first = period('week', period('month', selected));
+  const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
+  const selectedTasks = dayTaskOverview(state, selected);
+  const grid = `<div class="month-grid">${weekdays.map(d => `<span class="weekday">${d}</span>`).join('')}${Array.from({ length: 42 }, (_, i) => {
+    const date = shiftPeriod('day', first, i);
+    const { daily } = date === selected ? selectedTasks : dayTaskOverview(state, date);
+    const done = daily.filter(row => row.status === 'done').length;
+    const dayEvents = events.filter(event => event.date === date).length;
+    return `<button type="button" class="calendar-cell ${date.startsWith(month) ? '' : 'outside'} ${date === today ? 'today' : ''}" data-action="calendar-day" data-id="${date}"
+      aria-label="${date} 查看任务完成情况" aria-pressed="${date === selected}" aria-controls="calendar-detail-title"${date === today ? ' aria-current="date"' : ''}>
+      <b>${Number(date.slice(-2))}</b>${daily.length ? `<small class="calendar-count" title="已完成 ${done} 项，共 ${daily.length} 项">${done}/${daily.length}</small>` : ''}
+      ${dayEvents ? `<small class="calendar-event-count">${dayEvents} 项日程</small>` : ''}
+    </button>`;
+  }).join('')}</div>`;
+  return `<div class="page-heading"><div><h2>日程与任务日历</h2></div>${button('＋ 新建日程', 'event-new', '', 'pill')}</div>
+    <div class="calendar-layout">
+      <section class="panel"><label class="date-control">查看月份<input id="calendar-month" type="month" value="${month}"></label>
+        ${grid}<p class="section-copy">日期中的数字表示已完成任务数 / 当日任务数。</p>
+      </section>
+      ${dayCompletionPanel(selected, selectedTasks)}
+    </div>
+    <section class="panel"><h2>本月日程</h2>${simpleBulkTools(events, 'event')}${eventRows(events, bulkScope === 'event')}</section>`;
 }
 function inboxPage() {
   return `<div class="page-heading"><div><h2>快速收集箱</h2><p>先记下来，再决定放入哪一个项目或规划周期。</p></div>${button('＋ 记录', 'capture', '', 'pill')}</div>${simpleBulkTools(state.inbox,'inbox')}${state.inbox.map(i => `<section class="panel inbox-row">${bulkScope === 'inbox' ? `<label class="inline-check"><input type="checkbox" data-other-id="inbox:${i.id}" aria-label="选择收集记录 ${esc(i.title)}" ${otherSelected.has('inbox:' + i.id) ? 'checked' : ''}>选择</label>` : ''}<div><h3>${esc(i.title)}</h3><p>${esc(i.notes || '')}</p></div><div class="tool-actions">${button('整理为事项', 'inbox-convert', i.id)}${button('编辑', 'capture-edit', i.id)}${button('删除', 'inbox-delete', i.id)}</div></section>`).join('') || empty('还没有待整理内容。')}`;
@@ -311,17 +352,21 @@ function notesPage() {
 function reviewPage() {
   const r = reviewOverview(state, reviewKind, viewPeriod);
   const stored = r.review;
+  const draft = stored || reviewDraft(r);
+  const editLabel = stored ? '编辑复盘' : '编辑复盘初稿';
   const historical = (state.periodReviews || []).filter(x => x.kind === reviewKind).sort((a, b) => b.period.localeCompare(a.period)).slice(0, 6);
   const heading = reviewKind === 'week' ? titlePeriod('week', r.start) : r.start.slice(0, 7);
-  return '<div class="page-heading"><div><h2>统计与复盘</h2><p>根据实际完成日期、顺延历史和当前任务数据自动更新。</p></div>' + button('编辑本期复盘', 'review-edit', '', 'pill') + '</div>' +
+  return '<div class="page-heading"><div><h2>统计与复盘</h2><p>根据所选周期的任务记录生成复盘。</p></div></div>' +
     '<div class="tool-actions">' + button('周度复盘', 'review-kind', 'week', reviewKind === 'week' ? 'pill' : 'text-button') + button('月度复盘', 'review-kind', 'month', reviewKind === 'month' ? 'pill' : 'text-button') + '</div>' +
     '<label class="date-control">查看周期<input id="review-period" type="' + (reviewKind === 'week' ? 'date' : 'month') + '" value="' + (reviewKind === 'week' ? r.start : r.start.slice(0, 7)) + '"></label>' +
     '<h3>' + esc(heading) + '</h3>' +
     '<div class="summary">' + [['完成事项',r.completed.length], ['本期顺延事项',r.rollovers.length], ['本期暂缓事项',r.paused.length], ['长期积压提醒',r.overdue.length]].map(([label, value]) => '<div class="summary-card"><b>' + value + '</b><p>' + label + '</p></div>').join('') + '</div>' +
-    '<section class="panel"><div class="panel-head"><h2>本期复盘记录</h2>' + button(stored ? '修改' : '填写复盘', 'review-edit') + '</div>' +
-    '<h3>完成情况</h3><p class="long-text">' + esc(stored?.summary || '尚未填写') + '</p><h3>问题与改进</h3><p class="long-text">' + esc(stored?.challenges || '尚未填写') + '</p><h3>下一周期安排</h3><p class="long-text">' + esc(stored?.nextSteps || '尚未填写') + '</p>' +
+    '<section class="panel"><div class="panel-head"><h2>' + (stored ? '本期复盘记录' : '自动生成的复盘初稿') + '</h2>' + button(editLabel, 'review-edit', '', 'pill') + '</div>' +
+    `<h3>完成情况</h3><p class="long-text">${esc(draft.summary || '—')}</p>
+    <h3>问题与改进</h3><p class="long-text">${esc(draft.challenges || '—')}</p>
+    <h3>下一周期安排</h3><p class="long-text">${esc(draft.nextSteps || '—')}</p>` +
     (stored ? '<small>更新于 ' + esc(new Date(stored.updatedAt).toLocaleString('zh-CN')) + '</small>' : '') + '</section>' +
-    '<div class="two-columns"><section class="panel"><h2>已完成事项</h2>' + (r.completed.map(e => button(esc(e.title) + ' · ' + esc(e.completedAt), 'detail', e.id, 'list-link')).join('') || empty('本期暂无完成事项。')) + '</section>' +
+    '<div class="two-columns"><section class="panel"><h2>已完成事项</h2>' + (r.completed.map(e => button(esc(e.title) + ' · ' + esc(e.completedAt), 'detail', e.id, 'list-link')).join('') + r.boardCompleted.map(task => `<p class="section-copy">看板卡片 · ${esc(task.title)} · ${esc(task.completedAt)}</p>`).join('') || empty('本期暂无完成事项。')) + '</section>' +
     '<section class="panel"><h2>本期顺延及暂缓</h2>' + (r.rollovers.map(e => button('顺延：' + esc(e.title), 'detail', e.id, 'list-link')).join('') + r.paused.map(e => button('暂缓：' + esc(e.title), 'detail', e.id, 'list-link')).join('') || empty('本期没有顺延或暂缓事项。')) + '</section></div>' +
     '<section class="panel"><h2>长期积压提醒</h2><p class="section-copy">连续顺延达到三个周期的未完成每日任务。</p>' +
     (r.overdue.map(e => button(esc(e.title) + ' · 已顺延 ' + e.rollovers + ' 次', 'detail', e.id, 'list-link')).join('') || empty('没有需要提醒的长期积压任务。')) + '</section>' +
@@ -329,9 +374,12 @@ function reviewPage() {
     (historical.length ? '<section class="panel"><h2>历史复盘</h2>' + historical.map(x => button(esc(titlePeriod(x.kind, x.period)), 'review-period', x.kind + '|' + x.period, 'list-link')).join('') + '</section>' : '');
 }
 function reviewForm() {
-  const r = reviewOverview(state, reviewKind, viewPeriod).review;
-  const textarea = (label, name, value) => '<label>' + label + '<textarea name="' + name + '" rows="5" maxlength="5000">' + esc(value || '') + '</textarea></label>';
-  openForm('编辑' + (reviewKind === 'week' ? '周度' : '月度') + '复盘', textarea('完成情况', 'summary', r?.summary) + textarea('问题与改进', 'challenges', r?.challenges) + textarea('下一周期安排', 'nextSteps', r?.nextSteps), 'period-review');
+  const overview = reviewOverview(state, reviewKind, viewPeriod);
+  const draft = overview.review || reviewDraft(overview);
+  const textarea = (label, name) => `<label>${label}<textarea name="${name}" rows="5" maxlength="5000">${esc(draft[name])}</textarea></label>`;
+  openForm('编辑' + (reviewKind === 'week' ? '周度' : '月度') + '复盘',
+    textarea('完成情况', 'summary') + textarea('问题与改进', 'challenges') + textarea('下一周期安排', 'nextSteps'),
+    'period-review', overview.kind + '|' + overview.start);
 }
 function searchPage() {
   const q=globalQuery.toLowerCase();
@@ -877,8 +925,16 @@ app.addEventListener('click', async event => {
     else if (action === 'delete-milestone') confirm('删除里程碑', '确认移除这个里程碑？项目进度将重新计算。', () => { entity(selectedEntity).milestones = entity(selectedEntity).milestones.filter(m => m.id !== id); commit(); });
     else if (action === 'log' || action === 'edit-log') { const old = state.logs.find(l => l.id === id); openForm(old ? '编辑进展' : '记录进展', `<label>内容<textarea name="text" rows="6" required>${esc(old?.text || '')}</textarea></label><input type="hidden" name="entityId" value="${old?.entityId || id}">`, 'log', old?.id || ''); }
     else if (action === 'delete-log') confirm('删除进展记录', '确认移除这条记录？', () => { state.logs = state.logs.filter(l => l.id !== id); commit(); });
-    else if (action === 'calendar-day') eventForm('',id);
-    else if (action === 'event-new' || action === 'event-edit') eventForm(id);
+    else if (action === 'calendar-day' && validDate(id)) {
+      if (viewPeriod.slice(0, 7) !== id.slice(0, 7)) resetBulkSelection();
+      viewPeriod = id;
+      render();
+      app.querySelector(`[data-action="calendar-day"][data-id="${id}"]`)?.focus();
+      if (event.detail && window.matchMedia('(max-width: 950px)').matches) {
+        app.querySelector('#calendar-detail-title')?.scrollIntoView({ block: 'nearest' });
+      }
+    }
+    else if (action === 'event-new' || action === 'event-edit') eventForm(id, page === 'calendar' ? viewPeriod : '');
     else if (action === 'event-delete') confirm('删除日程', '确认移除这条日程？', () => { state.events = state.events.filter(e => e.id !== id); commit(); });
     else if (action === 'vault-connect') await connectVault();
     else if (action === 'vault-scan') await scanVault(id);
@@ -974,7 +1030,16 @@ form.addEventListener('submit', async event => {
       const item = upsert(state, { ...old, ...data, steps, id: editing || uid(), period: data.month ? data.month + '-01' : data.period, manualProgress: data.progressMode === 'manual' ? Number(data.manualProgress) : '' });
       if (data.inboxId) state.inbox = state.inbox.filter(i => i.id !== data.inboxId);
       if (item.kind !== 'day') log(state, item.id, `${old ? '更新' : '创建'}${labels[item.kind]}：${item.title}`, 'plan');
-    } else if (mode === 'period-review') savePeriodReview(state, reviewKind, viewPeriod, data);
+    } else if (mode === 'period-review') {
+      const [kind, start] = editing.split('|');
+      const next = structuredClone(state);
+      savePeriodReview(next, kind, start, data);
+      if (!save(next)) throw new Error(storageError || '无法保存复盘。');
+      dialog.close();
+      render();
+      toast('复盘已保存');
+      return;
+    }
     else if (mode === 'pause') suspend(state, editing, values.getAll('keep'));
     else if (mode === 'resume') resume(state, editing, values.getAll('resume'));
     else if (mode === 'review-date') { if (!validDate(data.date)) throw new Error('请选择有效日期'); for (const e of state.entities.filter(e => e.id === editing || e.suspendedBy === editing)) e.reviewAt = data.date; }
@@ -1046,7 +1111,13 @@ app.addEventListener('change', async event => {
     else if (el.dataset.milestone) { const e = entity(el.dataset.parent), m = e.milestones.find(m => m.id === el.dataset.milestone); m.done = el.checked; log(state, e.id, `${m.done ? '完成' : '重新开始'}里程碑：${m.title}`, 'milestone'); commit(); }
     else if (el.dataset.eventDone) { state.events.find(e => e.id === el.dataset.eventDone).done = el.checked; commit(); }
     else if (el.id === 'day-date' && validDate(el.value)) { resetBulkSelection(); viewPeriod = el.value; render(); }
-    else if (el.id === 'calendar-month') { if (el.value) { resetBulkSelection(); viewPeriod = el.value + '-01'; render(); } }
+    else if (el.id === 'calendar-month' && validDate(el.value + '-01')) {
+      resetBulkSelection();
+      const today = dateKey();
+      viewPeriod = today.startsWith(el.value) ? today : el.value + '-01';
+      render();
+      app.querySelector('#calendar-month')?.focus();
+    }
     else if (el.id === 'review-period') { if (el.value) { viewPeriod = reviewKind === 'month' ? el.value + '-01' : period('week', el.value); render(); } }
     else if (el.id === 'import-file') {
       const file = el.files[0]; if (!file) return; if (file.size > 10 * 1024 * 1024) throw new Error('备份不能超过 10 MB');

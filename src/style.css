@@ -76,3 +76,18 @@ dialog{border:1px solid #dfd1c5;border-radius:17px;width:min(540px,calc(100% - 3
 .bulk-tools strong{margin-right:auto;font-size:12px}
 .danger-button{color:#a3444e;border-color:#dfbfc1}
 @media(max-width:560px){.bulk-tools{gap:7px}.bulk-tools strong{width:100%}}
+
+.calendar-layout { display:grid; grid-template-columns:minmax(0, 1.35fr) minmax(0, 1fr); align-items:start; gap:16px; }
+.calendar-cell[aria-pressed="true"] { background:#f0e1e4; box-shadow:inset 0 0 0 2px #92646e; opacity:1; }
+.calendar-cell:focus-visible { outline:2px solid #76505a; outline-offset:2px; }
+.calendar-cell .calendar-count { color:#5e464d; font-weight:700; }
+.calendar-totals { display:flex; flex-wrap:wrap; gap:8px 14px; margin:0 0 12px; padding-bottom:12px; border-bottom:1px solid var(--line); color:#61554d; font-size:13px; }
+.calendar-task-list { list-style:none; padding:0; margin:0; }
+.calendar-task-list li { display:flex; align-items:center; flex-wrap:wrap; gap:5px 8px; padding:7px 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+.calendar-task-list li:last-child { border-bottom:0; }
+.calendar-task-list .list-link { flex:1; min-width:0; width:auto; margin:0; }
+.calendar-task-list small { flex-basis:100%; color:#75665e; }
+.calendar-task-list .calendar-done { background:#e5eee5; color:#3e5c43; }
+.calendar-board { margin-top:16px; }
+@media (max-width:950px) { .calendar-layout { grid-template-columns:minmax(0, 1fr); } }
+@media (max-width:560px) { .calendar-cell .calendar-event-count { display:none; } }

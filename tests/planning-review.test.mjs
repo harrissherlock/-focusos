@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyState, upsert, rollForward, suspend, setDone, migrate, validateState, planningOverview, finishPlanning, reviewOverview, savePeriodReview } from '../src/domain.js';
+import { emptyState, upsert, rollForward, suspend, setDone, migrate, validateState, planningOverview, finishPlanning, reviewOverview, reviewDraft, savePeriodReview, dayTaskOverview, saveBoardTask } from '../src/domain.js';
 
 test('weekly planning reads existing carried tasks and due daily backlog', () => {
   const s = emptyState();
@@ -50,6 +50,51 @@ test('reviews derive current completion and rollover numbers from shared task re
   assert.equal(result.rollovers.length, 1);
   assert.equal(reviewOverview(s, 'month', '2026-11-11').completed.length, 1);
   assert.equal(reviewOverview(s, 'week', '2026-11-16').completed.length, 0);
+});
+
+test('the calendar distinguishes the scheduled day from the actual completion date', () => {
+  const s = emptyState();
+  upsert(s, { id: 'carried', kind: 'day', title: '顺延后完成' }, '2026-11-13');
+  rollForward(s, '2026-11-16');
+  setDone(s, 'carried', true, '2026-11-16');
+  upsert(s, { id: 'paused', kind: 'day', title: '暂缓任务' }, '2026-11-13');
+  suspend(s, 'paused', [], '2026-11-14');
+  upsert(s, { id: 'imported', kind: 'day', title: '导入的完成记录', status: 'done', completedAt: '2026-11-13', archived: true }, '2026-11-13');
+  const next = saveBoardTask(s, { id: 'card', dailyTaskId: 'carried', title: '看板卡片', period: '2026-11-16', stage: 'done', completedAt: '2026-11-16' }, '2026-11-16');
+  const originalDay = dayTaskOverview(next, '2026-11-13');
+  assert.deepEqual(originalDay.daily.map(row => [row.task.id, row.status]), [
+    ['carried', 'open'], ['paused', 'open'], ['imported', 'done']
+  ]);
+  assert.deepEqual(originalDay.board, []);
+  const completionDay = dayTaskOverview(next, '2026-11-16');
+  assert.deepEqual(completionDay.daily.map(row => [row.task.id, row.status]), [['carried', 'done']]);
+  assert.equal(completionDay.board[0].id, 'card');
+  assert.deepEqual(dayTaskOverview(next, '2026-11-17'), { daily: [], board: [] });
+});
+
+test('automatic review drafts follow the selected period and do not overwrite saved edits', () => {
+  const s = emptyState();
+  upsert(s, { id: 'done', kind: 'day', title: '完成实验' }, '2026-11-13');
+  setDone(s, 'done', true, '2026-11-16');
+  upsert(s, { id: 'open', kind: 'week', title: '整理实验结果', priority: '重要' }, '2026-11-16');
+  upsert(s, { id: 'outside', kind: 'day', title: '下月事项' }, '2026-12-15');
+  const state = saveBoardTask(s, { id: 'card', dailyTaskId: 'done', title: '审核图表', period: '2026-11-16', stage: 'done', completedAt: '2026-11-16' }, '2026-11-16');
+  const draft = reviewDraft(reviewOverview(state, 'week', '2026-11-16'));
+  assert.match(draft.summary, /本期完成 1 项事项，另有 1 张看板卡片完成/);
+  assert.match(draft.summary, /完成实验/);
+  assert.match(draft.summary, /审核图表/);
+  assert.match(draft.nextSteps, /整理实验结果/);
+  assert.doesNotMatch(draft.nextSteps, /下月事项/);
+  assert.match(reviewDraft(reviewOverview(state, 'week', '2026-11-13')).summary, /本期完成 0 项/);
+  assert.match(reviewDraft(reviewOverview(state, 'month', '2026-11-30')).summary, /完成实验/);
+  assert.equal(state.periodReviews.length, 0);
+
+  savePeriodReview(state, 'week', '2026-11-16', { ...draft, summary: '手动修改后的复盘' });
+  setDone(state, 'open', true, '2026-11-17');
+  const reloaded = validateState(JSON.parse(JSON.stringify(state)));
+  const updated = reviewOverview(reloaded, 'week', '2026-11-17');
+  assert.equal(updated.completed.length, 2);
+  assert.equal(updated.review.summary, '手动修改后的复盘');
 });
 
 test('notes for weekly and monthly reviews remain editable and independent', () => {
