@@ -1,4 +1,4 @@
-import { kinds, labels, uid, dateKey, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, report, validDate, planningOverview, finishPlanning, reviewOverview, savePeriodReview } from './domain.js';
+import { kinds, labels, uid, dateKey, validateEntity, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, report, validDate, planningOverview, finishPlanning, reviewOverview, savePeriodReview } from './domain.js';
 import { getAll, put, remove, permission, readMarkdownDirectory, reconcileNotes, obsidianUri } from './local.js';
 import { escape as esc, markdown, safeUrl } from './markdown.js';
 import { prepareMonthlyImport, importGroup, importedTaskKeys, dailyTasksFromImport } from './obsidian-tasks.js';
@@ -10,7 +10,7 @@ let page = 'home', viewPeriod = dateKey(), selectedProject = '', selectedEntity 
 let priorityFilter = 'all', pendingExternal = null;
 let noteQuery = '', selectedNote = '', notes = [], handles = new Map(), backups = [], localWarning = '', busy = false;
 let globalQuery = '', guideKind = '', guidePeriod = '', guideStep = 0, reviewKind = 'month';
-let mode = '', editing = '', confirmAction = null, taskImport = null;
+let mode = '', editing = '', confirmAction = null, taskImport = null, projectFolderDraft = null;
 const app = document.querySelector('#app'), dialog = document.querySelector('#editor'), form = document.querySelector('#edit-form');
 const nav = [['home', '⌂', '总览'], ['project', '▦', '项目'], ['month', '◫', '月度规划'], ['week', '☷', '每周规划'], ['day', '☑', '今日任务'], ['backlog', '◷', '待办库'], ['inbox', '＋', '收集箱'], ['calendar', '▣', '日程'], ['obsidian', '◇', 'Obsidian'], ['review', '▥', '统计复盘'], ['settings', '⚙', '设置与数据']];
 const statusText = { active: '进行中', paused: '已暂缓', done: '已完成' };
@@ -41,7 +41,7 @@ async function checkpoint() {
 }
 function dataStatus() { return `<span class="save-status">${esc(storageError || (lastSaved ? `已保存 ${lastSaved}` : '数据保存在当前浏览器'))}</span>`; }
 function toolbar(kind) {
-  return `<div class="page-heading"><div><h2>${labels[kind]}</h2><p>${kind === 'project' ? '集中管理规划、里程碑与项目资料' : `${titlePeriod(kind, viewPeriod)} · 周期内自由安排工作内容`}</p></div><div class="tool-actions">${kind !== 'project' ? button('‹ 上期', 'prev') + button('本期', 'current') + button('下期 ›', 'next') : button(archiveView ? '进行中的项目' : '查看归档', 'archive-view')}${kind === 'day' ? `<input class="day-date" id="day-date" type="date" aria-label="查看日期" value="${esc(viewPeriod)}">${button('从 Obsidian 导入', 'obsidian-import')}` : ''}${button('＋ 新建', 'new', kind, 'pill')}</div></div>`;
+  return `<div class="page-heading"><div><h2>${labels[kind]}</h2><p>${kind === 'project' ? '集中管理规划、里程碑与项目资料' : `${titlePeriod(kind, viewPeriod)} · 周期内自由安排工作内容`}</p></div><div class="tool-actions">${kind !== 'project' ? button('‹ 上期', 'prev') + button('本期', 'current') + button('下期 ›', 'next') : button(archiveView ? '进行中的项目' : '查看归档', 'archive-view') + (!archiveView ? button('从文件夹新建', 'folder-project-new') : '')}${kind === 'day' ? `<input class="day-date" id="day-date" type="date" aria-label="查看日期" value="${esc(viewPeriod)}">${button('从 Obsidian 导入', 'obsidian-import')}` : ''}${button('＋ 新建', 'new', kind, 'pill')}</div></div>`;
 }
 function filters() {
   return `<form id="filters" class="filter-bar"><label>搜索<input name="query" placeholder="标题或备注" value="${esc(query)}"></label><label>状态<select name="status">${[['all', '全部'], ['active', '进行中'], ['paused', '已暂缓'], ['done', '已完成']].map(([v, t]) => option(v, t, statusFilter)).join('')}</select></label><label>优先级<select name="priority">${option('all','全部',priorityFilter)}${['重要','一般','随手'].map(p=>option(p,p,priorityFilter)).join('')}</select></label><label>项目<select name="project">${option('', '全部项目', parentFilter)}${state.entities.filter(e => e.kind === 'project').map(e => option(e.id, e.title, parentFilter)).join('')}</select></label><button class="pill" type="submit">筛选</button>${button('重置', 'reset-filter')}</form>`;
@@ -313,6 +313,76 @@ async function connectFolder(id) {
     commit('文件夹关联已保存。可填写 Windows 完整路径以便复制。');
   } catch (error) { if (error.name !== 'AbortError') toast(error.message); }
 }
+function newFolderProjectForm() {
+  projectFolderDraft = { handle: null, saving: false };
+  openForm('从文件夹新建项目', `
+    ${window.showDirectoryPicker ? `<div class="tool-actions">
+      ${button('选择现有文件夹', 'pick-new-project-folder', '', 'pill')}
+      <span id="chosen-project-folder" role="status">尚未选择</span>
+    </div>` : ''}
+    <label>Windows 完整路径<input name="folderPath" maxlength="2048"></label>
+    <p class="section-copy">可选择现有文件夹，也可直接粘贴路径。FocusOS 保存项目规划和目录关联。</p>
+    ${field('项目名称', 'title', '', 'text', true)}
+    <label>规划与说明<textarea name="notes" rows="4"></textarea></label>`,
+    'folder-project', '', '创建项目');
+}
+async function pickNewProjectFolder() {
+  const draft = projectFolderDraft;
+  const picker = form.querySelector('[data-action="pick-new-project-folder"]');
+  const errorMessage = form.querySelector('#form-error');
+  picker.disabled = true;
+  errorMessage.textContent = '';
+  try {
+    const handle = await window.showDirectoryPicker({ mode: 'read' });
+    if (draft !== projectFolderDraft || !dialog.open) return;
+    draft.handle = handle;
+    form.querySelector('#chosen-project-folder').textContent = handle.name;
+    if (!form.elements.title.value.trim()) form.elements.title.value = handle.name.slice(0, 200);
+  } catch (error) {
+    if (error.name !== 'AbortError') errorMessage.textContent = '无法选择文件夹。可以填写 Windows 完整路径。';
+  } finally {
+    picker.disabled = false;
+  }
+}
+async function createFolderProject(data) {
+  const draft = projectFolderDraft;
+  if (draft.saving) return;
+  const folderPath = data.folderPath.trim();
+  if (!draft.handle && !folderPath) throw new Error('请选择现有文件夹或填写完整路径。');
+  const project = validateEntity(state, {
+    id: uid(), kind: 'project', title: data.title, notes: data.notes,
+    folderName: draft.handle?.name || '', folderPath
+  });
+  const key = `project-${project.id}`;
+  let stored = false;
+  const submit = form.querySelector('button[type="submit"]');
+  draft.saving = true;
+  submit.disabled = true;
+  try {
+    if (draft.handle) { await put('handles', { id: key, handle: draft.handle }); stored = true; }
+    if (pendingExternal) throw new Error('另一个页面已更新数据。请取消后重新打开。');
+    const next = { ...state, entities: [...state.entities, project], logs: [...state.logs] };
+    log(next, project.id, `创建项目：${project.title}`, 'plan');
+    if (!save(next)) throw new Error(storageError || '无法保存项目。');
+  } catch (error) {
+    if (stored) await remove('handles', key);
+    throw error;
+  } finally {
+    draft.saving = false;
+    submit.disabled = false;
+  }
+  if (draft.handle) handles.set(key, draft.handle);
+  dialog.close();
+  showProjectFolder(project.id);
+  toast('项目和文件夹关联已保存');
+}
+function showProjectFolder(id) {
+  page = 'project';
+  selectedEntity = id;
+  history.replaceState(null, '', '#item=' + encodeURIComponent(id));
+  render();
+  document.querySelector('#project-folder')?.focus();
+}
 function folderPathForm(id) {
   openForm('Windows 项目文件夹路径', `<label>完整路径<input name="folderPath" maxlength="2048" value="${esc(entity(id).folderPath)}" placeholder="D:\\Projects\\FocusOS"></label>
     <p class="section-copy">可在文件资源管理器中复制地址并粘贴到这里。</p>`, 'folder-path', id);
@@ -375,12 +445,8 @@ app.addEventListener('click', async event => {
     else if (action === 'inbox-convert') openForm('整理为规划事项', `<input type="hidden" name="inboxId" value="${id}"><label>放入<select name="kind">${kinds.map(k => option(k, labels[k], 'day')).join('')}</select></label>`, 'convert');
     else if (action === 'profile') openForm('修改显示名称', '<label>显示名称<input name="name" required maxlength="40" value="' + esc(state.settings.name || 'weiwei') + '"></label>', 'profile');
     else if (action === 'obsidian-import') openTaskImport();
-    else if (action === 'project-folder') {
-      selectedEntity = id;
-      history.replaceState(null, '', '#item=' + encodeURIComponent(id));
-      render();
-      document.querySelector('#project-folder')?.focus();
-    }
+    else if (action === 'folder-project-new') newFolderProjectForm();
+    else if (action === 'project-folder') showProjectFolder(id);
     else if (action === 'folder') await connectFolder(id);
     else if (action === 'folder-path') folderPathForm(id);
     else if (action === 'copy-path') { const path = entity(id).folderPath; if (!path) toast('请在编辑项目时填写 Windows 完整目录路径。'); else { await navigator.clipboard.writeText(path); toast('路径已复制，可粘贴到文件资源管理器地址栏。'); } }
@@ -423,7 +489,8 @@ app.addEventListener('click', async event => {
 });
 form.addEventListener('click', event => {
   const action = event.target.closest('[data-action]')?.dataset.action;
-  if (action === 'close') dialog.close();
+  if (action === 'close' && !(mode === 'folder-project' && projectFolderDraft?.saving)) dialog.close();
+  if (action === 'pick-new-project-folder' && !pendingExternal && !projectFolderDraft.saving) void pickNewProjectFolder();
   if (action === 'obsidian-source' && !pendingExternal) openTaskImport();
 });
 form.addEventListener('change', event => {
@@ -447,6 +514,7 @@ form.addEventListener('submit', async event => {
   try {
     if (mode === 'confirm') { await confirmAction?.(); dialog.close(); return; }
     if (loadError) throw new Error(loadError);
+    if (mode === 'folder-project') { await createFolderProject(data); return; }
     if (mode === 'obsidian-source') { await loadTaskPreview(); return; }
     if (mode === 'obsidian-preview') { saveImportedTasks(values); return; }
     if (mode === 'profile') {
@@ -515,7 +583,10 @@ app.addEventListener('change', async event => {
     }
   } catch (error) { toast(error.message); }
 });
-dialog.addEventListener('close',()=>{taskImport=null;if(pendingExternal){state=pendingExternal;pendingExternal=null;render();}});
+dialog.addEventListener('cancel', event => {
+  if (mode === 'folder-project' && projectFolderDraft?.saving) event.preventDefault();
+});
+dialog.addEventListener('close',()=>{taskImport=null;projectFolderDraft=null;if(pendingExternal){state=pendingExternal;pendingExternal=null;render();}});
 window.addEventListener('storage',event=>{
   if(event.key!==KEY||!event.newValue)return;
   try{const incoming=validateState(JSON.parse(event.newValue));if(dialog.open){pendingExternal=incoming;document.querySelector('#form-error').textContent='另一个页面已更新数据。请先取消并重新打开编辑。';}else{state=incoming;render();}}catch{toast('另一个页面的数据未能加载，请先导出备份。');}
