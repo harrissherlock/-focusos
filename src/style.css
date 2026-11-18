@@ -64,3 +64,5 @@ dialog{border:1px solid #dfd1c5;border-radius:17px;width:min(540px,calc(100% - 3
 .daily-card-meta { display: flex; flex-wrap: wrap; gap: 4px 8px; color: #74665e; font-size: 11px; }
 .daily-card-meta span { overflow-wrap: anywhere; min-width: 0; }
 .daily-card select { width: 100%; min-width: 0; padding: 5px 7px; font-size: 11px; cursor: pointer; }
+.danger-button { color: #9b4549; }
+.danger-button:hover { background: #f8e9e8; }

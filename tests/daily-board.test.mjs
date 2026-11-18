@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyState, upsert, dailyStage, moveDailyTask, rollForward, validateState, suspend, setDone } from '../src/domain.js';
+import { emptyState, upsert, dailyStage, moveDailyTask, rollForward, validateState, suspend, setDone, withoutDailyTask } from '../src/domain.js';
 
 const today = '2026-11-18';
 const tomorrow = '2026-11-19';
@@ -30,7 +30,6 @@ test('completing and reopening a card shares task completion with the list and r
   assert.equal(item.completedAt, today);
   assert.equal(item.status, 'done');
   assert.equal(moveDailyTask(state, item.id, 'done', today), false);
-  assert.equal(item.history.filter(entry => entry.action === 'complete').length, 1);
   setDone(state, item.id, false, today);
   assert.equal(dailyStage(item), 'doing');
   setDone(state, item.id, true, today);
@@ -38,7 +37,8 @@ test('completing and reopening a card shares task completion with the list and r
   assert.equal(item.completedAt, '');
   assert.equal(item.status, 'active');
   assert.equal(dailyStage(item), 'waiting');
-  assert.equal(item.history.at(-1).toStage, 'waiting');
+  assert.deepEqual(item.history, []);
+  assert.deepEqual(state.logs, []);
 });
 
 test('moving a board card cannot resume backlog tasks or change tasks from a different day', () => {
@@ -54,4 +54,27 @@ test('moving a board card cannot resume backlog tasks or change tasks from a dif
   assert.equal(old.completedAt, '2026-11-17');
   assert.equal(dailyStage(future), 'todo');
   assert.throws(() => moveDailyTask(state, add(state, 'invalid').id, 'paused', today), /看板状态无效/);
+});
+
+test('deleting an individual task removes its records and preserves its parent and sibling', () => {
+  const state = emptyState();
+  const week = upsert(state, { id: 'week-parent', kind: 'week', title: '完成论文修改' }, today);
+  const task = add(state, 'edit-figures', {
+    parentId: week.id,
+    status: 'done',
+    completedAt: today,
+    steps: [{ id: 'draft', title: '检查图注', done: true }]
+  });
+  const sibling = add(state, 'edit-text', { parentId: week.id });
+  state.logs.push({ id: 'log-task', entityId: task.id, text: '已修改', at: today });
+  state.logs.push({ id: 'log-week', entityId: week.id, text: '本周重点', at: today });
+  state.links.push({ id: 'link-task', entityId: task.id, noteId: 'note', vaultId: 'vault', path: '论文.md' });
+  state.links.push({ id: 'link-sibling', entityId: sibling.id, noteId: 'note', vaultId: 'vault', path: '论文.md' });
+  const next = validateState(withoutDailyTask(state, task.id));
+  assert.deepEqual(next.entities.map(item => item.id), [week.id, sibling.id]);
+  assert.equal(next.entities.find(item => item.id === sibling.id).parentId, week.id);
+  assert.deepEqual(next.links.map(link => link.id), ['link-sibling']);
+  assert.deepEqual(next.logs.map(entry => entry.id), ['log-week']);
+  assert.equal(state.entities.length, 3);
+  assert.throws(() => withoutDailyTask(state, week.id), /每日任务不存在/);
 });

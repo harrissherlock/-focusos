@@ -108,8 +108,10 @@ export function rollForward(s, today = dateKey()) {
 export function setDone(s, id, done, today = dateKey()) {
   const e = s.entities.find(x => x.id === id); if (!e) return;
   e.status = done ? 'done' : 'active'; e.completedAt = done ? today : '';
-  e.history.push({ action: done ? 'complete' : 'reopen', at: today, period: e.period });
-  log(s, id, done ? `完成：${e.title}` : `重新开始：${e.title}`, 'status');
+  if (e.kind !== 'day') {
+    e.history.push({ action: done ? 'complete' : 'reopen', at: today, period: e.period });
+    log(s, id, done ? `完成：${e.title}` : `重新开始：${e.title}`, 'status');
+  }
   if (!done) rollForward(s, today);
 }
 export function moveDailyTask(s, id, target, today = dateKey()) {
@@ -124,9 +126,19 @@ export function moveDailyTask(s, id, target, today = dateKey()) {
   else {
     if (from === 'done') setDone(s, id, false, today);
     task.dayStage = target;
-    task.history.push({ action: 'day-stage', fromStage: from, toStage: target, at: today, period: today });
   }
   return true;
+}
+
+export function withoutDailyTask(state, id) {
+  const task = state.entities.find(item => item.id === id);
+  if (task?.kind !== 'day') throw new Error('每日任务不存在。');
+  return {
+    ...state,
+    entities: state.entities.filter(item => item.id !== id),
+    links: state.links.filter(link => link.entityId !== id),
+    logs: state.logs.filter(entry => entry.entityId !== id)
+  };
 }
 
 export function suspend(s, id, keepIds = [], today = dateKey()) {
@@ -139,7 +151,7 @@ export function suspend(s, id, keepIds = [], today = dateKey()) {
     e.status = 'paused'; e.suspendedBy = id; e.reviewAt = next;
     e.history.push({ action: 'pause', at: today, period: e.period });
   }
-  log(s, id, `移入待办库：${root.title}`, 'status');
+  if (root.kind !== 'day') log(s, id, `移入待办库：${root.title}`, 'status');
 }
 export function resume(s, id, selectedIds = null, today = dateKey()) {
   const root = s.entities.find(e => e.id === id); if (!root) throw new Error('事项不存在');
@@ -149,7 +161,7 @@ export function resume(s, id, selectedIds = null, today = dateKey()) {
     e.status = 'active'; e.period = period(e.kind, today); e.reviewAt = ''; e.suspendedBy = '';
     e.history.push({ action: 'resume', at: today, period: e.period });
   }
-  log(s, id, `重新安排：${root.title}`, 'status');
+  if (root.kind !== 'day') log(s, id, `重新安排：${root.title}`, 'status');
 }
 export function deferReview(s, id, today = dateKey()) {
   const root = s.entities.find(e => e.id === id); if (!root) return;

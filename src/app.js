@@ -1,4 +1,4 @@
-import { kinds, labels, uid, dateKey, validateEntity, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, report, validDate, planningOverview, finishPlanning, reviewOverview, savePeriodReview, dailyColumns, dailyStage, moveDailyTask } from './domain.js';
+import { kinds, labels, uid, dateKey, validateEntity, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, report, validDate, planningOverview, finishPlanning, reviewOverview, savePeriodReview, dailyColumns, dailyStage, moveDailyTask, withoutDailyTask } from './domain.js';
 import { getAll, put, remove, permission, readMarkdownDirectory, reconcileNotes, obsidianUri, updateProjectHandles } from './local.js';
 import { escape as esc, markdown, safeUrl } from './markdown.js';
 import { prepareMonthlyImport, importGroup, importedTaskKeys, dailyTasksFromImport, readDiaryFiles } from './obsidian-tasks.js';
@@ -110,12 +110,14 @@ function dailyViewBar(isToday) {
 }
 function dailyBoardCard(e, canMove) {
   const id = esc(e.id);
-  const group = projectOf(state, e)?.title || entity(e.parentId)?.title;
+  const project = projectOf(state, e);
+  const parent = entity(e.parentId);
   const stats = e.steps?.length ? progress(state, e) : null;
   return `<article class="daily-card" ${canMove ? `draggable="true" data-drag-task="${id}"` : ''}>
     <button class="daily-card-title" type="button" data-action="detail" data-id="${id}">${esc(e.title)}</button>
     <div class="daily-card-meta">
-      ${group ? `<span>${esc(group)}</span>` : ''}
+      ${project ? `<span>项目：${esc(project.title)}</span>` : ''}
+      ${parent ? `<span>周计划：${esc(parent.title)}</span>` : ''}
       <span>${esc(e.priority || '一般')}</span>
       ${e.deadline ? `<span>${e.deadline < dateKey() && e.status !== 'done' ? '已逾期 ' : '截止 '}${esc(e.deadline)}</span>` : ''}
       ${stats ? `<span>步骤 ${stats.completed}/${stats.total}</span>` : ''}
@@ -185,9 +187,12 @@ function taskSource(e) {
 function detail() {
   const e = entity(selectedEntity); if (!e) { selectedEntity = ''; return overview(); }
   const p = progress(state, e), childKind = kinds[kinds.indexOf(e.kind) + 1];
-  const logs = state.logs.filter(l => l.entityId === e.id || projectOf(state, entity(l.entityId))?.id === e.id).sort((a, b) => b.at.localeCompare(a.at));
   const associated = state.links.filter(l => l.entityId === e.id);
-  return `<div class="page-heading"><div><p>${labels[e.kind]}详情</p><h2>${esc(e.title)}</h2></div><div class="tool-actions">${button('返回列表', 'back')}${button('复制事项链接', 'copy-link', e.id)}${button('编辑', 'edit', e.id, 'pill')}</div></div><div class="two-columns"><section class="panel"><div class="status-line"><span class="badge">${itemStatus(e)}</span><b>${p.percent}%</b><span>${p.label}</span></div>${e.obsidianTask && e.notes ? `<div class="markdown">${markdown(e.notes)}</div>` : `<p class="long-text">${esc(e.notes || '添加目标、阶段和预期成果，让规划更清晰。')}</p>`}${e.kind !== 'project' ? `<p class="section-copy">当前周期 ${esc(e.period)} · 原始周期 ${esc(e.originalPeriod)} · 顺延 ${e.rollovers || 0} 次</p>` : ''}${e.kind === 'project' ? projectFolder(e) : taskSource(e)}<div class="tool-actions">${e.status === 'active' ? button('移入待办库', 'pause', e.id) : e.status === 'paused' ? button('重新安排', 'resume', e.id) : ''}${button(e.archived ? '取消归档' : '归档事项', 'archive', e.id)}</div></section><section class="panel"><div class="panel-head"><h2>关联笔记</h2>${button('＋ 关联', 'link-note', e.id, 'pill')}</div>${associated.map(l => { const n = notes.find(n => n.id === l.noteId); return `<div class="note-association">${button(esc(n?.title || l.path || '关联笔记'), 'note', l.noteId)}<small>${n?.missing ? '文件缺失，请重新关联' : esc(n?.path || l.path || '索引尚未加载')}</small>${button('解除', 'unlink-note', l.id)}</div>`; }).join('') || empty('可关联 Obsidian 中的项目文档。')}</section></div>${e.kind === 'project' ? `<section class="panel"><div class="panel-head"><h2>阶段与里程碑</h2>${button('＋ 里程碑', 'milestone', e.id, 'pill')}</div>${(e.milestones || []).map(m => `<div class="milestone"><input type="checkbox" data-milestone="${m.id}" data-parent="${e.id}" aria-label="完成里程碑 ${esc(m.title)}" ${m.done ? 'checked' : ''}><div><strong>${esc(m.title)}</strong><small>${esc(m.date || '未设置日期')} · 权重 ${m.weight}</small></div>${button('编辑', 'edit-milestone', m.id)}${button('删除', 'delete-milestone', m.id)}</div>`).join('') || empty('为重要阶段设置里程碑，可根据权重计算项目进度。')}</section>` : ''}${e.kind==='day'&&e.steps?.length?`<section class="panel"><h2>任务步骤</h2>${e.steps.map(step=>`<label class="inline-check"><input type="checkbox" data-step="${step.id}" data-owner="${e.id}" aria-label="完成步骤 ${esc(step.title)}" ${step.done?'checked':''}>${esc(step.title)}</label>`).join('')}</section>`:''}${childKind ? `<section class="panel"><div class="panel-head"><h2>关联${labels[childKind]}</h2>${button('＋ 创建', 'child', e.id, 'pill')}</div><div class="work-grid">${children(state, e.id).map(card).join('')}</div>${!children(state, e.id).length ? empty('尚未创建下级事项。') : ''}</section>` : ''}<section class="panel"><div class="panel-head"><h2>进展与历史</h2>${button('＋ 记录进展', 'log', e.id, 'pill')}</div>${logs.map(l => `<div class="timeline"><small>${esc(new Date(l.at).toLocaleString('zh-CN'))}</small><p>${esc(l.text)}</p>${button('编辑', 'edit-log', l.id)}${button('删除', 'delete-log', l.id)}</div>`).join('') || empty('任务完成和里程碑变化会记录在这里，也可以手动记录。')}${e.history.map(h => `<div class="history-row"><span>${esc(h.at)}</span><span>${h.action === 'day-stage' ? esc(stageLabel(h.fromStage) + ' → ' + stageLabel(h.toStage)) : esc(({ rollover: '自动顺延', pause: '移入待办库', resume: '重新安排', 'obsidian-import': '从 Obsidian 导入', complete: '完成', reopen: '重新开始' })[h.action] || h.action)} ${esc(h.from || '')}${h.to ? ' → ' + esc(h.to) : ''}</span></div>`).join('')}</section>`;
+  return `<div class="page-heading"><div><p>${labels[e.kind]}详情</p><h2>${esc(e.title)}</h2></div><div class="tool-actions">${button('返回列表', 'back')}${button('复制事项链接', 'copy-link', e.id)}${button('编辑', 'edit', e.id, 'pill')}</div></div><div class="two-columns"><section class="panel"><div class="status-line"><span class="badge">${itemStatus(e)}</span>${e.kind !== 'day' || e.steps?.length ? `<b>${p.percent}%</b><span>${p.label}</span>` : ''}</div>${e.obsidianTask && e.notes ? `<div class="markdown">${markdown(e.notes)}</div>` : e.notes || e.kind !== 'day' ? `<p class="long-text">${esc(e.notes || '添加目标、阶段和预期成果，让规划更清晰。')}</p>` : ''}${e.kind !== 'project' ? `<p class="section-copy">当前周期 ${esc(e.period)} · 原始周期 ${esc(e.originalPeriod)} · 顺延 ${e.rollovers || 0} 次</p>` : ''}${e.kind === 'project' ? projectFolder(e) : taskSource(e)}<div class="tool-actions">${e.status === 'active' ? button('移入待办库', 'pause', e.id) : e.status === 'paused' ? button('重新安排', 'resume', e.id) : ''}${button(e.archived ? '取消归档' : '归档事项', 'archive', e.id)}${e.kind === 'day' ? button('删除任务', 'delete-day-task', e.id, 'text-button danger-button') : ''}</div></section><section class="panel"><div class="panel-head"><h2>关联笔记</h2>${button('＋ 关联', 'link-note', e.id, 'pill')}</div>${associated.map(l => { const n = notes.find(n => n.id === l.noteId); return `<div class="note-association">${button(esc(n?.title || l.path || '关联笔记'), 'note', l.noteId)}<small>${n?.missing ? '文件缺失，请重新关联' : esc(n?.path || l.path || '索引尚未加载')}</small>${button('解除', 'unlink-note', l.id)}</div>`; }).join('') || empty('可关联 Obsidian 中的项目文档。')}</section></div>${e.kind === 'project' ? `<section class="panel"><div class="panel-head"><h2>阶段与里程碑</h2>${button('＋ 里程碑', 'milestone', e.id, 'pill')}</div>${(e.milestones || []).map(m => `<div class="milestone"><input type="checkbox" data-milestone="${m.id}" data-parent="${e.id}" aria-label="完成里程碑 ${esc(m.title)}" ${m.done ? 'checked' : ''}><div><strong>${esc(m.title)}</strong><small>${esc(m.date || '未设置日期')} · 权重 ${m.weight}</small></div>${button('编辑', 'edit-milestone', m.id)}${button('删除', 'delete-milestone', m.id)}</div>`).join('') || empty('为重要阶段设置里程碑，可根据权重计算项目进度。')}</section>` : ''}${e.kind==='day'&&e.steps?.length?`<section class="panel"><h2>任务步骤</h2>${e.steps.map(step=>`<label class="inline-check"><input type="checkbox" data-step="${step.id}" data-owner="${e.id}" aria-label="完成步骤 ${esc(step.title)}" ${step.done?'checked':''}>${esc(step.title)}</label>`).join('')}</section>`:''}${childKind ? `<section class="panel"><div class="panel-head"><h2>关联${labels[childKind]}</h2>${button('＋ 创建', 'child', e.id, 'pill')}</div><div class="work-grid">${children(state, e.id).map(card).join('')}</div>${!children(state, e.id).length ? empty('尚未创建下级事项。') : ''}</section>` : ''}${e.kind !== 'day' ? progressHistory(e) : ''}`;
+}
+function progressHistory(e) {
+  const logs = state.logs.filter(l => l.entityId === e.id || projectOf(state, entity(l.entityId))?.id === e.id).sort((a, b) => b.at.localeCompare(a.at));
+  return `<section class="panel"><div class="panel-head"><h2>进展与历史</h2>${button('＋ 记录进展', 'log', e.id, 'pill')}</div>${logs.map(l => `<div class="timeline"><small>${esc(new Date(l.at).toLocaleString('zh-CN'))}</small><p>${esc(l.text)}</p>${button('编辑', 'edit-log', l.id)}${button('删除', 'delete-log', l.id)}</div>`).join('') || empty('任务完成和里程碑变化会记录在这里，也可以手动记录。')}${e.history.map(h => `<div class="history-row"><span>${esc(h.at)}</span><span>${esc(({ rollover: '自动顺延', pause: '移入待办库', resume: '重新安排', 'obsidian-import': '从 Obsidian 导入', complete: '完成', reopen: '重新开始' })[h.action] || h.action)} ${esc(h.from || '')}${h.to ? ' → ' + esc(h.to) : ''}</span></div>`).join('')}</section>`;
 }
 function backlogPage() {
   const roots = state.entities.filter(e => !e.archived && e.status === 'paused' && (!e.suspendedBy || e.suspendedBy === e.id || entity(e.suspendedBy)?.status !== 'paused'));
@@ -352,8 +357,19 @@ function resumeForm(id) {
   const e = entity(id), list = descendants(state, id).filter(x => x.status === 'paused' && !x.archived);
   openForm('重新安排', `<p>事项将回到当前对应周期，原有关联和进度保留。选择一起恢复的下级事项。</p><strong>${esc(e.title)}</strong><div class="selection-list">${list.map(x => `<label class="inline-check"><input type="checkbox" name="resume" value="${x.id}" checked>${esc(x.title)} · ${labels[x.kind]}</label>`).join('')}</div>`, 'resume', id);
 }
-function confirm(title, text, callback) {
-  confirmAction = callback; openForm(title, `<p class="long-text">${esc(text)}</p>`, 'confirm');
+function confirm(title, text, callback, submitLabel = '') {
+  confirmAction = callback; openForm(title, `<p class="long-text">${esc(text)}</p>`, 'confirm', '', submitLabel);
+}
+function deleteDailyTask(id) {
+  const item = entity(id);
+  if (item?.kind !== 'day') return;
+  confirm('删除任务', `删除「${item.title}」？这将移除任务及其步骤和笔记关联。`, () => {
+    if (!save(withoutDailyTask(state, id))) throw new Error(storageError || '无法删除任务。');
+    selectedEntity = '';
+    history.replaceState(null, '', location.pathname);
+    render();
+    toast('任务已删除');
+  }, '确认删除');
 }
 async function scanVault(id, request = true) {
   if (busy) return;
@@ -663,6 +679,7 @@ app.addEventListener('click', async event => {
     else if (action === 'defer') { deferReview(state, id); commit('下个规划周期再提醒'); }
     else if (action === 'review-date') openForm('修改待办提醒日期', field('提醒日期', 'date', entity(id).reviewAt, 'date', true), 'review-date', id);
     else if (action === 'archive') confirm(entity(id).archived ? '恢复归档事项' : '归档事项', '将同时处理下属事项，历史和关联信息会保留。', () => { archive(state, id, !entity(id).archived); rollForward(state); commit(); });
+    else if (action === 'delete-day-task') deleteDailyTask(id);
     else if (action === 'capture' || action === 'capture-edit') capture(id);
     else if (action === 'inbox-delete') confirm('删除收集记录', '确认移除这条记录？可通过本机备份恢复。', () => { state.inbox = state.inbox.filter(i => i.id !== id); commit(); });
     else if (action === 'inbox-convert') openForm('整理为规划事项', `<input type="hidden" name="inboxId" value="${id}"><label>放入<select name="kind">${kinds.map(k => option(k, labels[k], 'day')).join('')}</select></label>`, 'convert');
@@ -765,7 +782,7 @@ form.addEventListener('submit', async event => {
       const steps=String(data.steps||'').split('\n').map(t=>t.trim()).filter(Boolean).map((title,index)=>{const prior=old?.steps?.[index];return prior?.title===title?prior:{id:uid(),title,done:false};});
       const item = upsert(state, { ...old, ...data, steps, id: editing || uid(), period: data.month ? data.month + '-01' : data.period, manualProgress: data.progressMode === 'manual' ? Number(data.manualProgress) : '' });
       if (data.inboxId) state.inbox = state.inbox.filter(i => i.id !== data.inboxId);
-      log(state, item.id, `${old ? '更新' : '创建'}${labels[item.kind]}：${item.title}`, 'plan');
+      if (item.kind !== 'day') log(state, item.id, `${old ? '更新' : '创建'}${labels[item.kind]}：${item.title}`, 'plan');
     } else if (mode === 'period-review') savePeriodReview(state, reviewKind, viewPeriod, data);
     else if (mode === 'pause') suspend(state, editing, values.getAll('keep'));
     else if (mode === 'resume') resume(state, editing, values.getAll('resume'));
