@@ -43,7 +43,7 @@ Use Chrome or Edge in HTTPS or localhost for directory access. Select a Vault th
 
 Only Markdown is indexed. Hidden directories and files above 2 MB are skipped, with a limit of 5,000 indexed notes per scan. Unique unchanged content can preserve a note association after a rename; ambiguous matches require manual reassociation. Preview supports basic Markdown and wiki links; plugin syntax, attachment embeds and rendered equations are outside the current renderer.
 
-Project directory association stores a handle and folder label without inspecting project files. Browsers do not expose arbitrary full Windows paths or launch Explorer directly. In Projects, select **从文件夹新建** to create a project linked to an existing folder. Use an existing project’s folder shortcut to add or update its association. Copy the path into the Explorer address bar when you need to open it.
+Project directory association stores a handle and folder label without inspecting project files. Browsers do not expose arbitrary full Windows paths or launch Explorer directly. In Projects, select **从文件夹新建** to create a project linked to an existing folder. Use **批量导入文件夹** to select a parent directory and preview its immediate child folders. The import skips ordinary files, dot-prefixed directories and folders already linked to a project. Use an existing project’s folder shortcut to add or update its association. Copy the path into the Explorer address bar when you need to open it.
 
 ### Import Obsidian daily tasks
 

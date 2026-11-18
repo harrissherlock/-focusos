@@ -25,6 +25,22 @@ export async function remove(store, id) {
     t.oncomplete = () => resolve(); t.onerror = () => reject(t.error);
   });
 }
+export async function updateProjectHandles(add = [], removeIds = []) {
+  const database = await db();
+  const transaction = database.transaction('handles', 'readwrite');
+  const store = transaction.objectStore('handles');
+  return new Promise((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error);
+    try {
+      for (const entry of add) store.put(entry);
+      for (const id of removeIds) store.delete(id);
+    } catch (error) {
+      transaction.abort();
+      reject(error);
+    }
+  });
+}
 export async function hash(text) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, '0')).join('');

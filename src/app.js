@@ -1,7 +1,8 @@
 import { kinds, labels, uid, dateKey, validateEntity, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, report, validDate, planningOverview, finishPlanning, reviewOverview, savePeriodReview } from './domain.js';
-import { getAll, put, remove, permission, readMarkdownDirectory, reconcileNotes, obsidianUri } from './local.js';
+import { getAll, put, remove, permission, readMarkdownDirectory, reconcileNotes, obsidianUri, updateProjectHandles } from './local.js';
 import { escape as esc, markdown, safeUrl } from './markdown.js';
 import { prepareMonthlyImport, importGroup, importedTaskKeys, dailyTasksFromImport } from './obsidian-tasks.js';
+import { listProjectFolders, childFolderPath, findLinkedProject } from './project-folders.js';
 const KEY = 'focusos.v2';
 let state = emptyState(), loadError = '', storageError = '', lastSaved = '';
 try { const raw = localStorage.getItem(KEY); state = raw ? validateState(JSON.parse(raw)) : migrate(JSON.parse(localStorage.getItem('focusos.v1') || 'null')); }
@@ -10,7 +11,7 @@ let page = 'home', viewPeriod = dateKey(), selectedProject = '', selectedEntity 
 let priorityFilter = 'all', pendingExternal = null;
 let noteQuery = '', selectedNote = '', notes = [], handles = new Map(), backups = [], localWarning = '', busy = false;
 let globalQuery = '', guideKind = '', guidePeriod = '', guideStep = 0, reviewKind = 'month';
-let mode = '', editing = '', confirmAction = null, taskImport = null, projectFolderDraft = null;
+let mode = '', editing = '', confirmAction = null, taskImport = null, projectFolderDraft = null, folderBatchDraft = null;
 const app = document.querySelector('#app'), dialog = document.querySelector('#editor'), form = document.querySelector('#edit-form');
 const nav = [['home', '⌂', '总览'], ['project', '▦', '项目'], ['month', '◫', '月度规划'], ['week', '☷', '每周规划'], ['day', '☑', '今日任务'], ['backlog', '◷', '待办库'], ['inbox', '＋', '收集箱'], ['calendar', '▣', '日程'], ['obsidian', '◇', 'Obsidian'], ['review', '▥', '统计复盘'], ['settings', '⚙', '设置与数据']];
 const statusText = { active: '进行中', paused: '已暂缓', done: '已完成' };
@@ -41,7 +42,7 @@ async function checkpoint() {
 }
 function dataStatus() { return `<span class="save-status">${esc(storageError || (lastSaved ? `已保存 ${lastSaved}` : '数据保存在当前浏览器'))}</span>`; }
 function toolbar(kind) {
-  return `<div class="page-heading"><div><h2>${labels[kind]}</h2><p>${kind === 'project' ? '集中管理规划、里程碑与项目资料' : `${titlePeriod(kind, viewPeriod)} · 周期内自由安排工作内容`}</p></div><div class="tool-actions">${kind !== 'project' ? button('‹ 上期', 'prev') + button('本期', 'current') + button('下期 ›', 'next') : button(archiveView ? '进行中的项目' : '查看归档', 'archive-view') + (!archiveView ? button('从文件夹新建', 'folder-project-new') : '')}${kind === 'day' ? `<input class="day-date" id="day-date" type="date" aria-label="查看日期" value="${esc(viewPeriod)}">${button('从 Obsidian 导入', 'obsidian-import')}` : ''}${button('＋ 新建', 'new', kind, 'pill')}</div></div>`;
+  return `<div class="page-heading"><div><h2>${labels[kind]}</h2><p>${kind === 'project' ? '集中管理规划、里程碑与项目资料' : `${titlePeriod(kind, viewPeriod)} · 周期内自由安排工作内容`}</p></div><div class="tool-actions">${kind !== 'project' ? button('‹ 上期', 'prev') + button('本期', 'current') + button('下期 ›', 'next') : button(archiveView ? '进行中的项目' : '查看归档', 'archive-view') + (!archiveView ? button('从文件夹新建', 'folder-project-new') + button('批量导入文件夹', 'folder-batch-open') : '')}${kind === 'day' ? `<input class="day-date" id="day-date" type="date" aria-label="查看日期" value="${esc(viewPeriod)}">${button('从 Obsidian 导入', 'obsidian-import')}` : ''}${button('＋ 新建', 'new', kind, 'pill')}</div></div>`;
 }
 function filters() {
   return `<form id="filters" class="filter-bar"><label>搜索<input name="query" placeholder="标题或备注" value="${esc(query)}"></label><label>状态<select name="status">${[['all', '全部'], ['active', '进行中'], ['paused', '已暂缓'], ['done', '已完成']].map(([v, t]) => option(v, t, statusFilter)).join('')}</select></label><label>优先级<select name="priority">${option('all','全部',priorityFilter)}${['重要','一般','随手'].map(p=>option(p,p,priorityFilter)).join('')}</select></label><label>项目<select name="project">${option('', '全部项目', parentFilter)}${state.entities.filter(e => e.kind === 'project').map(e => option(e.id, e.title, parentFilter)).join('')}</select></label><button class="pill" type="submit">筛选</button>${button('重置', 'reset-filter')}</form>`;
@@ -353,29 +354,131 @@ async function createFolderProject(data) {
     id: uid(), kind: 'project', title: data.title, notes: data.notes,
     folderName: draft.handle?.name || '', folderPath
   });
-  const key = `project-${project.id}`;
-  let stored = false;
-  const submit = form.querySelector('button[type="submit"]');
+  await saveFolderProjects(draft, [{ project, handle: draft.handle }]);
+  dialog.close();
+  showProjectFolder(project.id);
+  toast('项目和文件夹关联已保存');
+}
+async function saveFolderProjects(draft, entries) {
   draft.saving = true;
+  const submit = form.querySelector('button[type="submit"]');
   submit.disabled = true;
+  const records = entries.filter(entry => entry.handle).map(({ project, handle }) => ({ id: `project-${project.id}`, handle }));
+  let stored = false;
   try {
-    if (draft.handle) { await put('handles', { id: key, handle: draft.handle }); stored = true; }
+    if (records.length) {
+      await updateProjectHandles(records);
+      stored = true;
+    }
     if (pendingExternal) throw new Error('另一个页面已更新数据。请取消后重新打开。');
-    const next = { ...state, entities: [...state.entities, project], logs: [...state.logs] };
-    log(next, project.id, `创建项目：${project.title}`, 'plan');
+    const next = {
+      ...state,
+      entities: [...state.entities, ...entries.map(entry => entry.project)],
+      logs: [...state.logs]
+    };
+    for (const { project } of entries) log(next, project.id, `创建项目：${project.title}`, 'plan');
     if (!save(next)) throw new Error(storageError || '无法保存项目。');
+    for (const { id, handle } of records) handles.set(id, handle);
   } catch (error) {
-    if (stored) await remove('handles', key);
+    if (stored) await updateProjectHandles([], records.map(record => record.id));
     throw error;
   } finally {
     draft.saving = false;
     submit.disabled = false;
   }
-  if (draft.handle) handles.set(key, draft.handle);
-  dialog.close();
-  showProjectFolder(project.id);
-  toast('项目和文件夹关联已保存');
 }
+
+function openFolderBatch() {
+  folderBatchDraft = { choosing: false, saving: false, rows: [] };
+  const picker = window.showDirectoryPicker
+    ? button('选择项目总目录', 'pick-project-parent', '', 'pill')
+    : '<p class="section-copy">请使用支持文件夹选择的 Chrome 或 Edge。</p>';
+  openForm('批量导入项目文件夹', `
+    <p class="section-copy">选择 projects 这样的总目录，再选择要导入的直接子文件夹。FocusOS 只读取这一层的文件夹名称，跳过普通文件和以点开头的文件夹。</p>
+    ${picker}
+    <p id="project-parent-name" role="status"></p>
+    <div id="project-folder-options"></div>
+    <label>总目录的 Windows 完整路径（可选）<input name="parentPath" maxlength="2048" placeholder="用于生成每个项目的可复制路径"></label>`,
+    'folder-batch', '', '导入所选项目');
+  form.querySelector('button[type="submit"]').disabled = true;
+}
+async function chooseProjectParent() {
+  const draft = folderBatchDraft;
+  if (draft.choosing || draft.saving) return;
+  const picker = form.querySelector('[data-action="pick-project-parent"]');
+  const submit = form.querySelector('button[type="submit"]');
+  const error = form.querySelector('#form-error');
+  draft.choosing = true;
+  picker.disabled = submit.disabled = true;
+  error.textContent = '';
+  try {
+    const parent = await window.showDirectoryPicker({ mode: 'read' });
+    const rows = await listProjectFolders(parent);
+    const projects = state.entities.filter(item => item.kind === 'project');
+    const stored = new Map((await getAll('handles')).map(row => [row.id, row.handle]));
+    for (const row of rows) row.linked = await findLinkedProject(row, projects, stored, form.elements.parentPath?.value);
+    if (folderBatchDraft !== draft || !dialog.open || pendingExternal) return;
+    draft.rows = rows;
+    form.querySelector('#project-parent-name').textContent = `${parent.name} · ${rows.length} 个文件夹`;
+    form.querySelector('#project-folder-options').innerHTML = rows.length ? `
+      <label class="inline-check"><input type="checkbox" id="select-project-folders">全选可导入的文件夹</label>
+      <div class="selection-list">${rows.map((row, index) => `<label class="inline-check import-row">
+        <input type="checkbox" name="folderIndex" value="${index}" ${row.linked ? 'disabled' : 'checked'}>
+        <span>${esc(row.name)}${row.linked ? `<small>已关联：${esc(row.linked.title)}</small>` : ''}</span>
+      </label>`).join('')}</div>` : '<p class="section-copy">此目录下没有可导入的子文件夹。</p>';
+    updateFolderBatchSelection();
+  } catch (failure) {
+    if (failure.name !== 'AbortError') error.textContent = '无法读取目录，请重新选择。';
+  } finally {
+    draft.choosing = false;
+    picker.disabled = false;
+    if (folderBatchDraft === draft && dialog.open) updateFolderBatchSelection();
+  }
+}
+function updateFolderBatchSelection(reset = false) {
+  const choices = [...form.querySelectorAll('[name="folderIndex"]:not(:disabled)')];
+  const selectAll = form.querySelector('#select-project-folders');
+  if (reset) for (const choice of choices) choice.checked = selectAll.checked;
+  const count = choices.filter(choice => choice.checked).length;
+  if (selectAll) {
+    selectAll.checked = count > 0 && count === choices.length;
+    selectAll.indeterminate = count > 0 && count < choices.length;
+    selectAll.disabled = !choices.length;
+  }
+  form.querySelector('button[type="submit"]').disabled = !count || folderBatchDraft.choosing || folderBatchDraft.saving;
+}
+async function importFolderBatch(data, values) {
+  const draft = folderBatchDraft;
+  if (draft.saving || draft.choosing) return;
+  draft.saving = true;
+  updateFolderBatchSelection();
+  let entries;
+  let skipped = 0;
+  try {
+    const selected = values.getAll('folderIndex').map(index => draft.rows[Number(index)]).filter(Boolean);
+    const projects = state.entities.filter(item => item.kind === 'project');
+    const stored = new Map((await getAll('handles')).map(row => [row.id, row.handle]));
+    entries = [];
+    for (const row of selected) {
+      if (await findLinkedProject(row, projects, stored, data.parentPath)) { skipped++; continue; }
+      const project = validateEntity(state, {
+        id: uid(), kind: 'project', title: row.name.slice(0, 200),
+        folderName: row.name, folderPath: childFolderPath(data.parentPath, row.name)
+      });
+      entries.push({ project, handle: row.handle });
+    }
+    if (!entries.length) throw new Error('所选文件夹均已关联。');
+    if (pendingExternal) throw new Error('另一个页面已更新数据。请取消后重新打开。');
+    await saveFolderProjects(draft, entries);
+  } finally {
+    draft.saving = false;
+    updateFolderBatchSelection();
+  }
+  dialog.close();
+  navigate('project');
+  toast(`已导入 ${entries.length} 个项目${skipped ? `，跳过 ${skipped} 个已关联目录` : ''}。`);
+}
+
 function showProjectFolder(id) {
   page = 'project';
   selectedEntity = id;
@@ -446,6 +549,7 @@ app.addEventListener('click', async event => {
     else if (action === 'profile') openForm('修改显示名称', '<label>显示名称<input name="name" required maxlength="40" value="' + esc(state.settings.name || 'weiwei') + '"></label>', 'profile');
     else if (action === 'obsidian-import') openTaskImport();
     else if (action === 'folder-project-new') newFolderProjectForm();
+    else if (action === 'folder-batch-open') openFolderBatch();
     else if (action === 'project-folder') showProjectFolder(id);
     else if (action === 'folder') await connectFolder(id);
     else if (action === 'folder-path') folderPathForm(id);
@@ -489,12 +593,17 @@ app.addEventListener('click', async event => {
 });
 form.addEventListener('click', event => {
   const action = event.target.closest('[data-action]')?.dataset.action;
-  if (action === 'close' && !(mode === 'folder-project' && projectFolderDraft?.saving)) dialog.close();
+  if (action === 'close' && !folderSaveInProgress()) dialog.close();
   if (action === 'pick-new-project-folder' && !pendingExternal && !projectFolderDraft.saving) void pickNewProjectFolder();
+  if (action === 'pick-project-parent' && !pendingExternal) void chooseProjectParent();
   if (action === 'obsidian-source' && !pendingExternal) openTaskImport();
 });
 form.addEventListener('change', event => {
   const input = event.target;
+  if (input.id === 'select-project-folders' || input.name === 'folderIndex') {
+    updateFolderBatchSelection(input.id === 'select-project-folders');
+    return;
+  }
   const group = input.dataset.selectImport || input.dataset.importGroup;
   if (!group) return;
   const rows = [...form.querySelectorAll(`[data-import-group="${group}"]`)];
@@ -514,6 +623,7 @@ form.addEventListener('submit', async event => {
   try {
     if (mode === 'confirm') { await confirmAction?.(); dialog.close(); return; }
     if (loadError) throw new Error(loadError);
+    if (mode === 'folder-batch') { await importFolderBatch(data, values); return; }
     if (mode === 'folder-project') { await createFolderProject(data); return; }
     if (mode === 'obsidian-source') { await loadTaskPreview(); return; }
     if (mode === 'obsidian-preview') { saveImportedTasks(values); return; }
@@ -583,10 +693,13 @@ app.addEventListener('change', async event => {
     }
   } catch (error) { toast(error.message); }
 });
+function folderSaveInProgress() {
+  return mode === 'folder-project' && projectFolderDraft?.saving || mode === 'folder-batch' && folderBatchDraft?.saving;
+}
 dialog.addEventListener('cancel', event => {
-  if (mode === 'folder-project' && projectFolderDraft?.saving) event.preventDefault();
+  if (folderSaveInProgress()) event.preventDefault();
 });
-dialog.addEventListener('close',()=>{taskImport=null;projectFolderDraft=null;if(pendingExternal){state=pendingExternal;pendingExternal=null;render();}});
+dialog.addEventListener('close',()=>{taskImport=null;projectFolderDraft=null;folderBatchDraft=null;if(pendingExternal){state=pendingExternal;pendingExternal=null;render();}});
 window.addEventListener('storage',event=>{
   if(event.key!==KEY||!event.newValue)return;
   try{const incoming=validateState(JSON.parse(event.newValue));if(dialog.open){pendingExternal=incoming;document.querySelector('#form-error').textContent='另一个页面已更新数据。请先取消并重新打开编辑。';}else{state=incoming;render();}}catch{toast('另一个页面的数据未能加载，请先导出备份。');}
