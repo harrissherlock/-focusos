@@ -20,6 +20,28 @@ const systemPrompt = [
   '根据记录回答任务查询，区分事实和建议。以统计字段为准，记录可能只列出一部分。',
   '资料不足时指出缺少的时间范围或记录。不要编造任务、完成量或进度，不要声称已修改应用数据。'
 ].join(' ');
+const formats = {
+  review: '生成一份可编辑的周期复盘。用 JSON 对象返回，例如 {"summary":"完成情况","challenges":"问题与改进","nextSteps":"下一周期安排"}。各栏用简洁的中文叙述，可分行。数据缺失时如实说明。',
+  reminders: '从候选任务中挑选最多 5 项值得提醒的任务，优先考虑临近或已超过截止日、重要或多次顺延的任务。只引用候选编号，用 JSON 对象返回，例如 {"reminders":[{"number":1,"reason":"该任务临近截止"}]}。无需提醒时返回 {"reminders":[]}。不要生成提醒时间或声称已经设置提醒。'
+};
+
+function parseStructuredAnswer(answer, intent) {
+  let value;
+  try { value = JSON.parse(answer); } catch { return null; }
+  if (intent === 'review') {
+    const fields = ['summary', 'challenges', 'nextSteps'];
+    if (!fields.every(key => typeof value?.[key] === 'string' && value[key].trim() && value[key].length <= 5000)) return null;
+    return { draft: Object.fromEntries(fields.map(key => [key, value[key].trim()])) };
+  }
+  if (!Array.isArray(value?.reminders) || value.reminders.length > 5) return null;
+  const suggestions = new Map();
+  for (const row of value.reminders) {
+    if (!Number.isInteger(row?.number) || row.number < 1 || row.number > 12 ||
+        typeof row.reason !== 'string' || !row.reason.trim() || row.reason.length > 320) return null;
+    suggestions.set(row.number, row.reason.trim());
+  }
+  return { reminders: [...suggestions].map(([number, reason]) => ({ number, reason })) };
+}
 
 function json(value, status = 200, headers = {}) {
   return Response.json(value, { status, headers: { 'Cache-Control': 'no-store', ...headers } });
@@ -86,6 +108,9 @@ export async function assistantRequest(request, {
   const payload = await readPayload(request);
   if (typeof payload?.provider !== 'string' || !Object.hasOwn(providers, payload.provider)) return fail(400, '请求内容无效或过长。');
   const { context } = payload;
+  const intent = payload.intent ?? 'query';
+  if (typeof intent !== 'string' || intent !== 'query' && !Object.hasOwn(formats, intent)) return fail(400, '不支持此 AI 操作。');
+  const format = intent === 'query' ? '' : formats[intent];
   const question = typeof payload.question === 'string' ? payload.question.trim() : '';
   if (!question || question.length > 1200 || !context || typeof context !== 'object' || Array.isArray(context)) {
     return fail(400, '请填写 1 至 1200 字的问题，并选择查询范围。');
@@ -102,8 +127,8 @@ export async function assistantRequest(request, {
       headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
       redirect: 'error',
       body: JSON.stringify({
-        model, ...provider.options, messages: [
-          { role: 'system', content: systemPrompt },
+        model, ...provider.options, ...(format ? { response_format: { type: 'json_object' } } : {}), messages: [
+          { role: 'system', content: format ? systemPrompt + '\n' + format : systemPrompt },
           { role: 'user', content: JSON.stringify({ question, context }) }
         ]
       }),
@@ -120,6 +145,10 @@ export async function assistantRequest(request, {
     const choice = data?.choices?.[0];
     const answer = typeof choice?.message?.content === 'string' ? choice.message.content.trim() : '';
     if (!answer) return fail(502, '模型未返回可显示的文字，请尝试缩短问题或选择其他模型。');
+    if (format) {
+      const result = choice.finish_reason === 'length' ? null : parseStructuredAnswer(answer, intent);
+      return result ? json({ ...result, model }) : fail(502, '模型未返回完整结果，请缩小范围或更换模型后重试。');
+    }
     return json({ answer, model, truncated: choice.finish_reason === 'length' });
   } catch {
     if (signal.aborted) return fail(504, '模型请求已超时或取消，请稍后重试。');

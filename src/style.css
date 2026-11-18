@@ -100,3 +100,10 @@ dialog{border:1px solid #dfd1c5;border-radius:17px;width:min(540px,calc(100% - 3
 .assistant-context li { margin-bottom:4px; overflow-wrap:anywhere; }
 .assistant-answer { min-height:135px; }
 @media (max-width:950px) { .assistant-layout { grid-template-columns:minmax(0, 1fr); } }
+.assistant-intents { margin-bottom:14px; flex-wrap:wrap; }
+.assistant-answer h3 { margin:14px 0 4px; }
+.assistant-reminder { padding:10px 0; border-bottom:1px solid var(--line); }
+.assistant-reminder h3 { margin-top:0; overflow-wrap:anywhere; }
+.assistant-scheduled { padding:0; list-style:none; }
+.assistant-scheduled li { padding:4px 0; }
+.assistant-scheduled small { display:block; color:#75665e; margin:3px 0 6px; }

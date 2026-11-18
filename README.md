@@ -40,7 +40,7 @@ The production output is `dist/`. Vercel deploys the static interface together w
 
 ## AI assistant
 
-Choose **AI 助手** in the sidebar. Select a date or scope and review the listed records before sending a question. The assistant uses task titles, status, dates and progress in that scope to answer questions or draft suggestions. Obsidian content, project paths, task descriptions and backups stay in the browser. Model replies are shown for review in the assistant panel.
+Choose **AI 助手** in the sidebar. Select a date or scope and review the listed records before sending a question. The assistant uses task titles, status, dates and progress in that scope to answer questions or draft suggestions. Obsidian content, project paths, task descriptions and backups stay in the browser. Model replies are shown in the assistant panel. Open **用 AI 生成复盘** from the selected week or month in **统计复盘**, then edit and save the suggested text. In **提醒建议**, select a suggested task and save a reminder time. FocusOS checks the reminder while the page is open and can also display a system notification when browser permission is enabled.
 
 Configure at least one provider on the server. For local use on Windows PowerShell, set the key in the terminal that starts FocusOS.
 

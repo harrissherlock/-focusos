@@ -1,9 +1,9 @@
-import { kinds, labels, uid, dateKey, validateEntity, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, dayTaskOverview, validDate, planningOverview, finishPlanning, reviewOverview, reviewDraft, savePeriodReview, boardColumns, boardTaskContext, saveBoardTask, moveBoardTask, withoutBoardTask, withoutEntities } from './domain.js';
+import { kinds, labels, uid, dateKey, validateEntity, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, dayTaskOverview, scheduleTaskReminder, dueTaskReminders, validDate, planningOverview, finishPlanning, reviewOverview, reviewDraft, savePeriodReview, boardColumns, boardTaskContext, saveBoardTask, moveBoardTask, withoutBoardTask, withoutEntities } from './domain.js';
 import { getAll, put, remove, permission, readMarkdownDirectory, reconcileNotes, obsidianUri, updateProjectHandles } from './local.js';
 import { escape as esc, markdown, safeUrl } from './markdown.js';
 import { prepareMonthlyImport, importGroup, importedTaskKeys, dailyTasksFromImport, readDiaryFiles } from './obsidian-tasks.js';
 import { listProjectFolders, childFolderPath, findLinkedProject } from './project-folders.js';
-import { assistantContext, assistantPage, assistantQuestions, assistantScopes } from './assistant.js';
+import { assistantContext, assistantPage, assistantQuestions, assistantScopes, assistantIntents, reminderCandidates } from './assistant.js';
 const KEY = 'focusos.v2';
 let state = emptyState(), loadError = '', storageError = '', lastSaved = '';
 try { const raw = localStorage.getItem(KEY); state = raw ? validateState(JSON.parse(raw)) : migrate(JSON.parse(localStorage.getItem('focusos.v1') || 'null')); }
@@ -13,7 +13,7 @@ let priorityFilter = 'all', bulkScope = '', bulkSelected = new Set(), boardSelec
 let noteQuery = '', selectedNote = '', notes = [], handles = new Map(), backups = [], localWarning = '', busy = false;
 let globalQuery = '', guideKind = '', guidePeriod = '', guideStep = 0, reviewKind = 'month';
 let mode = '', editing = '', confirmAction = null, taskImport = null, projectFolderDraft = null, folderBatchDraft = null;
-const assistant = { scope: 'day', date: dateKey(), provider: '', question: '', token: '', configuration: null, configError: '', busy: false, error: '', result: null };
+const assistant = { intent: 'query', scope: 'day', date: dateKey(), provider: '', question: '', token: '', configuration: null, configError: '', busy: false, error: '', result: null };
 const app = document.querySelector('#app'), dialog = document.querySelector('#editor'), form = document.querySelector('#edit-form');
 const nav = [['home', '⌂', '总览'], ['project', '▦', '项目'], ['month', '◫', '月度规划'], ['week', '☷', '每周规划'], ['day', '☑', '今日任务'], ['backlog', '◷', '待办库'], ['inbox', '＋', '收集箱'], ['calendar', '▣', '日程'], ['obsidian', '◇', 'Obsidian'], ['review', '▥', '统计复盘'], ['assistant', '✧', 'AI 助手'], ['settings', '⚙', '设置与数据']];
 const statusText = { active: '进行中', paused: '已暂缓', done: '已完成' };
@@ -363,7 +363,7 @@ function reviewPage() {
     '<label class="date-control">查看周期<input id="review-period" type="' + (reviewKind === 'week' ? 'date' : 'month') + '" value="' + (reviewKind === 'week' ? r.start : r.start.slice(0, 7)) + '"></label>' +
     '<h3>' + esc(heading) + '</h3>' +
     '<div class="summary">' + [['完成事项',r.completed.length], ['本期顺延事项',r.rollovers.length], ['本期暂缓事项',r.paused.length], ['长期积压提醒',r.overdue.length]].map(([label, value]) => '<div class="summary-card"><b>' + value + '</b><p>' + label + '</p></div>').join('') + '</div>' +
-    '<section class="panel"><div class="panel-head"><h2>' + (stored ? '本期复盘记录' : '自动生成的复盘初稿') + '</h2>' + button(editLabel, 'review-edit', '', 'pill') + '</div>' +
+    '<section class="panel"><div class="panel-head"><h2>' + (stored ? '本期复盘记录' : '自动生成的复盘初稿') + '</h2>' + '<div class="tool-actions">' + button(editLabel, 'review-edit', '', 'pill') + button('用 AI 生成复盘', 'assistant-open-review') + '</div></div>' +
     `<h3>完成情况</h3><p class="long-text">${esc(draft.summary || '—')}</p>
     <h3>问题与改进</h3><p class="long-text">${esc(draft.challenges || '—')}</p>
     <h3>下一周期安排</h3><p class="long-text">${esc(draft.nextSteps || '—')}</p>` +
@@ -375,13 +375,14 @@ function reviewPage() {
     '<section class="panel"><h2>项目进展</h2>' + (state.entities.filter(e => e.kind === 'project' && !e.archived).map(e => { const p = progress(state, e); return '<div class="review-project">' + button(esc(e.title), 'detail', e.id) + '<progress max="100" value="' + p.percent + '"></progress><b>' + p.percent + '%</b></div>'; }).join('') || empty('建立项目后，可以在这里查看整体进展。')) + '</section>' +
     (historical.length ? '<section class="panel"><h2>历史复盘</h2>' + historical.map(x => button(esc(titlePeriod(x.kind, x.period)), 'review-period', x.kind + '|' + x.period, 'list-link')).join('') + '</section>' : '');
 }
-function reviewForm() {
-  const overview = reviewOverview(state, reviewKind, viewPeriod);
-  const draft = overview.review || reviewDraft(overview);
+function reviewForm(suggestion = null, kind = reviewKind, date = viewPeriod) {
+  const overview = reviewOverview(state, kind, date);
+  const draft = suggestion || overview.review || reviewDraft(overview);
   const textarea = (label, name) => `<label>${label}<textarea name="${name}" rows="5" maxlength="5000">${esc(draft[name])}</textarea></label>`;
-  openForm('编辑' + (reviewKind === 'week' ? '周度' : '月度') + '复盘',
-    textarea('完成情况', 'summary') + textarea('问题与改进', 'challenges') + textarea('下一周期安排', 'nextSteps'),
-    'period-review', overview.kind + '|' + overview.start);
+  const note = suggestion ? `<p class="section-copy">${esc(titlePeriod(kind, overview.start))}${overview.review ? ' · 保存后将更新该周期已有的复盘。' : ' · 检查 AI 初稿后保存。'}</p>` : '';
+  openForm('编辑' + (suggestion ? ' AI ' : '') + (kind === 'week' ? '周度' : '月度') + '复盘',
+    note + textarea('完成情况', 'summary') + textarea('问题与改进', 'challenges') + textarea('下一周期安排', 'nextSteps'),
+    suggestion ? 'assistant-review' : 'period-review', overview.kind + '|' + overview.start);
 }
 function searchPage() {
   const q=globalQuery.toLowerCase();
@@ -415,6 +416,26 @@ async function loadAssistantConfiguration() {
   }
 }
 
+function chooseAssistantIntent(intent, scope, date) {
+  if (assistant.busy) { toast('请等待当前 AI 请求完成。'); return; }
+  if (!Object.hasOwn(assistantIntents, intent)) return;
+  Object.assign(assistant, { intent, question: '', error: '', result: null });
+  if (intent === 'review') assistant.scope = scope || (['week', 'month'].includes(assistant.scope) ? assistant.scope : reviewKind);
+  if (date) assistant.date = date;
+  if (page === 'assistant') {
+    renderAssistant();
+    app.querySelector(`[data-action="assistant-intent"][data-id="${intent}"]`)?.focus();
+  } else navigate('assistant');
+}
+
+function assistantReminderForm(id) {
+  if (!assistant.result?.reminders?.some(row => row.id === id)) return;
+  const task = entity(id);
+  if (!task || task.archived || task.status !== 'active' || task.remindAt) throw new Error('该任务已设置提醒或已不可安排。');
+  openForm('设置任务提醒', `<p class="long-text">${esc(task.title)}</p>${field('提醒时间', 'time', '', 'datetime-local', true)}`,
+    'assistant-reminder', id, '保存提醒');
+}
+
 async function askAssistant(formElement) {
   if (assistant.busy) return;
   const values = new FormData(formElement);
@@ -423,7 +444,13 @@ async function askAssistant(formElement) {
   assistant.error = '';
   assistant.result = null;
   try {
-    const context = assistantContext(state, assistant.scope, assistant.date);
+    const { intent, scope, date, provider } = assistant;
+    const reminding = intent === 'reminders';
+    const today = dateKey();
+    const candidates = reminding ? reminderCandidates(state, today) : [];
+    const context = assistantContext(state, reminding ? 'reminders' : scope, reminding ? today : date, candidates);
+    if (reminding && !candidates.length) throw new Error('目前没有可安排提醒的事项。');
+    const question = assistant.question.trim() || (intent !== 'query' ? assistantQuestions[reminding ? 'reminders' : scope] : '');
     assistant.busy = true;
     renderAssistant();
     const headers = { 'Content-Type': 'application/json' };
@@ -431,17 +458,22 @@ async function askAssistant(formElement) {
     const response = await fetch('/api/assistant', {
       method: 'POST',
       headers,
-      body: JSON.stringify({ provider: assistant.provider, question: assistant.question, context }),
+      body: JSON.stringify({ provider, intent, question, context }),
       signal: AbortSignal.timeout(50_000)
     });
     const result = await response.json();
-    if (!response.ok || typeof result.answer !== 'string') {
-      assistant.error = typeof result.error === 'string' ? result.error : 'AI 服务没有返回有效回复。';
-    } else {
-      assistant.result = result;
-    }
+    if (!response.ok) assistant.error = typeof result.error === 'string' ? result.error : 'AI 服务没有返回有效回复。';
+    else if (intent === 'review' && result.draft) assistant.result = { ...result, scope, start: context.start, end: context.end };
+    else if (reminding && Array.isArray(result.reminders)) {
+      const sent = candidates.slice(0, 12);
+      assistant.result = { model: result.model, reminders: result.reminders.flatMap(({ number, reason }) => {
+        const candidate = sent[number - 1];
+        return candidate ? [{ id: candidate.id, reason }] : [];
+      }) };
+    } else if (intent === 'query' && typeof result.answer === 'string') assistant.result = result;
+    else assistant.error = 'AI 服务没有返回有效回复。';
   } catch (error) {
-    assistant.error = error.name === 'TimeoutError' ? '查询已超时，请稍后重试。' : '无法完成查询，请检查网络和 AI 服务配置。';
+    assistant.error = error.name === 'TimeoutError' ? '请求已超时，请稍后重试。' : '无法完成请求，请检查网络和 AI 服务配置。';
   } finally {
     assistant.busy = false;
     renderAssistant();
@@ -860,6 +892,13 @@ app.addEventListener('click', async event => {
       const found = notes.filter(n => !n.missing && n.vaultId === current?.vaultId && (n.path.replace(/\.md$/i, '') === target || n.title === target));
       if (found.length === 1) { selectedNote = found[0].id; render(); } else toast(found.length ? '存在重名笔记，请通过搜索选择完整路径。' : '未找到对应笔记。');
     } else if (action === 'nav') navigate(id);
+    else if (action === 'assistant-intent') chooseAssistantIntent(id);
+    else if (action === 'assistant-open-review') chooseAssistantIntent('review', reviewKind, viewPeriod);
+    else if (action === 'assistant-use-review' && assistant.result?.draft) {
+      const { draft, scope, start } = assistant.result;
+      reviewForm(draft, scope, start);
+    }
+    else if (action === 'assistant-set-reminder') assistantReminderForm(id);
     else if (action === 'assistant-example') {
       assistant.question = assistantQuestions[assistant.scope];
       const question = app.querySelector('#assistant-form textarea[name="question"]');
@@ -1093,12 +1132,25 @@ form.addEventListener('submit', async event => {
       const item = upsert(state, { ...old, ...data, steps, id: editing || uid(), period: data.month ? data.month + '-01' : data.period, manualProgress: data.progressMode === 'manual' ? Number(data.manualProgress) : '' });
       if (data.inboxId) state.inbox = state.inbox.filter(i => i.id !== data.inboxId);
       if (item.kind !== 'day') log(state, item.id, `${old ? '更新' : '创建'}${labels[item.kind]}：${item.title}`, 'plan');
-    } else if (mode === 'period-review') {
+    } else if (mode === 'assistant-reminder') {
+      const next = scheduleTaskReminder(state, editing, data.time);
+      if (!save(next)) throw new Error(storageError || '无法保存提醒。');
+      dialog.close();
+      render();
+      toast('任务提醒已保存');
+      return;
+    } else if (mode === 'period-review' || mode === 'assistant-review') {
       const [kind, start] = editing.split('|');
       const next = structuredClone(state);
       savePeriodReview(next, kind, start, data);
       if (!save(next)) throw new Error(storageError || '无法保存复盘。');
       dialog.close();
+      if (mode === 'assistant-review') {
+        reviewKind = kind;
+        page = 'review';
+        viewPeriod = start;
+        selectedEntity = '';
+      }
       render();
       toast('复盘已保存');
       return;
@@ -1224,11 +1276,12 @@ window.addEventListener('storage',event=>{
 const notified = new Set();
 function checkReminders() {
   const now = new Date();
-  const tasks = state.entities.filter(e => !e.archived && e.status === 'active' && e.remindAt && new Date(e.remindAt) <= now).map(e => ({ id: e.id, title: e.title, time: e.remindAt }));
+  const tasks = dueTaskReminders(state, now);
   const events = state.events.filter(e => !e.done && new Date(`${e.date}T${e.time || '09:00'}`) - Number(e.minutes || 0) * 60000 <= now && e.date === dateKey()).map(e => ({ id: e.id, title: e.title, time: e.date + e.time }));
-  for (const e of [...tasks, ...events]) {
-    const key = e.id + e.time; if (notified.has(key)) continue; notified.add(key);
-    toast(`到期提醒：${e.title}`);
+  const due = [...tasks, ...events].filter(item => !notified.has(item.id + item.time));
+  if (due.length) toast('到期提醒：' + due.slice(0, 3).map(item => item.title).join('、') + (due.length > 3 ? `等 ${due.length} 项` : ''));
+  for (const e of due) {
+    notified.add(e.id + e.time);
     if ('Notification' in window && Notification.permission === 'granted') try { new Notification('FocusOS 提醒', { body: e.title, tag: e.id }); } catch { /* Page reminders remain available. */ }
   }
 }

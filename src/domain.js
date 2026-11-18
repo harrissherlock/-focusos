@@ -267,6 +267,20 @@ export function dayTaskOverview(s, date) {
     task.period === date && (!task.completedAt || task.completedAt > date));
   return { daily, board };
 }
+export function scheduleTaskReminder(s, id, time, now = new Date()) {
+  const task = s.entities.find(item => item.id === id);
+  if (!task || task.archived || task.status !== 'active' || task.remindAt) throw new Error('该任务已设置提醒或已不可安排。');
+  const selected = new Date(time);
+  const validTime = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/.test(time) &&
+    validDate(time.slice(0, 10)) && dateKey(selected) === time.slice(0, 10) &&
+    selected.getHours() === Number(time.slice(11, 13)) && selected.getMinutes() === Number(time.slice(14, 16));
+  if (!validTime || selected <= now) throw new Error('请选择有效且晚于当前时间的提醒。');
+  return { ...s, entities: s.entities.map(item => item.id === id ? { ...item, remindAt: time } : item) };
+}
+export function dueTaskReminders(s, now = new Date()) {
+  return s.entities.filter(item => !item.archived && item.status === 'active' && item.remindAt && new Date(item.remindAt) <= now)
+    .map(item => ({ id: item.id, title: item.title, time: item.remindAt }));
+}
 export function validateState(value) {
   if (value?.version !== 2 || !Array.isArray(value.entities)) throw new Error('请选择 FocusOS 备份');
   const s = structuredClone(value), ids = new Set();
