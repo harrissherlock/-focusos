@@ -1,71 +1,78 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyState, upsert, dailyStage, moveDailyTask, rollForward, validateState, suspend, setDone, withoutDailyTask } from '../src/domain.js';
+import {
+  emptyState, upsert, rollForward, validateState, setDone, withoutDailyTask,
+  boardTaskContext, moveBoardTask, saveBoardTask, withoutBoardTask
+} from '../src/domain.js';
 
 const today = '2026-11-18';
 const tomorrow = '2026-11-19';
 const add = (state, id, extra = {}) => upsert(state, { kind: 'day', id, title: id, ...extra }, today);
+const board = (state, id, extra = {}) => saveBoardTask(state, { id, title: id, ...extra }, today);
 
-test('existing tasks get a default column while multiple tasks can advance independently', () => {
-  const state = emptyState();
-  const first = add(state, 'first');
-  const second = add(state, 'second');
-  const waiting = add(state, 'waiting');
-  assert.equal(dailyStage(first), 'todo');
-  moveDailyTask(state, first.id, 'doing', today);
-  moveDailyTask(state, second.id, 'doing', today);
-  moveDailyTask(state, waiting.id, 'waiting', today);
-  const restored = validateState(JSON.parse(JSON.stringify(state)));
-  assert.deepEqual(restored.entities.map(dailyStage), ['doing', 'doing', 'waiting']);
-  assert.equal(rollForward(restored, tomorrow), 3);
-  assert.deepEqual(restored.entities.map(dailyStage), ['doing', 'doing', 'waiting']);
-  assert.ok(restored.entities.every(e => e.period === tomorrow && e.originalPeriod === today && e.status === 'active'));
-});
-
-test('completing and reopening a card shares task completion with the list and reports', () => {
-  const state = emptyState();
-  const item = add(state, 'draft');
-  moveDailyTask(state, item.id, 'doing', today);
-  moveDailyTask(state, item.id, 'done', today);
-  assert.equal(item.completedAt, today);
-  assert.equal(item.status, 'done');
-  assert.equal(moveDailyTask(state, item.id, 'done', today), false);
-  setDone(state, item.id, false, today);
-  assert.equal(dailyStage(item), 'doing');
-  setDone(state, item.id, true, today);
-  moveDailyTask(state, item.id, 'waiting', today);
-  assert.equal(item.completedAt, '');
-  assert.equal(item.status, 'active');
-  assert.equal(dailyStage(item), 'waiting');
-  assert.deepEqual(item.history, []);
+test('board tasks have their own dates and completion, without changing a linked daily task', () => {
+  let state = emptyState();
+  add(state, 'parent');
+  state = board(state, 'first', { dailyTaskId: 'parent' });
+  state = board(state, 'second', { dailyTaskId: 'parent' });
+  state = moveBoardTask(state, 'first', 'doing', today);
+  state = moveBoardTask(state, 'second', 'waiting', today);
+  state = moveBoardTask(state, 'first', 'done', today);
+  assert.equal(state.boardTasks[0].completedAt, today);
+  assert.equal(state.entities[0].status, 'active');
+  assert.equal(state.entities[0].completedAt, undefined);
+  setDone(state, 'parent', true, today);
+  assert.equal(state.boardTasks[1].stage, 'waiting');
+  rollForward(state, tomorrow);
+  assert.deepEqual(state.boardTasks.map(row => [row.stage, row.period]), [['done', today], ['waiting', tomorrow]]);
+  assert.deepEqual(state.entities[0].history, []);
   assert.deepEqual(state.logs, []);
+  assert.throws(() => moveBoardTask(state, 'first', 'doing', tomorrow), /只有今日看板/);
 });
 
-test('moving a board card cannot resume backlog tasks or change tasks from a different day', () => {
-  const state = emptyState();
-  const paused = add(state, 'paused');
-  suspend(state, paused.id, [], today);
-  const future = add(state, 'future', { period: tomorrow });
-  const old = add(state, 'old', { period: '2026-11-17', status: 'done', completedAt: '2026-11-17' });
-  for (const item of [paused, future, old]) {
-    assert.throws(() => moveDailyTask(state, item.id, 'doing', today), /只有今日任务/);
-  }
-  assert.equal(paused.status, 'paused');
-  assert.equal(old.completedAt, '2026-11-17');
-  assert.equal(dailyStage(future), 'todo');
-  assert.throws(() => moveDailyTask(state, add(state, 'invalid').id, 'paused', today), /看板状态无效/);
+test('board tasks inherit the current weekly and monthly associations and can also be independent', () => {
+  let state = emptyState();
+  upsert(state, { id: 'project', kind: 'project', title: '论文项目' }, today);
+  upsert(state, { id: 'month', kind: 'month', title: '准备投稿', parentId: 'project' }, today);
+  upsert(state, { id: 'week', kind: 'week', title: '完成修改', parentId: 'month' }, today);
+  const otherWeek = upsert(state, { id: 'other-week', kind: 'week', title: '完成回复' }, today);
+  const daily = add(state, 'parent', { parentId: 'week' });
+  state = board(state, 'linked', { dailyTaskId: daily.id });
+  state = board(state, 'independent');
+  assert.deepEqual(Object.values(boardTaskContext(state, state.boardTasks[0].dailyTaskId)).map(row => row?.id),
+    ['parent', 'week', 'month', 'project']);
+  assert.ok(Object.values(boardTaskContext(state, '')).every(row => !row));
+  upsert(state, { ...daily, parentId: otherWeek.id }, today);
+  const restored = validateState(JSON.parse(JSON.stringify(state)));
+  assert.deepEqual(Object.values(boardTaskContext(restored, restored.boardTasks[0].dailyTaskId)).map(row => row?.id),
+    ['parent', 'other-week', undefined, undefined]);
+  assert.throws(() => board(state, 'invalid', { dailyTaskId: 'month' }), /请选择一条每日任务/);
+  assert.equal(withoutBoardTask(state, 'linked').entities.length, state.entities.length);
 });
 
-test('deleting an individual task removes its records and preserves its parent and sibling', () => {
-  const state = emptyState();
+test('existing backups preserve explicit board progress without creating a card for every daily task', () => {
+  const old = emptyState();
+  delete old.boardTasks;
+  add(old, 'board-user', { dayStage: 'waiting' });
+  add(old, 'list-user');
+  const migrated = validateState(old);
+  assert.deepEqual(migrated.boardTasks.map(row => [row.id, row.dailyTaskId, row.stage]), [
+    ['board-board-user', 'board-user', 'waiting']
+  ]);
+  assert.equal(migrated.entities.length, 2);
+  const deleted = withoutBoardTask(migrated, 'board-board-user');
+  assert.deepEqual(validateState(deleted).boardTasks, []);
+});
+
+test('deleting a daily task preserves its parent, sibling and linked board tasks', () => {
+  let state = emptyState();
   const week = upsert(state, { id: 'week-parent', kind: 'week', title: '完成论文修改' }, today);
   const task = add(state, 'edit-figures', {
-    parentId: week.id,
-    status: 'done',
-    completedAt: today,
+    parentId: week.id, status: 'done', completedAt: today,
     steps: [{ id: 'draft', title: '检查图注', done: true }]
   });
   const sibling = add(state, 'edit-text', { parentId: week.id });
+  state = board(state, 'work-card', { dailyTaskId: task.id });
   state.logs.push({ id: 'log-task', entityId: task.id, text: '已修改', at: today });
   state.logs.push({ id: 'log-week', entityId: week.id, text: '本周重点', at: today });
   state.links.push({ id: 'link-task', entityId: task.id, noteId: 'note', vaultId: 'vault', path: '论文.md' });
@@ -75,6 +82,7 @@ test('deleting an individual task removes its records and preserves its parent a
   assert.equal(next.entities.find(item => item.id === sibling.id).parentId, week.id);
   assert.deepEqual(next.links.map(link => link.id), ['link-sibling']);
   assert.deepEqual(next.logs.map(entry => entry.id), ['log-week']);
+  assert.deepEqual(next.boardTasks.map(card => [card.id, card.dailyTaskId]), [['work-card', '']]);
   assert.equal(state.entities.length, 3);
   assert.throws(() => withoutDailyTask(state, week.id), /每日任务不存在/);
 });

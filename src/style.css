@@ -66,3 +66,5 @@ dialog{border:1px solid #dfd1c5;border-radius:17px;width:min(540px,calc(100% - 3
 .daily-card select { width: 100%; min-width: 0; padding: 5px 7px; font-size: 11px; cursor: pointer; }
 .danger-button { color: #9b4549; }
 .danger-button:hover { background: #f8e9e8; }
+.board-parent-link { padding: 0; color: #77434e; text-align: left; overflow-wrap: anywhere; min-width: 0; }
+.board-parent-link:hover { text-decoration: underline; }

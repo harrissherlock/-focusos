@@ -1,4 +1,4 @@
-import { kinds, labels, uid, dateKey, validateEntity, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, report, validDate, planningOverview, finishPlanning, reviewOverview, savePeriodReview, dailyColumns, dailyStage, moveDailyTask, withoutDailyTask } from './domain.js';
+import { kinds, labels, uid, dateKey, validateEntity, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, report, validDate, planningOverview, finishPlanning, reviewOverview, savePeriodReview, boardColumns, boardTaskContext, saveBoardTask, moveBoardTask, withoutBoardTask, withoutDailyTask } from './domain.js';
 import { getAll, put, remove, permission, readMarkdownDirectory, reconcileNotes, obsidianUri, updateProjectHandles } from './local.js';
 import { escape as esc, markdown, safeUrl } from './markdown.js';
 import { prepareMonthlyImport, importGroup, importedTaskKeys, dailyTasksFromImport, readDiaryFiles } from './obsidian-tasks.js';
@@ -42,19 +42,23 @@ async function checkpoint() {
 }
 function dataStatus() { return `<span class="save-status">${esc(storageError || (lastSaved ? `已保存 ${lastSaved}` : '数据保存在当前浏览器'))}</span>`; }
 function toolbar(kind) {
-  return `<div class="page-heading"><div><h2>${labels[kind]}</h2><p>${kind === 'project' ? '集中管理规划、里程碑与项目资料' : `${titlePeriod(kind, viewPeriod)} · 周期内自由安排工作内容`}</p></div><div class="tool-actions">${kind !== 'project' ? button('‹ 上期', 'prev') + button('本期', 'current') + button('下期 ›', 'next') : button(archiveView ? '进行中的项目' : '查看归档', 'archive-view') + (!archiveView ? button('从文件夹新建', 'folder-project-new') + button('批量导入文件夹', 'folder-batch-open') : '')}${kind === 'day' ? `<input class="day-date" id="day-date" type="date" aria-label="查看日期" value="${esc(viewPeriod)}">${button('从 Obsidian 导入', 'obsidian-import')}` : ''}${button('＋ 新建', 'new', kind, 'pill')}</div></div>`;
+  const board = kind === 'day' && dailyLayout() === 'board';
+  const add = kind === 'day'
+    ? (board ? button('＋ 新建看板任务', 'board-new', '', 'pill') : button('＋ 新建每日任务', 'new', kind, 'pill'))
+    : button('＋ 新建', 'new', kind, 'pill');
+  return `<div class="page-heading"><div><h2>${labels[kind]}</h2><p>${kind === 'project' ? '集中管理规划、里程碑与项目资料' : `${titlePeriod(kind, viewPeriod)} · 周期内自由安排工作内容`}</p></div><div class="tool-actions">${kind !== 'project' ? button('‹ 上期', 'prev') + button('本期', 'current') + button('下期 ›', 'next') : button(archiveView ? '进行中的项目' : '查看归档', 'archive-view') + (!archiveView ? button('从文件夹新建', 'folder-project-new') + button('批量导入文件夹', 'folder-batch-open') : '')}${kind === 'day' ? `<input class="day-date" id="day-date" type="date" aria-label="查看日期" value="${esc(viewPeriod)}">${board ? '' : button('从 Obsidian 导入', 'obsidian-import')}` : ''}${add}</div></div>`;
 }
 function filters(kind) {
-  const statuses = kind === 'day'
-    ? [['all', '全部'], ...dailyColumns, ['paused', '已暂缓']]
+  const statuses = kind === 'day' && dailyLayout() === 'board'
+    ? [['all', '全部'], ...boardColumns]
     : [['all', '全部'], ['active', '进行中'], ['paused', '已暂缓'], ['done', '已完成']];
   return `<form id="filters" class="filter-bar"><label>搜索<input name="query" placeholder="标题或备注" value="${esc(query)}"></label><label>状态<select name="status">${statuses.map(([v, t]) => option(v, t, statusFilter)).join('')}</select></label><label>优先级<select name="priority">${option('all','全部',priorityFilter)}${['重要','一般','随手'].map(p=>option(p,p,priorityFilter)).join('')}</select></label><label>项目<select name="project">${option('', '全部项目', parentFilter)}${state.entities.filter(e => e.kind === 'project').map(e => option(e.id, e.title, parentFilter)).join('')}</select></label><button class="pill" type="submit">筛选</button>${button('重置', 'reset-filter')}</form>`;
 }
 function stageLabel(stage) {
-  return dailyColumns.find(([value]) => value === stage)?.[1] || '';
+  return boardColumns.find(([value]) => value === stage)?.[1] || '';
 }
 function itemStatus(e) {
-  return e.kind === 'day' && e.status === 'active' ? stageLabel(dailyStage(e)) : statusText[e.status];
+  return statusText[e.status];
 }
 function card(e) {
   const p = progress(state, e), parent = entity(e.parentId), project = projectOf(state, e);
@@ -88,12 +92,20 @@ function planningPanel(kind) {
   return '<section class="panel guide-panel">' + heading + '<div class="guide-steps">' + labelsForSteps.map((label, index) => '<span class="' + (index === guideStep ? 'current' : '') + '">' + (index + 1) + '. ' + label + '</span>').join('') + '</div><h3>' + labelsForSteps[guideStep] + '</h3>' + bodies[guideStep] + '<div class="guide-controls">' + (guideStep > 0 ? button('上一步', 'guide-prev') : '') + (guideStep < 3 ? button('下一步', 'guide-next', '', 'pill') : button('完成本期规划', 'guide-finish', '', 'pill')) + button('关闭向导', 'guide-close') + '</div>' + historyHtml + '</section>';
 }
 function planPage(kind) {
-  const list = state.entities.filter(e => e.kind === kind && (kind === 'project' ? !!e.archived === archiveView : !e.archived && wasInPeriod(e, viewPeriod)) && (!query || (e.title + e.notes).toLowerCase().includes(query.toLowerCase())) && (statusFilter === 'all' || (kind === 'day' ? dailyStage(e) : e.status) === statusFilter) && (priorityFilter === 'all' || e.priority === priorityFilter) && (!parentFilter || projectOf(state, e)?.id === parentFilter));
+  const list = state.entities.filter(e => e.kind === kind && (kind === 'project' ? !!e.archived === archiveView : !e.archived && wasInPeriod(e, viewPeriod)) && (!query || (e.title + e.notes).toLowerCase().includes(query.toLowerCase())) && (statusFilter === 'all' || e.status === statusFilter) && (priorityFilter === 'all' || e.priority === priorityFilter) && (!parentFilter || projectOf(state, e)?.id === parentFilter));
   const current = kind !== 'project' && viewPeriod === period(kind);
   const items = kind === 'day' && dailyLayout() === 'board'
-    ? dailyBoard(list, current)
+    ? dailyBoard(state.boardTasks.filter(boardTaskMatches), current)
     : `<div class="work-grid">${list.map(card).join('')}</div>${!list.length ? empty('当前范围没有事项。', 'new-' + kind) : ''}`;
   return `${toolbar(kind)}${current ? reviewBanner() : ''}${planningPanel(kind)}${current && kind !== 'day' ? `<div class="planning-hint"><strong>本期规划</strong><span>检查顺延事项，处理暂缓提醒，再补充本期重点。月度和每周事项不需要分配执行日期。</span></div>` : ''}${kind === 'day' ? dailyViewBar(current) : ''}${filters(kind)}${items}`;
+}
+function boardTaskMatches(task) {
+  if (task.period !== viewPeriod || (statusFilter !== 'all' && task.stage !== statusFilter)) return false;
+  if (priorityFilter !== 'all' && task.priority !== priorityFilter) return false;
+  const context = boardTaskContext(state, task.dailyTaskId);
+  if (parentFilter && context.project?.id !== parentFilter) return false;
+  const terms = [task.title, task.notes, ...Object.values(context).map(item => item?.title)].join(' ').toLowerCase();
+  return !query || terms.includes(query.toLowerCase());
 }
 function dailyLayout() {
   return state.settings.dailyLayout === 'list' ? 'list' : 'board';
@@ -101,50 +113,91 @@ function dailyLayout() {
 function dailyViewBar(isToday) {
   const selected = dailyLayout();
   return `<div class="daily-view-bar">
-    <div class="daily-view-switch" role="group" aria-label="每日任务视图">
-      ${[['board', '看板'], ['list', '列表']].map(([id, label]) => `
+    <div class="daily-view-switch" role="group" aria-label="任务视图">
+      ${[['board', '看板任务'], ['list', '每日任务']].map(([id, label]) => `
         <button type="button" data-action="daily-layout" data-id="${id}" aria-pressed="${selected === id}">${label}</button>`).join('')}
     </div>
-    ${selected === 'board' ? `<p class="section-copy">${isToday ? '拖动卡片或使用状态菜单切换进度。等待中的任务仍会随每日任务顺延。' : '此处显示所选日期的事项，回到本期可移动今日任务。'}</p>` : ''}
+    ${selected === 'board' ? `<p class="section-copy">${isToday ? '拖动卡片或用状态菜单更新进度。' : '正在查看所选日期的看板任务。'}</p>` : ''}
   </div>`;
 }
-function dailyBoardCard(e, canMove) {
-  const id = esc(e.id);
-  const project = projectOf(state, e);
-  const parent = entity(e.parentId);
-  const stats = e.steps?.length ? progress(state, e) : null;
+function dailyBoardCard(task, canMove) {
+  const id = esc(task.id);
+  const { daily, week, month, project } = boardTaskContext(state, task.dailyTaskId);
   return `<article class="daily-card" ${canMove ? `draggable="true" data-drag-task="${id}"` : ''}>
-    <button class="daily-card-title" type="button" data-action="detail" data-id="${id}">${esc(e.title)}</button>
+    <button class="daily-card-title" type="button" data-action="board-edit" data-id="${id}">${esc(task.title)}</button>
     <div class="daily-card-meta">
+      ${daily ? button('每日任务：' + esc(daily.title), 'detail', daily.id, 'board-parent-link') : ''}
+      ${week ? `<span>周计划：${esc(week.title)}</span>` : ''}
+      ${month ? `<span>月度目标：${esc(month.title)}</span>` : ''}
       ${project ? `<span>项目：${esc(project.title)}</span>` : ''}
-      ${parent ? `<span>周计划：${esc(parent.title)}</span>` : ''}
-      <span>${esc(e.priority || '一般')}</span>
-      ${e.deadline ? `<span>${e.deadline < dateKey() && e.status !== 'done' ? '已逾期 ' : '截止 '}${esc(e.deadline)}</span>` : ''}
-      ${stats ? `<span>步骤 ${stats.completed}/${stats.total}</span>` : ''}
-      ${e.rollovers ? `<span>顺延 ${e.rollovers} 天</span>` : ''}
+      <span>${esc(task.priority)}</span>
     </div>
-    ${canMove ? `<select data-daily-stage="${id}" aria-label="更改 ${esc(e.title)} 的看板状态">
-      ${dailyColumns.map(([value, label]) => option(value, label, dailyStage(e))).join('')}
-    </select>` : ''}
+    ${canMove ? `<select data-daily-stage="${id}" aria-label="更改 ${esc(task.title)} 的看板状态">
+      ${boardColumns.map(([value, label]) => option(value, label, task.stage)).join('')}
+    </select>` : `<span class="badge">${stageLabel(task.stage)}</span>`}
   </article>`;
 }
 function dailyBoard(items, canMove) {
-  const paused = items.filter(item => item.status === 'paused');
-  return `<div class="daily-board" aria-label="每日任务看板">
-    ${dailyColumns.map(([stage, label]) => {
-      const rows = items.filter(item => dailyStage(item) === stage);
+  return `<div class="daily-board" aria-label="看板任务">
+    ${boardColumns.map(([stage, label]) => {
+      const rows = items.filter(item => item.stage === stage);
       return `<section class="daily-column" data-daily-column="${stage}" aria-labelledby="daily-column-${stage}">
         <header><h3 id="daily-column-${stage}">${label}</h3><span>${rows.length}</span></header>
-        ${rows.map(item => dailyBoardCard(item, canMove && item.period === viewPeriod)).join('') || '<p class="daily-column-empty">暂无任务</p>'}
+        ${rows.map(item => dailyBoardCard(item, canMove)).join('') || '<p class="daily-column-empty">暂无任务</p>'}
       </section>`;
     }).join('')}
-  </div>
-  ${paused.length ? `<details class="panel"><summary>已暂缓 · ${paused.length} 项</summary><div class="work-grid">${paused.map(card).join('')}</div></details>` : ''}`;
+  </div>`;
+}
+function boardLinksForDaily(daily) {
+  const rows = state.boardTasks.filter(task => task.dailyTaskId === daily.id);
+  return `<section class="panel"><div class="panel-head"><h2>关联看板任务</h2>
+    ${button('＋ 新建看板任务', 'board-new', daily.id, 'pill')}
+  </div><div class="work-grid">${rows.map(task => dailyBoardCard(task, false)).join('')}</div>
+  ${rows.length ? '' : empty('暂无关联看板任务。')}</section>`;
+}
+function boardLinkSummary(dailyTaskId) {
+  const { daily, week, month, project } = boardTaskContext(state, dailyTaskId);
+  if (!daily) return '独立看板任务';
+  return [
+    week && '周计划：' + week.title,
+    month && '月度目标：' + month.title,
+    project && '项目：' + project.title
+  ].filter(Boolean).join(' · ') || '该每日任务尚无上级规划。';
+}
+function boardTaskForm(id = '', dailyTaskId = '') {
+  const task = state.boardTasks.find(row => row.id === id);
+  const parentId = task?.dailyTaskId ?? dailyTaskId;
+  const candidates = state.entities.filter(item => item.kind === 'day' && (!item.archived || item.id === parentId));
+  candidates.sort((a, b) => b.period.localeCompare(a.period) || a.title.localeCompare(b.title, 'zh-CN'));
+  const start = viewPeriod >= dateKey() && validDate(viewPeriod) ? viewPeriod : dateKey();
+  openForm(task ? '编辑看板任务' : '新建看板任务', `
+    ${field('标题', 'title', task?.title, 'text', true)}
+    <label>关联每日任务（可选）<select name="dailyTaskId">
+      ${option('', '独立看板任务', parentId)}
+      ${candidates.map(item => option(item.id, item.title + ' · ' + item.period, parentId)).join('')}
+    </select></label>
+    <p id="board-link-summary" class="section-copy" aria-live="polite">${esc(boardLinkSummary(parentId))}</p>
+    <div class="form-row">${field('看板日期', 'period', task?.period || start, 'date', true)}
+      <label>优先级<select name="priority">${['重要', '一般', '随手'].map(value => option(value, value, task?.priority || '一般')).join('')}</select></label>
+    </div>
+    <label>说明<textarea name="notes" rows="4">${esc(task?.notes)}</textarea></label>
+    ${task ? button('删除看板任务', 'board-delete', task.id, 'text-button danger-button') : ''}`, 'board-task', id);
+}
+function deleteBoardTask(id) {
+  const task = state.boardTasks.find(row => row.id === id);
+  if (!task) return;
+  confirm('删除看板任务', `删除「${task.title}」？`, () => {
+    if (!save(withoutBoardTask(state, id))) throw new Error(storageError || '无法删除看板任务。');
+    render();
+    toast('看板任务已删除');
+  }, '确认删除');
 }
 function saveDailyMove(id, stage, restoreFocus = false) {
   const scrollLeft = app.querySelector('.daily-board')?.scrollLeft || 0;
-  if (!moveDailyTask(state, id, stage)) return;
-  commit('已移至' + stageLabel(stage));
+  const next = moveBoardTask(state, id, stage);
+  if (next === state || !save(next)) return;
+  render();
+  toast('已移至' + stageLabel(stage));
   const board = app.querySelector('.daily-board');
   if (board) board.scrollLeft = scrollLeft;
   if (restoreFocus) {
@@ -188,7 +241,7 @@ function detail() {
   const e = entity(selectedEntity); if (!e) { selectedEntity = ''; return overview(); }
   const p = progress(state, e), childKind = kinds[kinds.indexOf(e.kind) + 1];
   const associated = state.links.filter(l => l.entityId === e.id);
-  return `<div class="page-heading"><div><p>${labels[e.kind]}详情</p><h2>${esc(e.title)}</h2></div><div class="tool-actions">${button('返回列表', 'back')}${button('复制事项链接', 'copy-link', e.id)}${button('编辑', 'edit', e.id, 'pill')}</div></div><div class="two-columns"><section class="panel"><div class="status-line"><span class="badge">${itemStatus(e)}</span>${e.kind !== 'day' || e.steps?.length ? `<b>${p.percent}%</b><span>${p.label}</span>` : ''}</div>${e.obsidianTask && e.notes ? `<div class="markdown">${markdown(e.notes)}</div>` : e.notes || e.kind !== 'day' ? `<p class="long-text">${esc(e.notes || '添加目标、阶段和预期成果，让规划更清晰。')}</p>` : ''}${e.kind !== 'project' ? `<p class="section-copy">当前周期 ${esc(e.period)} · 原始周期 ${esc(e.originalPeriod)} · 顺延 ${e.rollovers || 0} 次</p>` : ''}${e.kind === 'project' ? projectFolder(e) : taskSource(e)}<div class="tool-actions">${e.status === 'active' ? button('移入待办库', 'pause', e.id) : e.status === 'paused' ? button('重新安排', 'resume', e.id) : ''}${button(e.archived ? '取消归档' : '归档事项', 'archive', e.id)}${e.kind === 'day' ? button('删除任务', 'delete-day-task', e.id, 'text-button danger-button') : ''}</div></section><section class="panel"><div class="panel-head"><h2>关联笔记</h2>${button('＋ 关联', 'link-note', e.id, 'pill')}</div>${associated.map(l => { const n = notes.find(n => n.id === l.noteId); return `<div class="note-association">${button(esc(n?.title || l.path || '关联笔记'), 'note', l.noteId)}<small>${n?.missing ? '文件缺失，请重新关联' : esc(n?.path || l.path || '索引尚未加载')}</small>${button('解除', 'unlink-note', l.id)}</div>`; }).join('') || empty('可关联 Obsidian 中的项目文档。')}</section></div>${e.kind === 'project' ? `<section class="panel"><div class="panel-head"><h2>阶段与里程碑</h2>${button('＋ 里程碑', 'milestone', e.id, 'pill')}</div>${(e.milestones || []).map(m => `<div class="milestone"><input type="checkbox" data-milestone="${m.id}" data-parent="${e.id}" aria-label="完成里程碑 ${esc(m.title)}" ${m.done ? 'checked' : ''}><div><strong>${esc(m.title)}</strong><small>${esc(m.date || '未设置日期')} · 权重 ${m.weight}</small></div>${button('编辑', 'edit-milestone', m.id)}${button('删除', 'delete-milestone', m.id)}</div>`).join('') || empty('为重要阶段设置里程碑，可根据权重计算项目进度。')}</section>` : ''}${e.kind==='day'&&e.steps?.length?`<section class="panel"><h2>任务步骤</h2>${e.steps.map(step=>`<label class="inline-check"><input type="checkbox" data-step="${step.id}" data-owner="${e.id}" aria-label="完成步骤 ${esc(step.title)}" ${step.done?'checked':''}>${esc(step.title)}</label>`).join('')}</section>`:''}${childKind ? `<section class="panel"><div class="panel-head"><h2>关联${labels[childKind]}</h2>${button('＋ 创建', 'child', e.id, 'pill')}</div><div class="work-grid">${children(state, e.id).map(card).join('')}</div>${!children(state, e.id).length ? empty('尚未创建下级事项。') : ''}</section>` : ''}${e.kind !== 'day' ? progressHistory(e) : ''}`;
+  return `<div class="page-heading"><div><p>${labels[e.kind]}详情</p><h2>${esc(e.title)}</h2></div><div class="tool-actions">${button('返回列表', 'back')}${button('复制事项链接', 'copy-link', e.id)}${button('编辑', 'edit', e.id, 'pill')}</div></div><div class="two-columns"><section class="panel"><div class="status-line"><span class="badge">${itemStatus(e)}</span>${e.kind !== 'day' || e.steps?.length ? `<b>${p.percent}%</b><span>${p.label}</span>` : ''}</div>${e.obsidianTask && e.notes ? `<div class="markdown">${markdown(e.notes)}</div>` : e.notes || e.kind !== 'day' ? `<p class="long-text">${esc(e.notes || '添加目标、阶段和预期成果，让规划更清晰。')}</p>` : ''}${e.kind !== 'project' ? `<p class="section-copy">当前周期 ${esc(e.period)} · 原始周期 ${esc(e.originalPeriod)} · 顺延 ${e.rollovers || 0} 次</p>` : ''}${e.kind === 'project' ? projectFolder(e) : taskSource(e)}<div class="tool-actions">${e.status === 'active' ? button('移入待办库', 'pause', e.id) : e.status === 'paused' ? button('重新安排', 'resume', e.id) : ''}${button(e.archived ? '取消归档' : '归档事项', 'archive', e.id)}${e.kind === 'day' ? button('删除任务', 'delete-day-task', e.id, 'text-button danger-button') : ''}</div></section><section class="panel"><div class="panel-head"><h2>关联笔记</h2>${button('＋ 关联', 'link-note', e.id, 'pill')}</div>${associated.map(l => { const n = notes.find(n => n.id === l.noteId); return `<div class="note-association">${button(esc(n?.title || l.path || '关联笔记'), 'note', l.noteId)}<small>${n?.missing ? '文件缺失，请重新关联' : esc(n?.path || l.path || '索引尚未加载')}</small>${button('解除', 'unlink-note', l.id)}</div>`; }).join('') || empty('可关联 Obsidian 中的项目文档。')}</section></div>${e.kind === 'project' ? `<section class="panel"><div class="panel-head"><h2>阶段与里程碑</h2>${button('＋ 里程碑', 'milestone', e.id, 'pill')}</div>${(e.milestones || []).map(m => `<div class="milestone"><input type="checkbox" data-milestone="${m.id}" data-parent="${e.id}" aria-label="完成里程碑 ${esc(m.title)}" ${m.done ? 'checked' : ''}><div><strong>${esc(m.title)}</strong><small>${esc(m.date || '未设置日期')} · 权重 ${m.weight}</small></div>${button('编辑', 'edit-milestone', m.id)}${button('删除', 'delete-milestone', m.id)}</div>`).join('') || empty('为重要阶段设置里程碑，可根据权重计算项目进度。')}</section>` : ''}${e.kind==='day'&&e.steps?.length?`<section class="panel"><h2>任务步骤</h2>${e.steps.map(step=>`<label class="inline-check"><input type="checkbox" data-step="${step.id}" data-owner="${e.id}" aria-label="完成步骤 ${esc(step.title)}" ${step.done?'checked':''}>${esc(step.title)}</label>`).join('')}</section>`:''}${childKind ? `<section class="panel"><div class="panel-head"><h2>关联${labels[childKind]}</h2>${button('＋ 创建', 'child', e.id, 'pill')}</div><div class="work-grid">${children(state, e.id).map(card).join('')}</div>${!children(state, e.id).length ? empty('尚未创建下级事项。') : ''}</section>` : ''}${e.kind === 'day' ? boardLinksForDaily(e) : progressHistory(e)}`;
 }
 function progressHistory(e) {
   const logs = state.logs.filter(l => l.entityId === e.id || projectOf(state, entity(l.entityId))?.id === e.id).sort((a, b) => b.at.localeCompare(a.at));
@@ -363,7 +416,8 @@ function confirm(title, text, callback, submitLabel = '') {
 function deleteDailyTask(id) {
   const item = entity(id);
   if (item?.kind !== 'day') return;
-  confirm('删除任务', `删除「${item.title}」？这将移除任务及其步骤和笔记关联。`, () => {
+  const linked = state.boardTasks.some(task => task.dailyTaskId === id);
+  confirm('删除任务', `删除「${item.title}」？${linked ? '关联的看板任务会保留为独立卡片。' : '任务的步骤和笔记关联将一并删除。'}`, () => {
     if (!save(withoutDailyTask(state, id))) throw new Error(storageError || '无法删除任务。');
     selectedEntity = '';
     history.replaceState(null, '', location.pathname);
@@ -652,10 +706,13 @@ app.addEventListener('click', async event => {
     else if (action === 'new' || action?.startsWith('new-')) editEntity(id || action.slice(4));
     else if (action === 'daily-layout' && ['board', 'list'].includes(id)) {
       if (save({ ...state, settings: { ...state.settings, dailyLayout: id } })) {
+        statusFilter = 'all';
         render();
         app.querySelector(`[data-action="daily-layout"][data-id="${id}"]`)?.focus();
       }
     }
+    else if (action === 'board-new') boardTaskForm('', id);
+    else if (action === 'board-edit') boardTaskForm(id);
     else if (action === 'edit') editEntity(entity(id).kind, id);
     else if (action === 'detail') { selectedEntity = id; history.replaceState(null,'','#item='+encodeURIComponent(id)); render(); }
     else if(action==='copy-link'){const url=new URL(location.href);url.hash='item='+encodeURIComponent(id);await navigator.clipboard.writeText(url.href);toast('事项链接已复制，可粘贴到 Obsidian。');}
@@ -741,9 +798,13 @@ form.addEventListener('click', event => {
     });
   }
   if (action === 'obsidian-source' && !pendingExternal) openTaskImport();
+  if (action === 'board-delete' && !pendingExternal) deleteBoardTask(event.target.closest('[data-action]').dataset.id);
 });
 form.addEventListener('change', event => {
   const input = event.target;
+  if (mode === 'board-task' && input.name === 'dailyTaskId') {
+    form.querySelector('#board-link-summary').textContent = boardLinkSummary(input.value);
+  }
   if (input.id === 'select-project-folders' || input.name === 'folderIndex') {
     updateFolderBatchSelection(input.id === 'select-project-folders');
     return;
@@ -767,6 +828,18 @@ form.addEventListener('submit', async event => {
   try {
     if (mode === 'confirm') { await confirmAction?.(); dialog.close(); return; }
     if (loadError) throw new Error(loadError);
+    if (mode === 'board-task') {
+      const id = editing || uid();
+      const next = saveBoardTask(state, { ...data, id });
+      if (!save(next)) throw new Error(storageError || '无法保存看板任务。');
+      if (page === 'day' && !selectedEntity && dailyLayout() === 'board') {
+        viewPeriod = next.boardTasks.find(task => task.id === id).period;
+      }
+      dialog.close();
+      render();
+      toast('看板任务已保存');
+      return;
+    }
     if (mode === 'folder-batch') { await importFolderBatch(data, values); return; }
     if (mode === 'folder-project') { await createFolderProject(data); return; }
     if (mode === 'obsidian-source') { await loadTaskPreview(); return; }

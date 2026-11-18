@@ -1,14 +1,9 @@
 export const kinds = ['project', 'month', 'week', 'day'];
 export const labels = { project: '项目', month: '月度目标', week: '每周计划', day: '每日任务' };
-export const dailyColumns = [
+export const boardColumns = [
   ['todo', '待开始'], ['doing', '进行中'], ['waiting', '等待中'], ['done', '已完成']
 ];
-const workingDailyColumns = dailyColumns.slice(0, 3).map(([id]) => id);
-
-export function dailyStage(task) {
-  if (task.status === 'paused' || task.status === 'done') return task.status;
-  return task.dayStage || 'todo';
-}
+const workingDailyColumns = boardColumns.slice(0, 3).map(([id]) => id);
 
 export const uid = () => crypto.randomUUID();
 export function dateKey(d = new Date()) {
@@ -38,7 +33,7 @@ export function periodDistance(kind, from, to) {
 }
 export const reviewDate = (kind, today = dateKey()) => shiftPeriod(kind === 'day' ? 'week' : 'month', period(kind === 'day' ? 'week' : 'month', today));
 export function emptyState() {
-  return { version: 2, entities: [], events: [], inbox: [], logs: [], vaults: [], links: [], periodReviews: [], planningSessions: [], settings: { name: 'weiwei' }, legacy: null };
+  return { version: 2, entities: [], boardTasks: [], events: [], inbox: [], logs: [], vaults: [], links: [], periodReviews: [], planningSessions: [], settings: { name: 'weiwei' }, legacy: null };
 }
 export function migrate(old, today = dateKey()) {
   if (old?.version === 2) return validateState(old);
@@ -103,6 +98,9 @@ export function rollForward(s, today = dateKey()) {
     e.history ||= []; e.history.push({ action: 'rollover', from, to: target, steps, at: today });
     e.rollovers = (e.rollovers || 0) + steps; e.period = target; count++;
   }
+  for (const card of s.boardTasks || []) {
+    if (card.stage !== 'done' && card.period < today) card.period = today;
+  }
   return count;
 }
 export function setDone(s, id, done, today = dateKey()) {
@@ -114,20 +112,54 @@ export function setDone(s, id, done, today = dateKey()) {
   }
   if (!done) rollForward(s, today);
 }
-export function moveDailyTask(s, id, target, today = dateKey()) {
-  const task = s.entities.find(e => e.id === id);
-  if (!task || task.kind !== 'day' || task.period !== today || task.archived || task.status === 'paused') {
-    throw new Error('只有今日任务可以移动，暂缓和归档的任务需要先恢复。');
-  }
-  if (!dailyColumns.some(([stage]) => stage === target)) throw new Error('看板状态无效');
-  const from = dailyStage(task);
-  if (from === target) return false;
-  if (target === 'done') setDone(s, id, true, today);
-  else {
-    if (from === 'done') setDone(s, id, false, today);
-    task.dayStage = target;
-  }
-  return true;
+export function boardTaskContext(state, dailyTaskId) {
+  const daily = state.entities.find(e => e.kind === 'day' && e.id === dailyTaskId);
+  const week = daily && state.entities.find(e => e.kind === 'week' && e.id === daily.parentId);
+  const month = week && state.entities.find(e => e.kind === 'month' && e.id === week.parentId);
+  const project = month && state.entities.find(e => e.kind === 'project' && e.id === month.parentId);
+  return { daily, week, month, project };
+}
+
+export function validateBoardTask(state, input) {
+  if (!input || typeof input.id !== 'string' || !/^[a-zA-Z0-9-]+$/.test(input.id)) throw new Error('看板任务标识无效');
+  const task = { notes: '', priority: '一般', dailyTaskId: '', stage: 'todo', completedAt: '', ...input };
+  task.title = typeof task.title === 'string' ? task.title.trim() : '';
+  if (!task.title || task.title.length > 200 || typeof task.notes !== 'string') throw new Error('请填写有效的任务标题和说明。');
+  if (!validDate(task.period)) throw new Error('请选择有效的看板日期。');
+  if (!boardColumns.some(([id]) => id === task.stage)) throw new Error('看板状态无效。');
+  if (task.stage === 'done' ? !validDate(task.completedAt) : task.completedAt !== '') throw new Error('看板任务完成日期无效。');
+  if (task.dailyTaskId !== '' && !boardTaskContext(state, task.dailyTaskId).daily) throw new Error('请选择一条每日任务关联。');
+  return task;
+}
+
+export function saveBoardTask(state, input, today = dateKey()) {
+  const existing = state.boardTasks.find(task => task.id === input.id);
+  const task = validateBoardTask(state, { period: today, ...existing, ...input, id: input.id || uid() });
+  if (task.stage !== 'done' && task.period < today) task.period = today;
+  const tasks = existing ? state.boardTasks.map(row => row.id === task.id ? task : row) : [...state.boardTasks, task];
+  return { ...state, boardTasks: tasks };
+}
+
+export function moveBoardTask(state, id, stage, today = dateKey()) {
+  const task = state.boardTasks.find(row => row.id === id);
+  if (!task || task.period !== today) throw new Error('只有今日看板上的卡片可以移动。');
+  if (task.stage === stage) return state;
+  return saveBoardTask(state, { id, stage, completedAt: stage === 'done' ? today : '' }, today);
+}
+
+export function withoutBoardTask(state, id) {
+  return { ...state, boardTasks: state.boardTasks.filter(task => task.id !== id) };
+}
+
+function migrateBoardTasks(state) {
+  return state.entities
+    .filter(task => task.kind === 'day' && task.dayStage && !task.archived && task.status !== 'paused')
+    .map(task => ({
+      id: 'board-' + task.id, dailyTaskId: task.id, title: task.title, notes: task.notes,
+      priority: task.priority || '一般', period: task.period,
+      stage: task.status === 'done' ? 'done' : task.dayStage,
+      completedAt: task.status === 'done' ? task.completedAt || task.period : ''
+    }));
 }
 
 export function withoutDailyTask(state, id) {
@@ -136,6 +168,7 @@ export function withoutDailyTask(state, id) {
   return {
     ...state,
     entities: state.entities.filter(item => item.id !== id),
+    boardTasks: state.boardTasks.map(card => card.dailyTaskId === id ? { ...card, dailyTaskId: '' } : card),
     links: state.links.filter(link => link.entityId !== id),
     logs: state.logs.filter(entry => entry.entityId !== id)
   };
@@ -238,6 +271,15 @@ export function validateState(value) {
       } else if (typeof row.completedAt !== 'string') throw new Error('规划完成时间无效');
     }
   }
+  if (s.boardTasks == null) s.boardTasks = migrateBoardTasks(s);
+  if (!Array.isArray(s.boardTasks)) throw new Error('看板任务结构无效');
+  const cardIds = new Set();
+  s.boardTasks = s.boardTasks.map(input => {
+    const task = validateBoardTask(s, input);
+    if (cardIds.has(task.id)) throw new Error('看板任务标识重复');
+    cardIds.add(task.id);
+    return task;
+  });
   s.settings ||= { name: 'weiwei' }; return s;
 }
 export function report(s, start, end) {
