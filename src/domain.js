@@ -57,7 +57,7 @@ export function descendants(s, id) {
 export function projectOf(s, entity) {
   const visited = new Set();
   let e = entity;
-  while (e && !visited.has(e.id)) { if (e.kind === 'project') return e; visited.add(e.id); e = s.entities.find(x => x.id === e.parentId); }
+  while (e && !visited.has(e.id)) { if (e.kind === 'project') return e; if (e.projectId) return s.entities.find(x => x.id === e.projectId && x.kind === 'project') || null; visited.add(e.id); e = s.entities.find(x => x.id === e.parentId); }
   return null;
 }
 export function validateEntity(s, input, today = dateKey()) {
@@ -68,6 +68,10 @@ export function validateEntity(s, input, today = dateKey()) {
   if (!['active', 'paused', 'done'].includes(e.status)) throw new Error('状态无效');
   if (e.dayStage != null && (e.kind !== 'day' || !workingDailyColumns.includes(e.dayStage))) {
     throw new Error('每日任务看板状态无效');
+  }
+  if (e.projectId) {
+    const project = s.entities.find(x => x.id === e.projectId && x.kind === 'project');
+    if (e.kind === 'project' || !project) throw new Error('请选择有效的关联项目');
   }
   if (e.parentId) {
     const parent = s.entities.find(x => x.id === e.parentId);
@@ -171,6 +175,25 @@ export function withoutDailyTask(state, id) {
     boardTasks: state.boardTasks.map(card => card.dailyTaskId === id ? { ...card, dailyTaskId: '' } : card),
     links: state.links.filter(link => link.entityId !== id),
     logs: state.logs.filter(entry => entry.entityId !== id)
+  };
+}
+
+export function withoutEntities(state, ids) {
+  const selected = new Set(ids);
+  for (const id of selected) {
+    if (!state.entities.some(item => item.id === id)) throw new Error('存在无效事项');
+  }
+  const removed = new Set(selected);
+  for (const id of selected) for (const child of descendants(state, id)) removed.add(child.id);
+  const removedProjects = new Set(state.entities.filter(item => removed.has(item.id) && item.kind === 'project').map(item => item.id));
+  return {
+    ...state,
+    entities: state.entities.filter(item => !removed.has(item.id)).map(item =>
+      removedProjects.has(item.projectId) ? { ...item, projectId: '' } : item),
+    boardTasks: (state.boardTasks || []).map(task =>
+      removed.has(task.dailyTaskId) ? { ...task, dailyTaskId: '' } : task),
+    links: state.links.filter(link => !removed.has(link.entityId)),
+    logs: state.logs.filter(entry => !removed.has(entry.entityId))
   };
 }
 
