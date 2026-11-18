@@ -8,7 +8,7 @@ let state = emptyState(), loadError = '', storageError = '', lastSaved = '';
 try { const raw = localStorage.getItem(KEY); state = raw ? validateState(JSON.parse(raw)) : migrate(JSON.parse(localStorage.getItem('focusos.v1') || 'null')); }
 catch { loadError = '本地数据暂时无法加载。请先导出原始数据，再恢复备份。'; }
 let page = 'home', viewPeriod = dateKey(), selectedProject = '', selectedEntity = '', query = '', statusFilter = 'all', parentFilter = '', archiveView = false;
-let priorityFilter = 'all', bulkSelected = new Set(), boardSelected = new Set(), pendingExternal = null, draggedTask = '', dropColumn = null;
+let priorityFilter = 'all', bulkSelected = new Set(), boardSelected = new Set(), otherSelected = new Set(), pendingExternal = null, draggedTask = '', dropColumn = null;
 let noteQuery = '', selectedNote = '', notes = [], handles = new Map(), backups = [], localWarning = '', busy = false;
 let globalQuery = '', guideKind = '', guidePeriod = '', guideStep = 0, reviewKind = 'month';
 let mode = '', editing = '', confirmAction = null, taskImport = null, projectFolderDraft = null, folderBatchDraft = null;
@@ -28,7 +28,7 @@ function option(value, title, selected) { return `<option value="${esc(value)}" 
 function empty(text, action = '', caption = '＋ 新建') { return `<div class="empty">${text}${action ? `<div>${button(caption, action, '', 'pill')}</div>` : ''}</div>`; }
 function entity(id) { return state.entities.find(e => e.id === id); }
 function titlePeriod(kind, value) { if (kind === 'month') return value.slice(0, 7); if (kind === 'week') return `${value} 至 ${shiftPeriod('day', value, 6)}`; return value; }
-function navigate(target) { bulkSelected.clear(); boardSelected.clear(); history.replaceState(null,'',location.pathname); page = target; selectedEntity = ''; archiveView = false; viewPeriod = period(kinds.includes(page) ? page : 'day'); query = ''; statusFilter = 'all'; priorityFilter = 'all'; parentFilter = ''; render(); }
+function navigate(target) { bulkSelected.clear(); boardSelected.clear(); otherSelected.clear(); history.replaceState(null,'',location.pathname); page = target; selectedEntity = ''; archiveView = false; viewPeriod = period(kinds.includes(page) ? page : 'day'); query = ''; statusFilter = 'all'; priorityFilter = 'all'; parentFilter = ''; render(); }
 async function saveSnapshot(id = uid()) {
   await put('backups', { id, at: new Date().toISOString(), state: structuredClone(state) });
   backups = (await getAll('backups')).sort((a, b) => b.at.localeCompare(a.at));
@@ -258,21 +258,25 @@ function progressHistory(e) {
   const logs = state.logs.filter(l => l.entityId === e.id || projectOf(state, entity(l.entityId))?.id === e.id).sort((a, b) => b.at.localeCompare(a.at));
   return `<section class="panel"><div class="panel-head"><h2>进展与历史</h2>${button('＋ 记录进展', 'log', e.id, 'pill')}</div>${logs.map(l => `<div class="timeline"><small>${esc(new Date(l.at).toLocaleString('zh-CN'))}</small><p>${esc(l.text)}</p>${button('编辑', 'edit-log', l.id)}${button('删除', 'delete-log', l.id)}</div>`).join('') || empty('任务完成和里程碑变化会记录在这里，也可以手动记录。')}${e.history.map(h => `<div class="history-row"><span>${esc(h.at)}</span><span>${esc(({ rollover: '自动顺延', pause: '移入待办库', resume: '重新安排', 'obsidian-import': '从 Obsidian 导入', complete: '完成', reopen: '重新开始' })[h.action] || h.action)} ${esc(h.from || '')}${h.to ? ' → ' + esc(h.to) : ''}</span></div>`).join('')}</section>`;
 }
+function simpleBulkTools(items, type) {
+  const count=items.filter(item=>otherSelected.has(type+':'+item.id)).length;
+  return `<section class="panel bulk-tools"><label class="inline-check"><input type="checkbox" data-other-select-all="${type}" ${items.length && count===items.length?'checked':''}>全选当前列表（${items.length}）</label><strong>已选 ${count} 项</strong>${type==='event'?button('批量完成','other-bulk-done',type):''}${button('批量删除','other-bulk-delete',type,'text-button danger-button')}${button('取消选择','other-bulk-clear',type)}</section>`;
+}
 function backlogPage() {
   const roots = state.entities.filter(e => !e.archived && e.status === 'paused' && (!e.suspendedBy || e.suspendedBy === e.id || entity(e.suspendedBy)?.status !== 'paused'));
-  return `<div class="page-heading"><div><h2>待办库</h2><p>暂时不执行的事项。每日任务在下周提醒，每周事项在下月提醒。</p></div></div>${reviewBanner()}${roots.map(e => `<section class="panel"><div class="panel-head"><h2>${esc(e.title)}</h2><span class="badge">${labels[e.kind]}</span></div><p class="section-copy">${e.reviewAt <= dateKey() ? '现在可以重新安排' : '下次提醒：' + esc(e.reviewAt)} · ${descendants(state, e.id).filter(x => x.status === 'paused').length} 项下级事项已暂缓</p><div class="tool-actions">${button('重新安排', 'resume', e.id, 'pill')}${button('继续暂缓', 'defer', e.id)}${button('修改提醒日期', 'review-date', e.id)}${button('详情', 'detail', e.id)}${button('归档', 'archive', e.id)}</div></section>`).join('') || empty('待办库为空。可在事项详情中选择暂缓。')}`;
+  return `<div class="page-heading"><div><h2>待办库</h2><p>暂时不执行的事项。每日任务在下周提醒，每周事项在下月提醒。</p></div></div>${reviewBanner()}${bulkTools(roots)}${roots.map(e => `<section class="panel"><div class="panel-head"><label class="inline-check"><input type="checkbox" data-bulk-id="${e.id}" ${bulkSelected.has(e.id)?'checked':''}>选择</label><h2>${esc(e.title)}</h2><span class="badge">${labels[e.kind]}</span></div><p class="section-copy">${e.reviewAt <= dateKey() ? '现在可以重新安排' : '下次提醒：' + esc(e.reviewAt)} · ${descendants(state, e.id).filter(x => x.status === 'paused').length} 项下级事项已暂缓</p><div class="tool-actions">${button('重新安排', 'resume', e.id, 'pill')}${button('继续暂缓', 'defer', e.id)}${button('修改提醒日期', 'review-date', e.id)}${button('详情', 'detail', e.id)}${button('归档', 'archive', e.id)}</div></section>`).join('') || empty('待办库为空。可在事项详情中选择暂缓。')}`;
 }
 function eventRows(rows) {
-  return rows.map(e => `<div class="event-row"><input type="checkbox" data-event-done="${e.id}" aria-label="完成日程 ${esc(e.title)}" ${e.done ? 'checked' : ''}><div><strong>${esc(e.title)}</strong><small>${esc(e.date)} ${esc(e.time || '全天')} ${esc(e.location || '')}</small></div>${button('编辑', 'event-edit', e.id)}${button('删除', 'event-delete', e.id)}</div>`).join('') || empty('暂无日程。');
+  return rows.map(e => `<div class="event-row"><input type="checkbox" data-other-id="event:${e.id}" aria-label="选择日程 ${esc(e.title)}" ${otherSelected.has('event:'+e.id)?'checked':''}><input type="checkbox" data-event-done="${e.id}" aria-label="完成日程 ${esc(e.title)}" ${e.done ? 'checked' : ''}><div><strong>${esc(e.title)}</strong><small>${esc(e.date)} ${esc(e.time || '全天')} ${esc(e.location || '')}</small></div>${button('编辑', 'event-edit', e.id)}${button('删除', 'event-delete', e.id)}</div>`).join('') || empty('暂无日程。');
 }
 function calendarPage() {
   const first=new Date(viewPeriod.slice(0,7)+'-01T12:00:00');first.setDate(first.getDate()-(first.getDay()+6)%7);
   const days=Array.from({length:42},(_,i)=>{const d=new Date(first);d.setDate(d.getDate()+i);return dateKey(d);});
   const grid=`<div class="month-grid">${['一','二','三','四','五','六','日'].map(d=>`<span class="weekday">${d}</span>`).join('')}${days.map(date=>{const rows=state.events.filter(e=>e.date===date);return `<button class="calendar-cell ${date.startsWith(viewPeriod.slice(0,7))?'':'outside'} ${date===dateKey()?'today':''}" data-action="calendar-day" data-id="${date}" aria-label="${date} 新建日程"><b>${Number(date.slice(-2))}</b>${rows.slice(0,2).map(e=>`<small>${esc(e.title)}</small>`).join('')}${rows.length>2?`<small>另有 ${rows.length-2} 项</small>`:''}</button>`;}).join('')}</div>`;
-  return `<div class="page-heading"><div><h2>日程与提醒</h2><p>会议、预约和明确的截止时间</p></div>${button('＋ 日程', 'event-new', '', 'pill')}</div><label class="date-control">查看月份<input id="calendar-month" type="month" value="${viewPeriod.slice(0, 7)}"></label><section class="panel">${grid}${eventRows(state.events.filter(e => e.date.startsWith(viewPeriod.slice(0, 7))).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)))}</section><p class="section-copy">系统通知需要浏览器授权，并保持页面打开。未完成的日程保留原日期。</p>`;
+  return `<div class="page-heading"><div><h2>日程与提醒</h2><p>会议、预约和明确的截止时间</p></div>${button('＋ 日程', 'event-new', '', 'pill')}</div><label class="date-control">查看月份<input id="calendar-month" type="month" value="${viewPeriod.slice(0, 7)}"></label><section class="panel">${grid}${simpleBulkTools(state.events.filter(e=>e.date.startsWith(viewPeriod.slice(0,7))), 'event')}${eventRows(state.events.filter(e => e.date.startsWith(viewPeriod.slice(0, 7))).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)))}</section><p class="section-copy">系统通知需要浏览器授权，并保持页面打开。未完成的日程保留原日期。</p>`;
 }
 function inboxPage() {
-  return `<div class="page-heading"><div><h2>快速收集箱</h2><p>先记下来，再决定放入哪一个项目或规划周期。</p></div>${button('＋ 记录', 'capture', '', 'pill')}</div>${state.inbox.map(i => `<section class="panel inbox-row"><div><h3>${esc(i.title)}</h3><p>${esc(i.notes || '')}</p></div><div class="tool-actions">${button('整理为事项', 'inbox-convert', i.id)}${button('编辑', 'capture-edit', i.id)}${button('删除', 'inbox-delete', i.id)}</div></section>`).join('') || empty('还没有待整理内容。')}`;
+  return `<div class="page-heading"><div><h2>快速收集箱</h2><p>先记下来，再决定放入哪一个项目或规划周期。</p></div>${button('＋ 记录', 'capture', '', 'pill')}</div>${simpleBulkTools(state.inbox,'inbox')}${state.inbox.map(i => `<section class="panel inbox-row"><label class="inline-check"><input type="checkbox" data-other-id="inbox:${i.id}" aria-label="选择收集记录 ${esc(i.title)}" ${otherSelected.has('inbox:'+i.id)?'checked':''}>选择</label><div><h3>${esc(i.title)}</h3><p>${esc(i.notes || '')}</p></div><div class="tool-actions">${button('整理为事项', 'inbox-convert', i.id)}${button('编辑', 'capture-edit', i.id)}${button('删除', 'inbox-delete', i.id)}</div></section>`).join('') || empty('还没有待整理内容。')}`;
 }
 function notesPage() {
   const visible = notes.filter(n => !n.missing && (!noteQuery || (n.title + n.path + n.body).toLowerCase().includes(noteQuery.toLowerCase())));
@@ -759,6 +763,22 @@ app.addEventListener('click', async event => {
       }, '确认删除');
     }
     else if (action === 'bulk-clear') { bulkSelected.clear(); render(); }
+    else if (action?.startsWith('other-bulk-')) {
+      const type=id, selected=[...otherSelected].filter(x=>x.startsWith(type+':')).map(x=>x.slice(type.length+1));
+      if (action==='other-bulk-clear') { otherSelected.clear(); render(); }
+      else {
+        if (!selected.length) throw new Error('请先选择记录');
+        confirm('批量操作', '确认处理 ' + selected.length + ' 条记录？',()=>{
+          if(type==='inbox') state.inbox=state.inbox.filter(x=>!selected.includes(x.id));
+          else if(type==='event') {
+            if(action==='other-bulk-delete') state.events=state.events.filter(x=>!selected.includes(x.id));
+            else state.events.forEach(x=>{if(selected.includes(x.id))x.done=true;});
+          }
+          if(!save())throw new Error(storageError||'保存失败');
+          otherSelected.clear();render();
+        },'确认操作');
+      }
+    }
     else if (action?.startsWith('board-bulk-')) {
       const ids = [...boardSelected].filter(value => state.boardTasks.some(t => t.id === value && boardTaskMatches(t)));
       if (id === 'clear' || action === 'board-bulk-clear') { boardSelected.clear(); render(); }
@@ -775,7 +795,7 @@ app.addEventListener('click', async event => {
       }
     }
     else if (action?.startsWith('bulk-')) {
-      const ids = [...bulkSelected].filter(value => state.entities.some(e => e.id === value && e.kind === page));
+      const ids = [...bulkSelected].filter(value => state.entities.some(e => e.id === value && (page === 'backlog' ? e.status === 'paused' : e.kind === page)));
       if (!ids.length) throw new Error('请先选择事项');
       const operation = action.slice(5);
       confirm('批量操作', '将对选中的 ' + ids.length + ' 项事项执行' + ({delete:'删除',archive:'归档',done:'完成',pause:'暂缓'}[operation] || '') + '，下级事项也可能受到影响。', () => {
@@ -949,7 +969,15 @@ app.addEventListener('submit', event => {
 app.addEventListener('change', async event => {
   const el = event.target;
   try {
-    if (el.dataset.boardBulkId) { if (el.checked) boardSelected.add(el.dataset.boardBulkId); else boardSelected.delete(el.dataset.boardBulkId); render(); }
+    if (el.dataset.otherId) {
+      if (el.checked) otherSelected.add(el.dataset.otherId); else otherSelected.delete(el.dataset.otherId); render();
+    }
+    else if (el.dataset.otherSelectAll) {
+      const type=el.dataset.otherSelectAll, items=type==='inbox'?state.inbox:state.events.filter(e=>e.date.startsWith(viewPeriod.slice(0,7)));
+      for(const item of items) if(el.checked)otherSelected.add(type+':'+item.id);else otherSelected.delete(type+':'+item.id);
+      render();
+    }
+    else if (el.dataset.boardBulkId) { if (el.checked) boardSelected.add(el.dataset.boardBulkId); else boardSelected.delete(el.dataset.boardBulkId); render(); }
     else if (el.dataset.boardSelectAll) {
       for (const task of state.boardTasks.filter(boardTaskMatches)) if (el.checked) boardSelected.add(task.id); else boardSelected.delete(task.id);
       render();
