@@ -984,7 +984,7 @@ app.addEventListener('change', async event => {
     }
     else if (el.dataset.bulkId) { if (el.checked) bulkSelected.add(el.dataset.bulkId); else bulkSelected.delete(el.dataset.bulkId); render(); }
     else if (el.dataset.selectAll) {
-      const list = state.entities.filter(e => e.kind === page && (page === 'project' ? !!e.archived === archiveView : !e.archived && wasInPeriod(e, viewPeriod)) && (!query || (e.title + e.notes).toLowerCase().includes(query.toLowerCase())) && (statusFilter === 'all' || e.status === statusFilter) && (priorityFilter === 'all' || e.priority === priorityFilter) && (!parentFilter || projectOf(state, e)?.id === parentFilter));
+      const list = state.entities.filter(e => (page === 'backlog' ? e.status === 'paused' && !e.archived && (!e.suspendedBy || e.suspendedBy === e.id || entity(e.suspendedBy)?.status !== 'paused') : e.kind === page && (page === 'project' ? !!e.archived === archiveView : !e.archived && wasInPeriod(e, viewPeriod))) && (!query || (e.title + e.notes).toLowerCase().includes(query.toLowerCase())) && (statusFilter === 'all' || e.status === statusFilter) && (priorityFilter === 'all' || e.priority === priorityFilter) && (!parentFilter || projectOf(state, e)?.id === parentFilter));
       for (const e of list) if (el.checked) bulkSelected.add(e.id); else bulkSelected.delete(e.id);
       render();
     }
