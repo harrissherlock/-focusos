@@ -42,14 +42,9 @@ The production output is `dist/`. Vercel deploys the static interface together w
 
 Choose **AI 助手** in the sidebar. Select a date or scope and review the listed records before sending a question. The assistant uses task titles, status, dates and progress in that scope to answer questions or draft suggestions. Obsidian content, project paths, task descriptions and backups stay in the browser. Model replies are shown in the assistant panel. Open **用 AI 生成复盘** from the selected week or month in **统计复盘**, then edit and save the suggested text. In **提醒建议**, select a suggested task and save a reminder time. FocusOS checks the reminder while the page is open and can also display a system notification when browser permission is enabled.
 
-Configure at least one provider on the server. For local use on Windows PowerShell, set the key in the terminal that starts FocusOS.
+For local use, start FocusOS with `npm run dev` and open `http://localhost:3000`. In **AI 助手 → 设置 API 密钥**, choose DeepSeek or OpenAI, paste the key and save. The key is saved in the current operating-system user's local configuration directory on the machine running FocusOS. On Windows this is `%LOCALAPPDATA%\FocusOS\ai`. Use the same dialog to replace or remove a saved key.
 
-```powershell
-$env:DEEPSEEK_API_KEY = "<your DeepSeek API key>"
-npm run dev
-```
-
-For OpenAI, set `OPENAI_API_KEY` instead. Defaults are `gpt-5.4-mini` for OpenAI and `deepseek-flash` for DeepSeek. Set `OPENAI_MODEL` or `DEEPSEEK_MODEL` to choose another compatible text model. Keep provider keys in the server environment. A local instance opened via `localhost` can use the API directly. For Vercel or access from another device, also configure `FOCUSOS_AI_ACCESS_TOKEN` as a separate private access token and enter it in the assistant form. On Vercel, apply the environment variables to the relevant deployment environment and redeploy.
+For hosted instances, set `OPENAI_API_KEY` or `DEEPSEEK_API_KEY` on the server. Also configure `FOCUSOS_AI_ACCESS_TOKEN` as a separate private access token and enter it in the assistant form. On Vercel, apply the variables to the relevant deployment environment and redeploy. Defaults are `gpt-5.4-mini` for OpenAI and `deepseek-flash` for DeepSeek. Set `OPENAI_MODEL` or `DEEPSEEK_MODEL` to choose another compatible text model. Locally saved keys take precedence over the corresponding environment variables when you open FocusOS directly on localhost.
 
 Each submitted question can incur charges from the selected API provider.
 

@@ -416,6 +416,34 @@ async function loadAssistantConfiguration() {
   }
 }
 
+function assistantKeyForm() {
+  const configuration = assistant.configuration;
+  if (!configuration?.canManageKeys || assistant.busy) return;
+  const selected = assistant.provider || 'deepseek';
+  const choices = configuration.providers.map(item => option(item.id,
+    item.label + (item.savedLocally ? '（已保存）' : item.configured ? '（已通过环境变量配置）' : ''), selected)).join('');
+  const saved = configuration.providers.some(item => item.id === selected && item.savedLocally);
+  openForm('设置 AI API 密钥', `
+    <label>AI 服务<select name="keyProvider">${choices}</select></label>
+    <label>API 密钥<input type="password" name="apiKey" maxlength="512" autocomplete="off" spellcheck="false" placeholder="粘贴你的 API 密钥" required></label>
+    <p class="section-copy">密钥保存在这台电脑。保存后即可在 AI 助手中使用。</p>
+    <button type="button" class="text-button danger-button" data-action="assistant-key-remove" ${saved ? '' : 'hidden'}>移除本机密钥</button>`,
+    'assistant-key', '', '保存密钥');
+  form.elements.apiKey.focus();
+}
+async function updateAssistantKey(provider, apiKey) {
+  const response = await fetch('/api/assistant/key', {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider, apiKey }), signal: AbortSignal.timeout(8000)
+  });
+  const outcome = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(outcome.error || '无法更新本机密钥。');
+  if (apiKey !== null) assistant.provider = provider;
+  assistant.error = '';
+  await loadAssistantConfiguration();
+  toast(apiKey === null ? '本机密钥已移除' : 'API 密钥已保存');
+}
+
 function chooseAssistantIntent(intent, scope, date) {
   if (assistant.busy) { toast('请等待当前 AI 请求完成。'); return; }
   if (!Object.hasOwn(assistantIntents, intent)) return;
@@ -892,6 +920,7 @@ app.addEventListener('click', async event => {
       const found = notes.filter(n => !n.missing && n.vaultId === current?.vaultId && (n.path.replace(/\.md$/i, '') === target || n.title === target));
       if (found.length === 1) { selectedNote = found[0].id; render(); } else toast(found.length ? '存在重名笔记，请通过搜索选择完整路径。' : '未找到对应笔记。');
     } else if (action === 'nav') navigate(id);
+    else if (action === 'assistant-key-open') assistantKeyForm();
     else if (action === 'assistant-intent') chooseAssistantIntent(id);
     else if (action === 'assistant-open-review') chooseAssistantIntent('review', reviewKind, viewPeriod);
     else if (action === 'assistant-use-review' && assistant.result?.draft) {
@@ -1063,7 +1092,13 @@ app.addEventListener('click', async event => {
 });
 form.addEventListener('click', event => {
   const action = event.target.closest('[data-action]')?.dataset.action;
-  if (action === 'close' && !folderSaveInProgress()) dialog.close();
+  if (action === 'close' && !formSaveInProgress()) dialog.close();
+  if (action === 'assistant-key-remove' && !pendingExternal && mode === 'assistant-key') {
+    const provider = form.elements.keyProvider.value;
+    const choice = assistant.configuration?.providers.find(item => item.id === provider && item.savedLocally);
+    if (choice) confirm('移除本机密钥', `移除本机保存的 ${choice.label} 密钥？`,
+      () => updateAssistantKey(provider, null), '移除密钥');
+  }
   if (action === 'pick-new-project-folder' && !pendingExternal && !projectFolderDraft.saving) void pickNewProjectFolder();
   if (action === 'pick-project-parent' && !pendingExternal) void chooseProjectParent();
   if (action === 'pick-diary' && !pendingExternal) {
@@ -1078,6 +1113,11 @@ form.addEventListener('click', event => {
 });
 form.addEventListener('change', event => {
   const input = event.target;
+  if (mode === 'assistant-key' && input.name === 'keyProvider') {
+    form.elements.apiKey.value = '';
+    form.querySelector('[data-action="assistant-key-remove"]').hidden =
+      !assistant.configuration?.providers.some(item => item.id === input.value && item.savedLocally);
+  }
   if (mode === 'board-task' && input.name === 'dailyTaskId') {
     form.querySelector('#board-link-summary').textContent = boardLinkSummary(input.value);
   }
@@ -1103,6 +1143,18 @@ form.addEventListener('submit', async event => {
   if(pendingExternal){document.querySelector('#form-error').textContent='另一个页面已更新数据。请先取消并重新打开编辑，以使用最新内容。';return;}
   try {
     if (mode === 'confirm') { await confirmAction?.(); dialog.close(); return; }
+    if (mode === 'assistant-key') {
+      const submit = form.querySelector('button[type=submit]');
+      if (submit.disabled) return;
+      submit.disabled = true;
+      try {
+        await updateAssistantKey(data.keyProvider, data.apiKey);
+        dialog.close();
+      } finally {
+        submit.disabled = false;
+      }
+      return;
+    }
     if (loadError) throw new Error(loadError);
     if (mode === 'board-task') {
       const id = editing || uid();
@@ -1262,13 +1314,14 @@ app.addEventListener('change', async event => {
     }
   } catch (error) { toast(error.message); }
 });
-function folderSaveInProgress() {
-  return mode === 'folder-project' && projectFolderDraft?.saving || mode === 'folder-batch' && folderBatchDraft?.saving;
+function formSaveInProgress() {
+  return mode === 'folder-project' && projectFolderDraft?.saving || mode === 'folder-batch' && folderBatchDraft?.saving ||
+    mode === 'assistant-key' && form.querySelector('button[type=submit]')?.disabled;
 }
 dialog.addEventListener('cancel', event => {
-  if (folderSaveInProgress()) event.preventDefault();
+  if (formSaveInProgress()) event.preventDefault();
 });
-dialog.addEventListener('close',()=>{taskImport=null;projectFolderDraft=null;folderBatchDraft=null;if(pendingExternal){state=pendingExternal;pendingExternal=null;render();}});
+dialog.addEventListener('close',()=>{if (mode === 'assistant-key' && form.elements.apiKey) form.elements.apiKey.value = '';taskImport=null;projectFolderDraft=null;folderBatchDraft=null;if(pendingExternal){state=pendingExternal;pendingExternal=null;render();}});
 window.addEventListener('storage',event=>{
   if(event.key!==KEY||!event.newValue)return;
   try{const incoming=validateState(JSON.parse(event.newValue));if(dialog.open){pendingExternal=incoming;document.querySelector('#form-error').textContent='另一个页面已更新数据。请先取消并重新打开编辑。';}else{state=incoming;render();}}catch{toast('另一个页面的数据未能加载，请先导出备份。');}

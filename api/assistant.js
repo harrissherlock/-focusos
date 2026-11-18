@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 
-const providers = {
+export const providers = {
   openai: {
     label: 'OpenAI', key: 'OPENAI_API_KEY', model: 'OPENAI_MODEL', fallback: 'gpt-5.4-mini',
     url: 'https://api.openai.com/v1/chat/completions',
@@ -48,7 +48,7 @@ function json(value, status = 200, headers = {}) {
 }
 const fail = (status, message) => json({ error: message }, status);
 
-async function readPayload(request) {
+export async function readPayload(request) {
   if (!request.body || Number(request.headers.get('content-length')) > limit) return null;
   const reader = request.body.getReader();
   const decoder = new TextDecoder();
@@ -78,19 +78,21 @@ function authorized(request, token) {
 }
 
 export async function assistantRequest(request, {
-  env = process.env, fetchProvider = fetch, allowWithoutToken = false, timeout = 40_000
+  env = process.env, fetchProvider = fetch, allowWithoutToken = false, timeout = 40_000, localKeys = null
 } = {}) {
   const token = env.FOCUSOS_AI_ACCESS_TOKEN?.trim();
   const locked = !allowWithoutToken && !token;
   const modelFor = provider => env[provider.model]?.trim() || provider.fallback;
+  const keyFor = id => localKeys?.[id] || env[providers[id].key]?.trim();
 
   if (request.method === 'GET') {
     return json({
       providers: Object.entries(providers).map(([id, provider]) => ({
-        id, label: provider.label, model: modelFor(provider), configured: Boolean(env[provider.key]?.trim())
+        id, label: provider.label, model: modelFor(provider), configured: Boolean(keyFor(id)), savedLocally: Boolean(localKeys?.[id])
       })),
       requiresToken: Boolean(token),
-      locked
+      locked,
+      canManageKeys: localKeys !== null
     });
   }
   if (request.method !== 'POST') return json({ error: '仅支持读取配置和提交问题。' }, 405, { Allow: 'GET, POST' });
@@ -117,7 +119,7 @@ export async function assistantRequest(request, {
   }
 
   const provider = providers[payload.provider];
-  const apiKey = env[provider.key]?.trim();
+  const apiKey = keyFor(payload.provider);
   if (!apiKey) return fail(503, '尚未配置所选服务的 API 密钥。');
   const model = modelFor(provider);
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(timeout)]);

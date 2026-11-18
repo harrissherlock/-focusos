@@ -134,7 +134,9 @@ export function assistantPage(state, assistant) {
     `<section><h3>${esc(title)} <span class="badge">${total}</span></h3>
       ${records.length ? '<ul>' + records.map(record => '<li>' + esc(record) + '</li>').join('') + '</ul>' : '<p>暂无记录</p>'}
       ${total > records.length ? `<p class="section-copy">另有 ${total - records.length} 条，仅计入总数。</p>` : ''}</section>`).join('');
-  return `<div class="page-heading"><div><h2>AI 助手</h2></div></div>
+  return `<div class="page-heading"><div><h2>AI 助手</h2></div>
+      ${configuration?.canManageKeys ? `<button type="button" class="${available ? 'text-button' : 'pill'}" data-action="assistant-key-open" ${busy ? 'disabled' : ''}>设置 API 密钥</button>` : ''}
+    </div>
     <div class="tool-actions assistant-intents" role="group" aria-label="AI 功能">
       ${Object.entries(assistantIntents).map(([id, label]) => `<button type="button" class="${intent === id ? 'pill' : 'text-button'}"
         data-action="assistant-intent" data-id="${id}" aria-pressed="${intent === id}" ${busy ? 'disabled' : ''}>${label}</button>`).join('')}
@@ -155,7 +157,7 @@ export function assistantPage(state, assistant) {
             ${intent === 'query' ? `<button type="button" class="text-button" data-action="assistant-example" ${busy ? 'disabled' : ''}>使用示例问题</button>` : ''}</div>
           ${noCandidates ? '<p class="section-copy">目前没有尚未设置提醒的进行中事项。</p>' : ''}
           ${configError ? '<p class="error-message" role="alert">' + esc(configError) + '</p>' : ''}
-          ${configuration && (!available || blocked) ? `<p class="section-copy">${blocked ? '请在服务端配置 FOCUSOS_AI_ACCESS_TOKEN。' : '请在服务端配置 OPENAI_API_KEY 或 DEEPSEEK_API_KEY，然后刷新页面。'}</p>` : ''}
+          ${configuration && (!available || blocked) ? `<p class="section-copy">${blocked ? '请在服务端配置 FOCUSOS_AI_ACCESS_TOKEN。' : configuration.canManageKeys ? '点击「设置 API 密钥」，选择服务并粘贴密钥。' : '请在服务端配置 OPENAI_API_KEY 或 DEEPSEEK_API_KEY，然后刷新页面。'}</p>` : ''}
           ${!configuration && !configError ? '<p class="section-copy" role="status">正在读取 API 配置…</p>' : ''}
           ${error ? '<p class="error-message" role="alert">' + esc(error) + '</p>' : ''}
         </form>
