@@ -31,7 +31,7 @@ The production output is `dist/`. Vercel uses the tracked static build configura
 - Global search across planning records, inbox, schedules and locally indexed Markdown.
 - Calendar, events, optional reminders and a quick inbox that converts into planning records.
 - Period reports, current project progress and actual-completion-date statistics.
-- Browser-local data, ten local backup snapshots, JSON transfer and legacy-data preservation.
+- Editable display name, browser-local data, ten local backup snapshots, JSON transfer and legacy-data preservation.
 - Read-only local Obsidian indexing, Markdown preview, full-text search, note associations, rename matching and Obsidian URI links.
 - Local project directory association without enumerating or reading its files; manually recorded Windows paths can be copied to Explorer.
 
@@ -43,7 +43,15 @@ Use Chrome or Edge in HTTPS or localhost for directory access. Select a Vault th
 
 Only Markdown is indexed. Hidden directories and files above 2 MB are skipped, with a limit of 5,000 indexed notes per scan. Unique unchanged content can preserve a note association after a rename; ambiguous matches require manual reassociation. Preview supports basic Markdown and wiki links; plugin syntax, attachment embeds and rendered equations are outside the current renderer.
 
-Project directory association stores a handle and folder label without inspecting project files. Browsers do not expose arbitrary full Windows paths or launch Explorer directly. Record a path in the project editor and copy it when needed. No local helper is installed.
+Project directory association stores a handle and folder label without inspecting project files. Browsers do not expose arbitrary full Windows paths or launch Explorer directly. Use the project card’s folder shortcut to choose an existing folder or record its full Windows path. Copy the path into the Explorer address bar when you need to open it.
+
+### Import Obsidian daily tasks
+
+Open **从 Obsidian 导入** on the daily task page or **导入每日任务** on the Obsidian page. Choose a task folder with year subdirectories such as `2026/November.md`, or select monthly Markdown files such as `2026-11.md`. Enter the source year for standalone files named only by month.
+
+The preview reads dated groups such as `周五（13/11）` and `周六-周日（14-15/11）` with ordinary Markdown checkboxes. Completed tasks use the first date in the group as the completion date. Select older open tasks to put them in the backlog or schedule them for today. To review imported history, jump to any date on the daily task page.
+
+Import reads the selected files locally and adds only selected records. Re-importing the same monthly filename, date group and task text skips records already imported. Changes to the source date or title are treated as new records. The original Markdown stays in Obsidian.
 
 Carry-forward runs at startup and when the date changes while the page is open. Closed periods are processed on the next opening. System notifications require permission and an open page. Cloud synchronization, background push and NAS services are not configured. The AI assistant remains a later phase.
 

@@ -166,6 +166,13 @@ export function validateState(value) {
   for (const e of s.entities) {
     if(e.milestones.some(m=>!validId(m.id)))throw new Error('里程碑标识无效');
     if(e.completedAt&&!validDate(e.completedAt))throw new Error('完成日期无效');
+    if (e.obsidianTask) {
+      const { key, path, start, end } = e.obsidianTask;
+      if (e.kind !== 'day' || typeof key !== 'string' || !/^[a-f0-9]{64}$/.test(key) ||
+          typeof path !== 'string' || !path || !validDate(start) || !validDate(end) || start > end) {
+        throw new Error('Obsidian 任务来源无效');
+      }
+    }
   }
   for(const l of s.logs)if(typeof l.text!=='string'||typeof l.at!=='string'||!validId(l.entityId))throw new Error('进展记录无效');
   for(const i of s.inbox)if(typeof i.title!=='string'||typeof i.notes!=='string')throw new Error('收集记录无效');

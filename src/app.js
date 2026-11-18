@@ -1,6 +1,7 @@
 import { kinds, labels, uid, dateKey, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, report, validDate, planningOverview, finishPlanning, reviewOverview, savePeriodReview } from './domain.js';
 import { getAll, put, remove, permission, readMarkdownDirectory, reconcileNotes, obsidianUri } from './local.js';
 import { escape as esc, markdown, safeUrl } from './markdown.js';
+import { prepareMonthlyImport, importGroup, importedTaskKeys, dailyTasksFromImport } from './obsidian-tasks.js';
 const KEY = 'focusos.v2';
 let state = emptyState(), loadError = '', storageError = '', lastSaved = '';
 try { const raw = localStorage.getItem(KEY); state = raw ? validateState(JSON.parse(raw)) : migrate(JSON.parse(localStorage.getItem('focusos.v1') || 'null')); }
@@ -9,14 +10,14 @@ let page = 'home', viewPeriod = dateKey(), selectedProject = '', selectedEntity 
 let priorityFilter = 'all', pendingExternal = null;
 let noteQuery = '', selectedNote = '', notes = [], handles = new Map(), backups = [], localWarning = '', busy = false;
 let globalQuery = '', guideKind = '', guidePeriod = '', guideStep = 0, reviewKind = 'month';
-let mode = '', editing = '', confirmAction = null;
+let mode = '', editing = '', confirmAction = null, taskImport = null;
 const app = document.querySelector('#app'), dialog = document.querySelector('#editor'), form = document.querySelector('#edit-form');
 const nav = [['home', '⌂', '总览'], ['project', '▦', '项目'], ['month', '◫', '月度规划'], ['week', '☷', '每周规划'], ['day', '☑', '今日任务'], ['backlog', '◷', '待办库'], ['inbox', '＋', '收集箱'], ['calendar', '▣', '日程'], ['obsidian', '◇', 'Obsidian'], ['review', '▥', '统计复盘'], ['settings', '⚙', '设置与数据']];
 const statusText = { active: '进行中', paused: '已暂缓', done: '已完成' };
 function toast(message) { const el = document.querySelector('#toast'); el.textContent = message; el.classList.add('visible'); clearTimeout(toast.timer); toast.timer = setTimeout(() => el.classList.remove('visible'), 4500); }
-function save() {
+function save(next = state) {
   if (loadError) { toast(loadError); return false; }
-  try { localStorage.setItem(KEY, JSON.stringify(state)); lastSaved = new Date().toLocaleTimeString('zh-CN'); storageError = ''; return true; }
+  try { localStorage.setItem(KEY, JSON.stringify(next)); state = next; lastSaved = new Date().toLocaleTimeString('zh-CN'); storageError = ''; return true; }
   catch { storageError = '更改尚未写入浏览器，请立即导出备份。'; toast(storageError); return false; }
 }
 function commit(message = '') { const ok = save(); render(); if (message && ok) toast(message); }
@@ -40,14 +41,14 @@ async function checkpoint() {
 }
 function dataStatus() { return `<span class="save-status">${esc(storageError || (lastSaved ? `已保存 ${lastSaved}` : '数据保存在当前浏览器'))}</span>`; }
 function toolbar(kind) {
-  return `<div class="page-heading"><div><h2>${labels[kind]}</h2><p>${kind === 'project' ? '集中管理规划、里程碑与项目资料' : `${titlePeriod(kind, viewPeriod)} · 周期内自由安排工作内容`}</p></div><div class="tool-actions">${kind !== 'project' ? button('‹ 上期', 'prev') + button('本期', 'current') + button('下期 ›', 'next') : button(archiveView ? '进行中的项目' : '查看归档', 'archive-view')}${button('＋ 新建', 'new', kind, 'pill')}</div></div>`;
+  return `<div class="page-heading"><div><h2>${labels[kind]}</h2><p>${kind === 'project' ? '集中管理规划、里程碑与项目资料' : `${titlePeriod(kind, viewPeriod)} · 周期内自由安排工作内容`}</p></div><div class="tool-actions">${kind !== 'project' ? button('‹ 上期', 'prev') + button('本期', 'current') + button('下期 ›', 'next') : button(archiveView ? '进行中的项目' : '查看归档', 'archive-view')}${kind === 'day' ? `<input class="day-date" id="day-date" type="date" aria-label="查看日期" value="${esc(viewPeriod)}">${button('从 Obsidian 导入', 'obsidian-import')}` : ''}${button('＋ 新建', 'new', kind, 'pill')}</div></div>`;
 }
 function filters() {
   return `<form id="filters" class="filter-bar"><label>搜索<input name="query" placeholder="标题或备注" value="${esc(query)}"></label><label>状态<select name="status">${[['all', '全部'], ['active', '进行中'], ['paused', '已暂缓'], ['done', '已完成']].map(([v, t]) => option(v, t, statusFilter)).join('')}</select></label><label>优先级<select name="priority">${option('all','全部',priorityFilter)}${['重要','一般','随手'].map(p=>option(p,p,priorityFilter)).join('')}</select></label><label>项目<select name="project">${option('', '全部项目', parentFilter)}${state.entities.filter(e => e.kind === 'project').map(e => option(e.id, e.title, parentFilter)).join('')}</select></label><button class="pill" type="submit">筛选</button>${button('重置', 'reset-filter')}</form>`;
 }
 function card(e) {
   const p = progress(state, e), parent = entity(e.parentId), project = projectOf(state, e);
-  return `<article class="work-card ${e.status === 'done' ? 'done' : ''}"><div class="work-card-head ${e.kind}"><input class="check" type="checkbox" data-done="${e.id}" aria-label="完成 ${esc(e.title)}" ${e.status === 'done' ? 'checked' : ''} ${e.archived || e.status === 'paused' ? 'disabled' : ''}><button class="task-title" data-action="detail" data-id="${e.id}">${esc(e.title)}</button><span class="status">${e.archived ? '已归档' : statusText[e.status]}</span></div><div class="work-body">${parent ? `<div class="breadcrumbs">${esc(labels[parent.kind])}：${esc(parent.title)}${parent.status === 'paused' ? '（已暂缓）' : ''}</div>` : ''}${e.notes ? `<p class="task-note">${esc(e.notes).slice(0, 350)}</p>` : ''}<div class="card-tags"><span>${esc(e.priority || '一般')}</span>${e.kind !== 'project' ? `<span>${esc(titlePeriod(e.kind, e.period))}</span>` : ''}${e.rollovers ? `<span class="carry">已顺延 ${e.rollovers} 个周期</span>` : ''}${e.deadline ? `<span>${e.deadline<dateKey()&&e.status!=='done'?'已逾期 · ':''}截止 ${esc(e.deadline)}</span>` : ''}</div>${e.kind !== 'day' ? `<div class="progress-info"><span>${p.label} · ${p.completed}/${p.total}${p.paused ? ` · 暂缓 ${p.paused}` : ''}</span><b>${p.percent}%</b></div><progress max="100" value="${p.percent}"></progress>` : ''}<div class="card-actions">${button('详情', 'detail', e.id)}${!e.archived ? button('编辑', 'edit', e.id) : ''}${e.status === 'active' && !e.archived ? button('暂缓', 'pause', e.id) : ''}${e.status === 'paused' && !e.archived ? button('重新安排', 'resume', e.id) : ''}${e.kind === 'project' ? button(e.archived ? '恢复项目' : '归档', 'archive', e.id) : ''}</div>${project && e.kind !== 'project' ? `<small class="project-name">${esc(project.title)}</small>` : ''}</div></article>`;
+  return `<article class="work-card ${e.status === 'done' ? 'done' : ''}"><div class="work-card-head ${e.kind}"><input class="check" type="checkbox" data-done="${e.id}" aria-label="完成 ${esc(e.title)}" ${e.status === 'done' ? 'checked' : ''} ${e.archived || e.status === 'paused' ? 'disabled' : ''}><button class="task-title" data-action="detail" data-id="${e.id}">${esc(e.title)}</button><span class="status">${e.archived ? '已归档' : statusText[e.status]}</span></div><div class="work-body">${parent ? `<div class="breadcrumbs">${esc(labels[parent.kind])}：${esc(parent.title)}${parent.status === 'paused' ? '（已暂缓）' : ''}</div>` : ''}${e.notes ? `<p class="task-note">${esc(e.notes).slice(0, 350)}</p>` : ''}<div class="card-tags"><span>${esc(e.priority || '一般')}</span>${e.kind !== 'project' ? `<span>${esc(titlePeriod(e.kind, e.period))}</span>` : ''}${e.rollovers ? `<span class="carry">已顺延 ${e.rollovers} 个周期</span>` : ''}${e.deadline ? `<span>${e.deadline<dateKey()&&e.status!=='done'?'已逾期 · ':''}截止 ${esc(e.deadline)}</span>` : ''}</div>${e.kind !== 'day' ? `<div class="progress-info"><span>${p.label} · ${p.completed}/${p.total}${p.paused ? ` · 暂缓 ${p.paused}` : ''}</span><b>${p.percent}%</b></div><progress max="100" value="${p.percent}"></progress>` : ''}<div class="card-actions">${button('详情', 'detail', e.id)}${!e.archived ? button('编辑', 'edit', e.id) : ''}${e.status === 'active' && !e.archived ? button('暂缓', 'pause', e.id) : ''}${e.status === 'paused' && !e.archived ? button('重新安排', 'resume', e.id) : ''}${e.kind === 'project' ? button(e.folderName || e.folderPath ? '项目文件夹' : '关联项目文件夹', 'project-folder', e.id) + button(e.archived ? '恢复项目' : '归档', 'archive', e.id) : ''}</div>${project && e.kind !== 'project' ? `<small class="project-name">${esc(project.title)}</small>` : ''}</div></article>`;
 }
 function overview() {
   const active = state.entities.filter(e => !e.archived && e.status === 'active');
@@ -81,12 +82,32 @@ function planPage(kind) {
   const current = kind !== 'project' && viewPeriod === period(kind);
   return `${toolbar(kind)}${current ? reviewBanner() : ''}${planningPanel(kind)}${current && kind !== 'day' ? `<div class="planning-hint"><strong>本期规划</strong><span>检查顺延事项，处理暂缓提醒，再补充本期重点。月度和每周事项不需要分配执行日期。</span></div>` : ''}${filters()}<div class="work-grid">${list.map(card).join('')}</div>${!list.length ? empty('当前范围没有事项。', 'new-' + kind) : ''}`;
 }
+function projectFolder(e) {
+  const linked = e.folderName || e.folderPath;
+  return `<div class="folder-box" id="project-folder" tabindex="-1">
+    <strong>本地项目文件夹</strong>
+    <p>${esc(e.folderName || (e.folderPath ? '已记录路径' : '尚未关联'))}</p>
+    ${e.folderPath ? `<code>${esc(e.folderPath)}</code>` : ''}
+    <div class="tool-actions">
+      ${button(e.folderName ? '重新选择文件夹' : '选择现有文件夹', 'folder', e.id)}
+      ${button(e.folderPath ? '修改路径' : '填写 Windows 路径', 'folder-path', e.id)}
+      ${e.folderPath ? button('复制路径', 'copy-path', e.id) : ''}
+      ${linked ? button('解除关联', 'unlink-folder', e.id) : ''}
+    </div>
+    <small>选取现有文件夹只保存目录关联。填写完整路径后，可以复制到 Windows 文件资源管理器。</small>
+  </div>`;
+}
+function taskSource(e) {
+  if (!e.obsidianTask) return '';
+  const { path, start, end } = e.obsidianTask;
+  return `<p class="section-copy">Obsidian 来源：${esc(path)} · ${esc(start)}${end !== start ? ' 至 ' + esc(end) : ''}</p>`;
+}
 function detail() {
   const e = entity(selectedEntity); if (!e) { selectedEntity = ''; return overview(); }
   const p = progress(state, e), childKind = kinds[kinds.indexOf(e.kind) + 1];
   const logs = state.logs.filter(l => l.entityId === e.id || projectOf(state, entity(l.entityId))?.id === e.id).sort((a, b) => b.at.localeCompare(a.at));
   const associated = state.links.filter(l => l.entityId === e.id);
-  return `<div class="page-heading"><div><p>${labels[e.kind]}详情</p><h2>${esc(e.title)}</h2></div><div class="tool-actions">${button('返回列表', 'back')}${button('复制事项链接', 'copy-link', e.id)}${button('编辑', 'edit', e.id, 'pill')}</div></div><div class="two-columns"><section class="panel"><div class="status-line"><span class="badge">${statusText[e.status]}</span><b>${p.percent}%</b><span>${p.label}</span></div><p class="long-text">${esc(e.notes || '添加目标、阶段和预期成果，让规划更清晰。')}</p>${e.kind !== 'project' ? `<p class="section-copy">当前周期 ${esc(e.period)} · 原始周期 ${esc(e.originalPeriod)} · 顺延 ${e.rollovers || 0} 次</p>` : ''}${e.kind === 'project' ? `<div class="folder-box"><strong>本地项目目录</strong><p>${esc(e.folderName || '尚未关联')}</p>${e.folderPath ? `<code>${esc(e.folderPath)}</code>` : ''}<div class="tool-actions">${button('关联目录', 'folder', e.id)}${button('复制路径', 'copy-path', e.id)}${e.folderName ? button('解除关联', 'unlink-folder', e.id) : ''}</div><small>只保存目录关联，不扫描、复制或上传项目文件。</small></div>` : ''}<div class="tool-actions">${e.status === 'active' ? button('移入待办库', 'pause', e.id) : e.status === 'paused' ? button('重新安排', 'resume', e.id) : ''}${button(e.archived ? '取消归档' : '归档事项', 'archive', e.id)}</div></section><section class="panel"><div class="panel-head"><h2>关联笔记</h2>${button('＋ 关联', 'link-note', e.id, 'pill')}</div>${associated.map(l => { const n = notes.find(n => n.id === l.noteId); return `<div class="note-association">${button(esc(n?.title || l.path || '关联笔记'), 'note', l.noteId)}<small>${n?.missing ? '文件缺失，请重新关联' : esc(n?.path || l.path || '索引尚未加载')}</small>${button('解除', 'unlink-note', l.id)}</div>`; }).join('') || empty('可关联 Obsidian 中的项目文档。')}</section></div>${e.kind === 'project' ? `<section class="panel"><div class="panel-head"><h2>阶段与里程碑</h2>${button('＋ 里程碑', 'milestone', e.id, 'pill')}</div>${(e.milestones || []).map(m => `<div class="milestone"><input type="checkbox" data-milestone="${m.id}" data-parent="${e.id}" aria-label="完成里程碑 ${esc(m.title)}" ${m.done ? 'checked' : ''}><div><strong>${esc(m.title)}</strong><small>${esc(m.date || '未设置日期')} · 权重 ${m.weight}</small></div>${button('编辑', 'edit-milestone', m.id)}${button('删除', 'delete-milestone', m.id)}</div>`).join('') || empty('为重要阶段设置里程碑，可根据权重计算项目进度。')}</section>` : ''}${e.kind==='day'&&e.steps?.length?`<section class="panel"><h2>任务步骤</h2>${e.steps.map(step=>`<label class="inline-check"><input type="checkbox" data-step="${step.id}" data-owner="${e.id}" aria-label="完成步骤 ${esc(step.title)}" ${step.done?'checked':''}>${esc(step.title)}</label>`).join('')}</section>`:''}${childKind ? `<section class="panel"><div class="panel-head"><h2>关联${labels[childKind]}</h2>${button('＋ 创建', 'child', e.id, 'pill')}</div><div class="work-grid">${children(state, e.id).map(card).join('')}</div>${!children(state, e.id).length ? empty('尚未创建下级事项。') : ''}</section>` : ''}<section class="panel"><div class="panel-head"><h2>进展与历史</h2>${button('＋ 记录进展', 'log', e.id, 'pill')}</div>${logs.map(l => `<div class="timeline"><small>${esc(new Date(l.at).toLocaleString('zh-CN'))}</small><p>${esc(l.text)}</p>${button('编辑', 'edit-log', l.id)}${button('删除', 'delete-log', l.id)}</div>`).join('') || empty('任务完成和里程碑变化会记录在这里，也可以手动记录。')}${e.history.map(h => `<div class="history-row"><span>${esc(h.at)}</span><span>${esc(({ rollover: '自动顺延', pause: '移入待办库', resume: '重新安排', complete: '完成', reopen: '重新开始' })[h.action] || h.action)} ${esc(h.from || '')}${h.to ? ' → ' + esc(h.to) : ''}</span></div>`).join('')}</section>`;
+  return `<div class="page-heading"><div><p>${labels[e.kind]}详情</p><h2>${esc(e.title)}</h2></div><div class="tool-actions">${button('返回列表', 'back')}${button('复制事项链接', 'copy-link', e.id)}${button('编辑', 'edit', e.id, 'pill')}</div></div><div class="two-columns"><section class="panel"><div class="status-line"><span class="badge">${statusText[e.status]}</span><b>${p.percent}%</b><span>${p.label}</span></div><p class="long-text">${esc(e.notes || '添加目标、阶段和预期成果，让规划更清晰。')}</p>${e.kind !== 'project' ? `<p class="section-copy">当前周期 ${esc(e.period)} · 原始周期 ${esc(e.originalPeriod)} · 顺延 ${e.rollovers || 0} 次</p>` : ''}${e.kind === 'project' ? projectFolder(e) : taskSource(e)}<div class="tool-actions">${e.status === 'active' ? button('移入待办库', 'pause', e.id) : e.status === 'paused' ? button('重新安排', 'resume', e.id) : ''}${button(e.archived ? '取消归档' : '归档事项', 'archive', e.id)}</div></section><section class="panel"><div class="panel-head"><h2>关联笔记</h2>${button('＋ 关联', 'link-note', e.id, 'pill')}</div>${associated.map(l => { const n = notes.find(n => n.id === l.noteId); return `<div class="note-association">${button(esc(n?.title || l.path || '关联笔记'), 'note', l.noteId)}<small>${n?.missing ? '文件缺失，请重新关联' : esc(n?.path || l.path || '索引尚未加载')}</small>${button('解除', 'unlink-note', l.id)}</div>`; }).join('') || empty('可关联 Obsidian 中的项目文档。')}</section></div>${e.kind === 'project' ? `<section class="panel"><div class="panel-head"><h2>阶段与里程碑</h2>${button('＋ 里程碑', 'milestone', e.id, 'pill')}</div>${(e.milestones || []).map(m => `<div class="milestone"><input type="checkbox" data-milestone="${m.id}" data-parent="${e.id}" aria-label="完成里程碑 ${esc(m.title)}" ${m.done ? 'checked' : ''}><div><strong>${esc(m.title)}</strong><small>${esc(m.date || '未设置日期')} · 权重 ${m.weight}</small></div>${button('编辑', 'edit-milestone', m.id)}${button('删除', 'delete-milestone', m.id)}</div>`).join('') || empty('为重要阶段设置里程碑，可根据权重计算项目进度。')}</section>` : ''}${e.kind==='day'&&e.steps?.length?`<section class="panel"><h2>任务步骤</h2>${e.steps.map(step=>`<label class="inline-check"><input type="checkbox" data-step="${step.id}" data-owner="${e.id}" aria-label="完成步骤 ${esc(step.title)}" ${step.done?'checked':''}>${esc(step.title)}</label>`).join('')}</section>`:''}${childKind ? `<section class="panel"><div class="panel-head"><h2>关联${labels[childKind]}</h2>${button('＋ 创建', 'child', e.id, 'pill')}</div><div class="work-grid">${children(state, e.id).map(card).join('')}</div>${!children(state, e.id).length ? empty('尚未创建下级事项。') : ''}</section>` : ''}<section class="panel"><div class="panel-head"><h2>进展与历史</h2>${button('＋ 记录进展', 'log', e.id, 'pill')}</div>${logs.map(l => `<div class="timeline"><small>${esc(new Date(l.at).toLocaleString('zh-CN'))}</small><p>${esc(l.text)}</p>${button('编辑', 'edit-log', l.id)}${button('删除', 'delete-log', l.id)}</div>`).join('') || empty('任务完成和里程碑变化会记录在这里，也可以手动记录。')}${e.history.map(h => `<div class="history-row"><span>${esc(h.at)}</span><span>${esc(({ rollover: '自动顺延', pause: '移入待办库', resume: '重新安排', 'obsidian-import': '从 Obsidian 导入', complete: '完成', reopen: '重新开始' })[h.action] || h.action)} ${esc(h.from || '')}${h.to ? ' → ' + esc(h.to) : ''}</span></div>`).join('')}</section>`;
 }
 function backlogPage() {
   const roots = state.entities.filter(e => !e.archived && e.status === 'paused' && (!e.suspendedBy || e.suspendedBy === e.id || entity(e.suspendedBy)?.status !== 'paused'));
@@ -107,7 +128,7 @@ function inboxPage() {
 function notesPage() {
   const visible = notes.filter(n => !n.missing && (!noteQuery || (n.title + n.path + n.body).toLowerCase().includes(noteQuery.toLowerCase())));
   const n = notes.find(n => n.id === selectedNote), vault = n && state.vaults.find(v => v.id === n.vaultId);
-  return `<div class="page-heading"><div><h2>Obsidian</h2><p>本地只读连接 · 原始 Markdown 文件由 Obsidian 编辑</p></div>${button('＋ 连接 Vault', 'vault-connect', '', 'pill')}</div>${state.vaults.map(v => `<div class="vault-row"><strong>${esc(v.name)}</strong><span>${notes.filter(n => n.vaultId === v.id && !n.missing).length} 篇笔记</span>${button(busy ? '正在扫描…' : '授权并更新索引', 'vault-scan', v.id)}${button('断开并清除索引', 'vault-disconnect', v.id)}</div>`).join('')}<form id="note-search" class="filter-bar"><label>全文搜索<input name="query" value="${esc(noteQuery)}" placeholder="搜索标题、路径和正文"></label><button class="pill">搜索</button></form><div class="notes-layout"><section class="panel note-tree">${visible.map(note => button(esc(note.path), 'note', note.id, `note-row ${note.id === selectedNote ? 'selected' : ''}`)).join('') || empty('连接现有 Vault 后即可浏览笔记，目录结构会保留。')}</section><section class="panel note-preview">${n && !n.missing ? `<div class="panel-head"><h2>${esc(n.title)}</h2><a class="pill" href="${obsidianUri(vault?.name || '', n.path)}">在 Obsidian 中打开</a></div><small>${esc(n.path)}</small><div class="markdown">${markdown(n.body)}</div>` : empty(n?.missing ? '原文件不存在，请重新扫描并修复关联。' : '选择一篇笔记预览。')}</section></div><p class="section-copy">只索引 Markdown，跳过隐藏目录和超过 2 MB 的文件。支持基本 Markdown 与双向链接；插件语法、嵌入附件和公式渲染暂不提供。</p>`;
+  return `<div class="page-heading"><div><h2>Obsidian</h2><p>本地只读连接 · 原始 Markdown 文件由 Obsidian 编辑</p></div><div class="tool-actions">${button('导入每日任务', 'obsidian-import')}${button('＋ 连接 Vault', 'vault-connect', '', 'pill')}</div></div>${state.vaults.map(v => `<div class="vault-row"><strong>${esc(v.name)}</strong><span>${notes.filter(n => n.vaultId === v.id && !n.missing).length} 篇笔记</span>${button(busy ? '正在扫描…' : '授权并更新索引', 'vault-scan', v.id)}${button('断开并清除索引', 'vault-disconnect', v.id)}</div>`).join('')}<form id="note-search" class="filter-bar"><label>全文搜索<input name="query" value="${esc(noteQuery)}" placeholder="搜索标题、路径和正文"></label><button class="pill">搜索</button></form><div class="notes-layout"><section class="panel note-tree">${visible.map(note => button(esc(note.path), 'note', note.id, `note-row ${note.id === selectedNote ? 'selected' : ''}`)).join('') || empty('连接现有 Vault 后即可浏览笔记，目录结构会保留。')}</section><section class="panel note-preview">${n && !n.missing ? `<div class="panel-head"><h2>${esc(n.title)}</h2><a class="pill" href="${obsidianUri(vault?.name || '', n.path)}">在 Obsidian 中打开</a></div><small>${esc(n.path)}</small><div class="markdown">${markdown(n.body)}</div>` : empty(n?.missing ? '原文件不存在，请重新扫描并修复关联。' : '选择一篇笔记预览。')}</section></div><p class="section-copy">只索引 Markdown，跳过隐藏目录和超过 2 MB 的文件。支持基本 Markdown 与双向链接；插件语法、嵌入附件和公式渲染暂不提供。</p>`;
 }
 function reviewPage() {
   const r = reviewOverview(state, reviewKind, viewPeriod);
@@ -141,16 +162,92 @@ function searchPage() {
   return `<div class="page-heading"><div><h2>全局搜索</h2><p>${esc(globalQuery)}</p></div></div><section class="panel"><h2>项目与规划 · ${found.length}</h2><div class="work-grid">${found.map(card).join('')}</div></section><section class="panel"><h2>笔记 · ${foundNotes.length}</h2>${foundNotes.map(n=>button(esc(n.path),'note',n.id,'list-link')).join('')||empty('没有匹配笔记。')}</section><section class="panel"><h2>日程</h2>${eventRows(state.events.filter(e=>(e.title+' '+(e.notes||'')).toLowerCase().includes(q)))}</section><section class="panel"><h2>收集箱</h2>${state.inbox.filter(i=>(i.title+' '+i.notes).toLowerCase().includes(q)).map(i=>button(esc(i.title),'capture-edit',i.id,'list-link')).join('')||empty('没有匹配内容。')}</section>`;
 }
 function settingsPage() {
-  return `<div class="page-heading"><div><h2>设置与数据</h2><p>项目文件和 Vault 正文始终保留在本地。</p></div></div><section class="panel"><h2>数据备份</h2><p class="section-copy">每日首次打开时保存一份本机备份，最多保留十份。备份包含规划和关联信息，不包含笔记正文及目录权限。</p><div class="tool-actions">${button('导出 JSON', 'export', '', 'pill')}${button('导出原始存储', 'export-raw')}${button('导入备份', 'import')}${button('立即备份', 'checkpoint')}</div><input id="import-file" type="file" accept=".json,application/json" hidden>${backups.map(b => `<div class="history-row"><span>${esc(new Date(b.at).toLocaleString('zh-CN'))}</span>${button('恢复', 'restore-backup', b.id)}</div>`).join('')}</section><section class="panel"><h2>提醒与本地访问</h2><div class="tool-actions">${button('启用浏览器通知', 'notification')}${button('清除本地笔记缓存', 'clear-notes')}</div><p class="section-copy">网页关闭期间不会发送系统通知。再次打开时会补算顺延并显示待处理事项。目录连接仅适用于当前设备及网站地址，重新部署的预览地址可能需要重新授权。</p></section>`;
+  return `<div class="page-heading"><div><h2>设置与数据</h2><p>个人资料、备份与本地访问权限</p></div></div><section class="panel"><div class="panel-head"><h2>个人资料</h2>${button('修改显示名称', 'profile', '', 'pill')}</div><p class="section-copy">当前名称：${esc(state.settings.name || 'weiwei')}</p></section><section class="panel"><h2>数据备份</h2><p class="section-copy">每日首次打开时保存一份本机备份，最多保留十份。备份包含规划和关联信息，不包含笔记正文及目录权限。</p><div class="tool-actions">${button('导出 JSON', 'export', '', 'pill')}${button('导出原始存储', 'export-raw')}${button('导入备份', 'import')}${button('立即备份', 'checkpoint')}</div><input id="import-file" type="file" accept=".json,application/json" hidden>${backups.map(b => `<div class="history-row"><span>${esc(new Date(b.at).toLocaleString('zh-CN'))}</span>${button('恢复', 'restore-backup', b.id)}</div>`).join('')}</section><section class="panel"><h2>提醒与本地访问</h2><div class="tool-actions">${button('启用浏览器通知', 'notification')}${button('清除本地笔记缓存', 'clear-notes')}</div><p class="section-copy">网页关闭期间不会发送系统通知。再次打开时会补算顺延并显示待处理事项。目录连接仅适用于当前设备及网站地址，重新部署的预览地址可能需要重新授权。</p></section>`;
 }
 function render() {
   const today = dateKey(), done = state.entities.filter(e => e.kind === 'day' && e.status === 'done' && e.completedAt === today).length;
   app.innerHTML = `<aside><div class="brand"><div class="avatar">F</div><div class="brand-text"><strong>FocusOS</strong><small>项目与规划工作台</small></div></div><nav>${nav.map(([id, icon, title]) => `<button data-action="nav" data-id="${id}" aria-label="${title}" class="${page === id ? 'active' : ''}"><span>${icon}</span><span class="nav-text">${title}</span></button>`).join('')}</nav><div class="sidebar-foot">${dataStatus()}</div></aside><main><header class="hero"><div><h1>你好，${esc(state.settings?.name || 'weiwei')} ☀</h1><p class="date-line">${new Date().toLocaleDateString('zh-CN', { dateStyle: 'full' })}</p><small>今天已完成 ${done} 项任务 · ${state.inbox.length} 项内容待整理</small></div><div class="header-actions"><form id="global-search"><input name="query" aria-label="全局搜索" placeholder="搜索项目、任务、笔记…" required><button type="submit" aria-label="搜索">⌕</button></form>${button('＋ 快速记录', 'capture', '', 'pill')}</div></header>${loadError || storageError || localWarning ? `<div class="warning" role="alert">${esc(loadError || storageError || localWarning)}</div>` : ''}<div class="content">${selectedEntity ? detail() : page === 'home' ? overview() : kinds.includes(page) ? planPage(page) : page === 'backlog' ? backlogPage() : page === 'inbox' ? inboxPage() : page === 'calendar' ? calendarPage() : page === 'obsidian' ? notesPage() : page === 'review' ? reviewPage() : page === 'search' ? searchPage() : settingsPage()}</div><footer>FocusOS · 项目有方向，行动有记录</footer></main>`;
 }
-function openForm(title, body, type, id = '') {
+function openForm(title, body, type, id = '', submitLabel = '') {
   mode = type; editing = id;
-  form.innerHTML = `<div class="dialog-heading"><h2>${esc(title)}</h2>${button('×', 'close', '', 'close-button')}</div>${body}<p id="form-error" class="error-message" role="alert"></p><div class="dialog-actions">${button('取消', 'close')}<button class="primary" type="submit">${['pause', 'resume'].includes(type) ? '确认' : '保存'}</button></div>`;
-  dialog.showModal(); form.querySelector('input:not([type=checkbox]),textarea,select')?.focus();
+  form.innerHTML = `<div class="dialog-heading"><h2 id="editor-title">${esc(title)}</h2>${button('×', 'close', '', 'close-button')}</div>${body}<p id="form-error" class="error-message" role="alert"></p><div class="dialog-actions">${button('取消', 'close')}<button class="primary" type="submit">${submitLabel || (['pause', 'resume'].includes(type) ? '确认' : '保存')}</button></div>`;
+  if (!dialog.open) dialog.showModal();
+  form.querySelector('input:not([type=checkbox]),textarea,select')?.focus();
+}
+function openTaskImport() {
+  taskImport = { loading: false };
+  openForm('从 Obsidian 导入每日任务', `
+    <p class="section-copy">选择包含年份子目录的任务文件夹，或单独选择月度 Markdown 文件。支持 2026/November.md 和 2026-11.md 等文件名。</p>
+    <label>任务文件夹<input type="file" id="obsidian-directory" webkitdirectory multiple></label>
+    <label>月度 Markdown 文件<input type="file" id="obsidian-month-files" accept=".md,text/markdown" multiple></label>
+    <label>独立月文件的年份<input name="fallbackYear" type="number" min="1000" max="9999" placeholder="例如 2026"></label>
+    <p class="section-copy">仅当文件名和文件夹都无法确定年份时使用此值。确认前可以检查日期和勾选状态。</p>`, 'obsidian-source', '', '预览任务');
+}
+async function loadTaskPreview() {
+  const request = taskImport;
+  if (request.loading) return;
+  const folder = [...form.querySelector('#obsidian-directory').files];
+  const individual = [...form.querySelector('#obsidian-month-files').files];
+  if (!folder.length && !individual.length) throw new Error('请选择任务文件夹或月文件。');
+  const fallbackYear = form.elements.fallbackYear.value;
+  const submit = form.querySelector('button[type="submit"]');
+  submit.disabled = true;
+  request.loading = true;
+  try {
+    const preview = await prepareMonthlyImport([...folder, ...individual], fallbackYear);
+    if (taskImport !== request || !dialog.open || mode !== 'obsidian-source') return;
+    if (pendingExternal) return;
+    if (!preview.entries.length) {
+      const extra = preview.warnings.length ? `请检查 ${preview.warnings[0]} 是否位于有效日期分组内。` : '';
+      throw new Error('未识别到每日任务。请检查月份文件名、年份和日期分组。' + extra);
+    }
+    showTaskPreview(preview);
+  } finally {
+    request.loading = false;
+    submit.disabled = false;
+  }
+}
+function showTaskPreview(preview) {
+  const known = importedTaskKeys(state), today = dateKey();
+  const groups = new Map([
+    ['current', { label: '今日未完成', selected: true, items: [] }],
+    ['completed', { label: '已完成记录', selected: true, items: [] }],
+    ['past', { label: '历史未完成', selected: false, items: [] }],
+    ['future', { label: '未来日期', selected: false, items: [] }]
+  ]);
+  const entries = preview.entries.filter(row => !known.has(row.key));
+  for (const row of entries) groups.get(importGroup(row, today)).items.push(row);
+  taskImport = { entries };
+  const sections = [...groups].filter(([, group]) => group.items.length).map(([key, group]) => `
+    <details class="import-group" ${key === 'current' || key === 'past' ? 'open' : ''}>
+      <summary>${group.label} · ${group.items.length} 项${group.selected ? ' · 默认选中' : ''}</summary>
+      <label class="inline-check"><input type="checkbox" data-select-import="${key}" ${group.selected ? 'checked' : ''}> 全选本组</label>
+      <div class="import-list">${group.items.map(row => `<label class="inline-check import-row">
+        <input type="checkbox" name="taskKey" value="${row.key}" data-import-group="${key}" ${group.selected ? 'checked' : ''}>
+        <span>${esc(row.title)}<small>${esc(row.start)}${row.end !== row.start ? ' 至 ' + esc(row.end) : ''} · ${row.done ? '已勾选' : '未勾选'} · ${esc(row.path)}</small></span>
+      </label>`).join('')}</div>
+    </details>`).join('');
+  const warnings = preview.warnings.length ? `<details class="import-group"><summary>${preview.warnings.length} 项无法识别</summary><ul class="import-list">${preview.warnings.slice(0, 30).map(w => `<li>${esc(w)}</li>`).join('')}</ul>${preview.warnings.length > 30 ? '<p class="section-copy">仅显示前 30 项。</p>' : ''}</details>` : '';
+  const skipped = preview.skippedFiles ? ` · 已跳过 ${preview.skippedFiles} 个非月度文件或未识别年份的文件` : '';
+  openForm('确认导入每日任务', `
+    <p class="section-copy">识别到 ${entries.length} 项新任务 · 已导入 ${preview.entries.length - entries.length} 项${skipped}。</p>
+    ${sections}${warnings}
+    ${groups.get('past').items.length ? `<label>选中的历史未完成任务<select name="pastAction">
+      <option value="backlog">移入待办库，下周提醒</option><option value="today">安排到今天</option>
+    </select></label>` : ''}
+    <p class="section-copy">已勾选的任务使用日期分组的第一天作为完成日期。再次选择同一记录时会跳过已导入的任务。</p>
+    ${button('重新选择文件', 'obsidian-source')}`, 'obsidian-preview', '', '导入所选任务');
+  form.querySelector('button[type="submit"]').disabled = !entries.length;
+}
+function saveImportedTasks(values) {
+  const selected = new Set(values.getAll('taskKey'));
+  if (!selected.size) throw new Error('请至少选择一项任务。');
+  const tasks = dailyTasksFromImport(state, taskImport.entries.filter(row => selected.has(row.key)), values.get('pastAction'));
+  if (!tasks.length) throw new Error('所选任务已经导入。');
+  if (!save({ ...state, entities: [...state.entities, ...tasks] })) throw new Error(storageError || '无法保存导入任务。');
+  dialog.close();
+  navigate('day');
+  toast(`已导入 ${tasks.length} 项每日任务。可在对应日期或待办库查看。`);
 }
 function editEntity(kind, id = '', parentId = '', inboxId = '') {
   const old = entity(id), item = old || { kind, title: '', parentId, notes: '', period: period(kind, viewPeriod || dateKey()), priority: '一般' };
@@ -199,12 +296,26 @@ async function connectVault() {
   } catch (error) { if (error.name !== 'AbortError') toast(`连接未完成：${error.message}`); }
 }
 async function connectFolder(id) {
-  if (!window.showDirectoryPicker) { toast('此浏览器不支持目录选择，可在项目编辑页记录路径。'); return; }
+  if (!window.showDirectoryPicker) { folderPathForm(id); return; }
   try {
     const handle = await window.showDirectoryPicker({ mode: 'read' });
-    handles.set(`project-${id}`, handle); await put('handles', { id: `project-${id}`, handle });
-    entity(id).folderName = handle.name; commit('目录关联已保存');
+    const key = `project-${id}`;
+    const previous = handles.get(key);
+    const sameFolder = previous ? await handle.isSameEntry(previous) : false;
+    const project = entity(id);
+    if (!project) return;
+    await put('handles', { id: key, handle });
+    handles.set(key, handle);
+    const currentProject = entity(id);
+    if (!currentProject) { await remove('handles', key); handles.delete(key); return; }
+    if (currentProject.folderName && !sameFolder) currentProject.folderPath = '';
+    currentProject.folderName = handle.name;
+    commit('文件夹关联已保存。可填写 Windows 完整路径以便复制。');
   } catch (error) { if (error.name !== 'AbortError') toast(error.message); }
+}
+function folderPathForm(id) {
+  openForm('Windows 项目文件夹路径', `<label>完整路径<input name="folderPath" maxlength="2048" value="${esc(entity(id).folderPath)}" placeholder="D:\\Projects\\FocusOS"></label>
+    <p class="section-copy">可在文件资源管理器中复制地址并粘贴到这里。</p>`, 'folder-path', id);
 }
 function download(value, name) {
   const url = URL.createObjectURL(new Blob([typeof value === 'string' ? value : JSON.stringify(value, null, 2)], { type: 'application/json' }));
@@ -262,9 +373,23 @@ app.addEventListener('click', async event => {
     else if (action === 'capture' || action === 'capture-edit') capture(id);
     else if (action === 'inbox-delete') confirm('删除收集记录', '确认移除这条记录？可通过本机备份恢复。', () => { state.inbox = state.inbox.filter(i => i.id !== id); commit(); });
     else if (action === 'inbox-convert') openForm('整理为规划事项', `<input type="hidden" name="inboxId" value="${id}"><label>放入<select name="kind">${kinds.map(k => option(k, labels[k], 'day')).join('')}</select></label>`, 'convert');
+    else if (action === 'profile') openForm('修改显示名称', '<label>显示名称<input name="name" required maxlength="40" value="' + esc(state.settings.name || 'weiwei') + '"></label>', 'profile');
+    else if (action === 'obsidian-import') openTaskImport();
+    else if (action === 'project-folder') {
+      selectedEntity = id;
+      history.replaceState(null, '', '#item=' + encodeURIComponent(id));
+      render();
+      document.querySelector('#project-folder')?.focus();
+    }
     else if (action === 'folder') await connectFolder(id);
+    else if (action === 'folder-path') folderPathForm(id);
     else if (action === 'copy-path') { const path = entity(id).folderPath; if (!path) toast('请在编辑项目时填写 Windows 完整目录路径。'); else { await navigator.clipboard.writeText(path); toast('路径已复制，可粘贴到文件资源管理器地址栏。'); } }
-    else if (action === 'unlink-folder') { handles.delete(`project-${id}`); await remove('handles', `project-${id}`); entity(id).folderName = ''; entity(id).folderPath = ''; commit(); }
+    else if (action === 'unlink-folder') {
+      const key = `project-${id}`;
+      if (handles.has(key)) { await remove('handles', key); handles.delete(key); }
+      const project = entity(id);
+      if (project) { project.folderName = ''; project.folderPath = ''; commit('已解除文件夹关联'); }
+    }
     else if (action === 'milestone') milestoneForm(id);
     else if (action === 'edit-milestone') milestoneForm(selectedEntity, id);
     else if (action === 'delete-milestone') confirm('删除里程碑', '确认移除这个里程碑？项目进度将重新计算。', () => { entity(selectedEntity).milestones = entity(selectedEntity).milestones.filter(m => m.id !== id); commit(); });
@@ -296,14 +421,41 @@ app.addEventListener('click', async event => {
     else if (action === 'notification') { if (!('Notification' in window)) toast('此浏览器不支持系统通知。'); else toast(await Notification.requestPermission() === 'granted' ? '通知已启用，请保持页面打开。' : '系统通知未开启，页面内提醒仍可使用。'); }
   } catch (error) { toast(error.message); }
 });
-form.addEventListener('click', e => { if (e.target.closest('[data-action="close"]')) dialog.close(); });
+form.addEventListener('click', event => {
+  const action = event.target.closest('[data-action]')?.dataset.action;
+  if (action === 'close') dialog.close();
+  if (action === 'obsidian-source' && !pendingExternal) openTaskImport();
+});
+form.addEventListener('change', event => {
+  const input = event.target;
+  const group = input.dataset.selectImport || input.dataset.importGroup;
+  if (!group) return;
+  const rows = [...form.querySelectorAll(`[data-import-group="${group}"]`)];
+  if (input.dataset.selectImport) {
+    for (const row of rows) row.checked = input.checked;
+    input.indeterminate = false;
+  } else {
+    const toggle = form.querySelector(`[data-select-import="${group}"]`);
+    const count = rows.filter(row => row.checked).length;
+    toggle.checked = count === rows.length;
+    toggle.indeterminate = count > 0 && count < rows.length;
+  }
+});
 form.addEventListener('submit', async event => {
   event.preventDefault(); const data = Object.fromEntries(new FormData(form)), values = new FormData(form);
   if(pendingExternal){document.querySelector('#form-error').textContent='另一个页面已更新数据。请先取消并重新打开编辑，以使用最新内容。';return;}
   try {
     if (mode === 'confirm') { await confirmAction?.(); dialog.close(); return; }
     if (loadError) throw new Error(loadError);
-    if (mode === 'entity') {
+    if (mode === 'obsidian-source') { await loadTaskPreview(); return; }
+    if (mode === 'obsidian-preview') { saveImportedTasks(values); return; }
+    if (mode === 'profile') {
+      const name = data.name.trim();
+      if (!name || name.length > 40) throw new Error('请填写 1 至 40 个字符的显示名称。');
+      state.settings = { ...state.settings, name };
+    } else if (mode === 'folder-path') {
+      entity(editing).folderPath = data.folderPath.trim();
+    } else if (mode === 'entity') {
       const old = entity(editing);
       const steps=String(data.steps||'').split('\n').map(t=>t.trim()).filter(Boolean).map((title,index)=>{const prior=old?.steps?.[index];return prior?.title===title?prior:{id:uid(),title,done:false};});
       const item = upsert(state, { ...old, ...data, steps, id: editing || uid(), period: data.month ? data.month + '-01' : data.period, manualProgress: data.progressMode === 'manual' ? Number(data.manualProgress) : '' });
@@ -336,7 +488,7 @@ form.addEventListener('submit', async event => {
       if (!state.links.some(l => l.entityId === editing && l.noteId === note.id)) state.links.push({ id: uid(), entityId: editing, noteId: note.id, vaultId: note.vaultId, path: note.path });
     }
     dialog.close(); rollForward(state); commit('已保存');
-  } catch (error) { document.querySelector('#form-error').textContent = error.message; }
+  } catch (error) { if (dialog.open) document.querySelector('#form-error').textContent = error.message; }
 });
 app.addEventListener('submit', event => {
   if(event.target.id==='global-search'){event.preventDefault();globalQuery=String(new FormData(event.target).get('query')).trim();page='search';selectedEntity='';render();}
@@ -350,6 +502,7 @@ app.addEventListener('change', async event => {
     else if (el.dataset.done) { setDone(state, el.dataset.done, el.checked); commit(); }
     else if (el.dataset.milestone) { const e = entity(el.dataset.parent), m = e.milestones.find(m => m.id === el.dataset.milestone); m.done = el.checked; log(state, e.id, `${m.done ? '完成' : '重新开始'}里程碑：${m.title}`, 'milestone'); commit(); }
     else if (el.dataset.eventDone) { state.events.find(e => e.id === el.dataset.eventDone).done = el.checked; commit(); }
+    else if (el.id === 'day-date' && validDate(el.value)) { viewPeriod = el.value; render(); }
     else if (el.id === 'calendar-month') { if (el.value) { viewPeriod = el.value + '-01'; render(); } }
     else if (el.id === 'review-period') { if (el.value) { viewPeriod = reviewKind === 'month' ? el.value + '-01' : period('week', el.value); render(); } }
     else if (el.id === 'import-file') {
@@ -362,7 +515,7 @@ app.addEventListener('change', async event => {
     }
   } catch (error) { toast(error.message); }
 });
-dialog.addEventListener('close',()=>{if(pendingExternal){state=pendingExternal;pendingExternal=null;render();}});
+dialog.addEventListener('close',()=>{taskImport=null;if(pendingExternal){state=pendingExternal;pendingExternal=null;render();}});
 window.addEventListener('storage',event=>{
   if(event.key!==KEY||!event.newValue)return;
   try{const incoming=validateState(JSON.parse(event.newValue));if(dialog.open){pendingExternal=incoming;document.querySelector('#form-error').textContent='另一个页面已更新数据。请先取消并重新打开编辑。';}else{state=incoming;render();}}catch{toast('另一个页面的数据未能加载，请先导出备份。');}
