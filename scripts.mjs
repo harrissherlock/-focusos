@@ -1,5 +1,40 @@
-import {cp,mkdir,readFile,rm} from 'node:fs/promises';
-import {createServer} from 'node:http';
-import {resolve,extname} from 'node:path';
-if(process.argv[2]==='build'){await rm('dist',{recursive:true,force:true});await mkdir('dist',{recursive:true});await cp('src','dist',{recursive:true});console.log('Built dist/');}
-else {const args=process.argv.slice(3);const port=Number(args[args.indexOf('--port')+1])||Number(process.env.PORT)||3000;const root=resolve('src');createServer(async(req,res)=>{try{const path=resolve(root,'.'+decodeURIComponent(new URL(req.url,'http://localhost').pathname === '/'?'/index.html':new URL(req.url,'http://localhost').pathname));if(!path.startsWith(root+'/')){res.writeHead(403).end();return;}const data=await readFile(path);res.setHeader('Content-Type',({'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'})[extname(path)]||'application/octet-stream');res.end(data);}catch{res.writeHead(404).end('Not found');}}).listen(port,'0.0.0.0',()=>console.log(`http://localhost:${port}`));}
+import { cp, mkdir, readFile, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { extname, resolve, sep } from 'node:path';
+import { Readable } from 'node:stream';
+import { assistantRequest } from './api/assistant.js';
+
+if (process.argv[2] === 'build') {
+  await rm('dist', { recursive: true, force: true });
+  await mkdir('dist', { recursive: true });
+  await cp('src', 'dist', { recursive: true });
+  console.log('Built dist/');
+} else {
+  const args = process.argv.slice(3);
+  const port = Number(args[args.indexOf('--port') + 1]) || Number(process.env.PORT) || 3000;
+  const root = resolve('src');
+  const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
+  createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
+      if (url.pathname === '/api/assistant') {
+        const method = req.method;
+        const init = { method, headers: req.headers };
+        if (!['GET', 'HEAD'].includes(method)) Object.assign(init, { body: Readable.toWeb(req), duplex: 'half' });
+        const loopback = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
+        const localHost = ['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname);
+        const reply = await assistantRequest(new Request(url, init), { allowWithoutToken: loopback && localHost });
+        res.writeHead(reply.status, Object.fromEntries(reply.headers));
+        res.end(Buffer.from(await reply.arrayBuffer()));
+        return;
+      }
+      const path = resolve(root, '.' + decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
+      if (!path.startsWith(root + sep)) { res.writeHead(403).end(); return; }
+      const data = await readFile(path);
+      res.setHeader('Content-Type', types[extname(path)] || 'application/octet-stream');
+      res.end(data);
+    } catch {
+      res.writeHead(404).end();
+    }
+  }).listen(port, '0.0.0.0', () => console.log(`http://localhost:${port}`));
+}

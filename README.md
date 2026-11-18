@@ -19,7 +19,7 @@ npm test
 npm run build
 ```
 
-The production output is `dist/`. Vercel uses the tracked static build configuration. GitHub Actions runs syntax checks, model/local-file tests and the production build.
+The production output is `dist/`. Vercel deploys the static interface together with the AI API route. GitHub Actions runs syntax checks, model/local-file tests and the production build.
 
 ## Features
 
@@ -37,6 +37,21 @@ The production output is `dist/`. Vercel uses the tracked static build configura
 - Editable display name, browser-local data, ten local backup snapshots, JSON transfer and legacy-data preservation.
 - Read-only local Obsidian indexing, Markdown preview, full-text search, note associations, rename matching and Obsidian URI links.
 - Local project directory association without enumerating or reading its files; manually recorded Windows paths can be copied to Explorer.
+
+## AI assistant
+
+Choose **AI 助手** in the sidebar. Select a date or scope and review the listed records before sending a question. The assistant uses task titles, status, dates and progress in that scope to answer questions or draft suggestions. Obsidian content, project paths, task descriptions and backups stay in the browser. Model replies are shown for review in the assistant panel.
+
+Configure at least one provider on the server. For local use on Windows PowerShell, set the key in the terminal that starts FocusOS.
+
+```powershell
+$env:DEEPSEEK_API_KEY = "<your DeepSeek API key>"
+npm run dev
+```
+
+For OpenAI, set `OPENAI_API_KEY` instead. Defaults are `gpt-5.4-mini` for OpenAI and `deepseek-flash` for DeepSeek. Set `OPENAI_MODEL` or `DEEPSEEK_MODEL` to choose another compatible text model. Keep provider keys in the server environment. A local instance opened via `localhost` can use the API directly. For Vercel or access from another device, also configure `FOCUSOS_AI_ACCESS_TOKEN` as a separate private access token and enter it in the assistant form. On Vercel, apply the environment variables to the relevant deployment environment and redeploy.
+
+Each submitted question can incur charges from the selected API provider.
 
 ## Data and file access
 

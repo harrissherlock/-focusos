@@ -3,6 +3,7 @@ import { getAll, put, remove, permission, readMarkdownDirectory, reconcileNotes,
 import { escape as esc, markdown, safeUrl } from './markdown.js';
 import { prepareMonthlyImport, importGroup, importedTaskKeys, dailyTasksFromImport, readDiaryFiles } from './obsidian-tasks.js';
 import { listProjectFolders, childFolderPath, findLinkedProject } from './project-folders.js';
+import { assistantContext, assistantPage, assistantQuestions, assistantScopes } from './assistant.js';
 const KEY = 'focusos.v2';
 let state = emptyState(), loadError = '', storageError = '', lastSaved = '';
 try { const raw = localStorage.getItem(KEY); state = raw ? validateState(JSON.parse(raw)) : migrate(JSON.parse(localStorage.getItem('focusos.v1') || 'null')); }
@@ -12,8 +13,9 @@ let priorityFilter = 'all', bulkScope = '', bulkSelected = new Set(), boardSelec
 let noteQuery = '', selectedNote = '', notes = [], handles = new Map(), backups = [], localWarning = '', busy = false;
 let globalQuery = '', guideKind = '', guidePeriod = '', guideStep = 0, reviewKind = 'month';
 let mode = '', editing = '', confirmAction = null, taskImport = null, projectFolderDraft = null, folderBatchDraft = null;
+const assistant = { scope: 'day', date: dateKey(), provider: '', question: '', token: '', configuration: null, configError: '', busy: false, error: '', result: null };
 const app = document.querySelector('#app'), dialog = document.querySelector('#editor'), form = document.querySelector('#edit-form');
-const nav = [['home', '⌂', '总览'], ['project', '▦', '项目'], ['month', '◫', '月度规划'], ['week', '☷', '每周规划'], ['day', '☑', '今日任务'], ['backlog', '◷', '待办库'], ['inbox', '＋', '收集箱'], ['calendar', '▣', '日程'], ['obsidian', '◇', 'Obsidian'], ['review', '▥', '统计复盘'], ['settings', '⚙', '设置与数据']];
+const nav = [['home', '⌂', '总览'], ['project', '▦', '项目'], ['month', '◫', '月度规划'], ['week', '☷', '每周规划'], ['day', '☑', '今日任务'], ['backlog', '◷', '待办库'], ['inbox', '＋', '收集箱'], ['calendar', '▣', '日程'], ['obsidian', '◇', 'Obsidian'], ['review', '▥', '统计复盘'], ['assistant', '✧', 'AI 助手'], ['settings', '⚙', '设置与数据']];
 const statusText = { active: '进行中', paused: '已暂缓', done: '已完成' };
 function toast(message) { const el = document.querySelector('#toast'); el.textContent = message; el.classList.add('visible'); clearTimeout(toast.timer); toast.timer = setTimeout(() => el.classList.remove('visible'), 4500); }
 function save(next = state) {
@@ -34,7 +36,7 @@ function resetBulkSelection() {
   boardSelected.clear();
   otherSelected.clear();
 }
-function navigate(target) { resetBulkSelection(); history.replaceState(null,'',location.pathname); page = target; selectedEntity = ''; archiveView = false; viewPeriod = period(kinds.includes(page) ? page : 'day'); query = ''; statusFilter = 'all'; priorityFilter = 'all'; parentFilter = ''; render(); }
+function navigate(target) { resetBulkSelection(); history.replaceState(null,'',location.pathname); page = target; selectedEntity = ''; archiveView = false; viewPeriod = period(kinds.includes(page) ? page : 'day'); query = ''; statusFilter = 'all'; priorityFilter = 'all'; parentFilter = ''; render(); if (target === 'assistant') void loadAssistantConfiguration(); }
 async function saveSnapshot(id = uid()) {
   await put('backups', { id, at: new Date().toISOString(), state: structuredClone(state) });
   backups = (await getAll('backups')).sort((a, b) => b.at.localeCompare(a.at));
@@ -390,9 +392,65 @@ function searchPage() {
 function settingsPage() {
   return `<div class="page-heading"><div><h2>设置与数据</h2><p>个人资料、备份与本地访问权限</p></div></div><section class="panel"><div class="panel-head"><h2>个人资料</h2>${button('修改显示名称', 'profile', '', 'pill')}</div><p class="section-copy">当前名称：${esc(state.settings.name || 'weiwei')}</p></section><section class="panel"><h2>数据备份</h2><p class="section-copy">每日首次打开时保存一份本机备份，最多保留十份。备份包含规划和关联信息，不包含笔记正文及目录权限。</p><div class="tool-actions">${button('导出 JSON', 'export', '', 'pill')}${button('导出原始存储', 'export-raw')}${button('导入备份', 'import')}${button('立即备份', 'checkpoint')}</div><input id="import-file" type="file" accept=".json,application/json" hidden>${backups.map(b => `<div class="history-row"><span>${esc(new Date(b.at).toLocaleString('zh-CN'))}</span>${button('恢复', 'restore-backup', b.id)}</div>`).join('')}</section><section class="panel"><h2>提醒与本地访问</h2><div class="tool-actions">${button('启用浏览器通知', 'notification')}${button('清除本地笔记缓存', 'clear-notes')}</div><p class="section-copy">网页关闭期间不会发送系统通知。再次打开时会补算顺延并显示待处理事项。目录连接仅适用于当前设备及网站地址，重新部署的预览地址可能需要重新授权。</p></section>`;
 }
+function renderAssistant() {
+  if (page === 'assistant' && !selectedEntity) render();
+}
+
+async function loadAssistantConfiguration() {
+  try {
+    const response = await fetch('/api/assistant');
+    if (!response.ok) throw new Error('无法读取 AI 服务配置。');
+    const configuration = await response.json();
+    if (!Array.isArray(configuration.providers)) throw new Error('AI 服务配置无效。');
+    assistant.configuration = configuration;
+    assistant.configError = '';
+    if (!configuration.providers.some(item => item.id === assistant.provider && item.configured)) {
+      assistant.provider = configuration.providers.find(item => item.configured)?.id || '';
+    }
+  } catch {
+    assistant.configuration = null;
+    assistant.configError = '无法读取 AI 服务配置，请使用 FocusOS 服务端运行并重新打开此页面。';
+  } finally {
+    renderAssistant();
+  }
+}
+
+async function askAssistant(formElement) {
+  if (assistant.busy) return;
+  const values = new FormData(formElement);
+  assistant.question = String(values.get('question') || '');
+  assistant.token = String(values.get('token') || '');
+  assistant.error = '';
+  assistant.result = null;
+  try {
+    const context = assistantContext(state, assistant.scope, assistant.date);
+    assistant.busy = true;
+    renderAssistant();
+    const headers = { 'Content-Type': 'application/json' };
+    if (assistant.token.trim()) headers.Authorization = 'Bearer ' + assistant.token.trim();
+    const response = await fetch('/api/assistant', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ provider: assistant.provider, question: assistant.question, context }),
+      signal: AbortSignal.timeout(50_000)
+    });
+    const result = await response.json();
+    if (!response.ok || typeof result.answer !== 'string') {
+      assistant.error = typeof result.error === 'string' ? result.error : 'AI 服务没有返回有效回复。';
+    } else {
+      assistant.result = result;
+    }
+  } catch (error) {
+    assistant.error = error.name === 'TimeoutError' ? '查询已超时，请稍后重试。' : '无法完成查询，请检查网络和 AI 服务配置。';
+  } finally {
+    assistant.busy = false;
+    renderAssistant();
+  }
+}
+
 function render() {
   const today = dateKey(), done = state.entities.filter(e => e.kind === 'day' && e.status === 'done' && e.completedAt === today).length;
-  app.innerHTML = `<aside><div class="brand"><div class="avatar">F</div><div class="brand-text"><strong>FocusOS</strong><small>项目与规划工作台</small></div></div><nav>${nav.map(([id, icon, title]) => `<button data-action="nav" data-id="${id}" aria-label="${title}" class="${page === id ? 'active' : ''}"><span>${icon}</span><span class="nav-text">${title}</span></button>`).join('')}</nav><div class="sidebar-foot">${dataStatus()}</div></aside><main><header class="hero"><div><h1>你好，${esc(state.settings?.name || 'weiwei')} ☀</h1><p class="date-line">${new Date().toLocaleDateString('zh-CN', { dateStyle: 'full' })}</p><small>今天已完成 ${done} 项任务 · ${state.inbox.length} 项内容待整理</small></div><div class="header-actions"><form id="global-search"><input name="query" aria-label="全局搜索" placeholder="搜索项目、任务、笔记…" required><button type="submit" aria-label="搜索">⌕</button></form>${button('＋ 快速记录', 'capture', '', 'pill')}</div></header>${loadError || storageError || localWarning ? `<div class="warning" role="alert">${esc(loadError || storageError || localWarning)}</div>` : ''}<div class="content">${selectedEntity ? detail() : page === 'home' ? overview() : kinds.includes(page) ? planPage(page) : page === 'backlog' ? backlogPage() : page === 'inbox' ? inboxPage() : page === 'calendar' ? calendarPage() : page === 'obsidian' ? notesPage() : page === 'review' ? reviewPage() : page === 'search' ? searchPage() : settingsPage()}</div><footer>FocusOS · 项目有方向，行动有记录</footer></main>`;
+  app.innerHTML = `<aside><div class="brand"><div class="avatar">F</div><div class="brand-text"><strong>FocusOS</strong><small>项目与规划工作台</small></div></div><nav>${nav.map(([id, icon, title]) => `<button data-action="nav" data-id="${id}" aria-label="${title}" class="${page === id ? 'active' : ''}"><span>${icon}</span><span class="nav-text">${title}</span></button>`).join('')}</nav><div class="sidebar-foot">${dataStatus()}</div></aside><main><header class="hero"><div><h1>你好，${esc(state.settings?.name || 'weiwei')} ☀</h1><p class="date-line">${new Date().toLocaleDateString('zh-CN', { dateStyle: 'full' })}</p><small>今天已完成 ${done} 项任务 · ${state.inbox.length} 项内容待整理</small></div><div class="header-actions"><form id="global-search"><input name="query" aria-label="全局搜索" placeholder="搜索项目、任务、笔记…" required><button type="submit" aria-label="搜索">⌕</button></form>${button('＋ 快速记录', 'capture', '', 'pill')}</div></header>${loadError || storageError || localWarning ? `<div class="warning" role="alert">${esc(loadError || storageError || localWarning)}</div>` : ''}<div class="content">${selectedEntity ? detail() : page === 'home' ? overview() : kinds.includes(page) ? planPage(page) : page === 'backlog' ? backlogPage() : page === 'inbox' ? inboxPage() : page === 'calendar' ? calendarPage() : page === 'obsidian' ? notesPage() : page === 'review' ? reviewPage() : page === 'assistant' ? assistantPage(state, assistant) : page === 'search' ? searchPage() : settingsPage()}</div><footer>FocusOS · 项目有方向，行动有记录</footer></main>`;
   const bulkToolbar = app.querySelector('.bulk-tools');
   if (bulkToolbar) {
     const items = [...app.querySelectorAll('[data-bulk-id], [data-board-bulk-id], [data-other-id]')];
@@ -802,6 +860,11 @@ app.addEventListener('click', async event => {
       const found = notes.filter(n => !n.missing && n.vaultId === current?.vaultId && (n.path.replace(/\.md$/i, '') === target || n.title === target));
       if (found.length === 1) { selectedNote = found[0].id; render(); } else toast(found.length ? '存在重名笔记，请通过搜索选择完整路径。' : '未找到对应笔记。');
     } else if (action === 'nav') navigate(id);
+    else if (action === 'assistant-example') {
+      assistant.question = assistantQuestions[assistant.scope];
+      const question = app.querySelector('#assistant-form textarea[name="question"]');
+      if (question) { question.value = assistant.question; question.focus(); }
+    }
     else if (action === 'new' || action?.startsWith('new-')) editEntity(id || action.slice(4));
     else if (action === 'daily-layout' && ['board', 'list'].includes(id)) {
       if (save({ ...state, settings: { ...state.settings, dailyLayout: id } })) {
@@ -1069,7 +1132,8 @@ form.addEventListener('submit', async event => {
   } catch (error) { if (dialog.open) document.querySelector('#form-error').textContent = error.message; }
 });
 app.addEventListener('submit', event => {
-  if(event.target.id==='global-search'){event.preventDefault();resetBulkSelection();globalQuery=String(new FormData(event.target).get('query')).trim();page='search';selectedEntity='';render();}
+  if (event.target.id === 'assistant-form') { event.preventDefault(); void askAssistant(event.target); }
+  else if(event.target.id==='global-search'){event.preventDefault();resetBulkSelection();globalQuery=String(new FormData(event.target).get('query')).trim();page='search';selectedEntity='';render();}
   else if (event.target.id === 'filters') { event.preventDefault(); resetBulkSelection(); const data = new FormData(event.target); query = String(data.get('query')); statusFilter = String(data.get('status')); priorityFilter=String(data.get('priority')); parentFilter = String(data.get('project')); render(); }
   else if (event.target.id === 'note-search') { event.preventDefault(); noteQuery = String(new FormData(event.target).get('query')); render(); }
 });
@@ -1078,8 +1142,25 @@ function visibleSelection(field, checked = false) {
   return [...app.querySelectorAll(`input[${selectionFields[field]}]${checked ? ':checked' : ''}`)].map(input => input.dataset[field]);
 }
 
+app.addEventListener('input', event => {
+  const input = event.target;
+  if (input.form?.id === 'assistant-form' && ['question', 'token'].includes(input.name)) {
+    assistant[input.name] = input.value;
+  }
+});
+
 app.addEventListener('change', async event => {
   const el = event.target;
+  if (el.form?.id === 'assistant-form') {
+    if (el.name === 'scope' && Object.hasOwn(assistantScopes, el.value) || el.name === 'date' && validDate(el.value) || el.name === 'provider') {
+      assistant[el.name] = el.value;
+      assistant.result = null;
+      assistant.error = '';
+      renderAssistant();
+      app.querySelector(`#assistant-form [name="${el.name}"]`)?.focus();
+    }
+    return;
+  }
   try {
     const selection = [
       ['otherId', 'otherSelectAll', otherSelected],
