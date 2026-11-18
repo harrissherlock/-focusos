@@ -24,6 +24,9 @@ The production output is `dist/`. Vercel uses the tracked static build configura
 ## Features
 
 - Projects, monthly goals, weekly plans and daily tasks with optional adjacent-level associations.
+- Monthly, weekly and daily items can independently choose a project, while retaining their optional parent planning relationships.
+- Individual and bulk deletion of projects and planning items, with confirmation and cleanup of dependent records. Project removal detaches external direct project references; associated board cards remain independent when a daily task is deleted.
+- Bulk management for daily board cards, backlog entries, inbox records and calendar events.
 - Automatic carry-forward for active unfinished day/week/month items; stable IDs and original-cycle history.
 - Backlog with larger-cycle review dates, grouped suspension, retained child subtrees and selective restoration.
 - Project plans, weighted milestones, manual progress, editable progress logs and archive/restore.
