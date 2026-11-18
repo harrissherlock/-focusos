@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyState, upsert, rollForward, resume, validateState } from '../src/domain.js';
-import { monthlyNote, parseMonthlyTasks, prepareMonthlyImport, dailyTasksFromImport } from '../src/obsidian-tasks.js';
+import { monthlyNote, parseMonthlyTasks, prepareMonthlyImport, dailyTasksFromImport, readDiaryFiles, importGroup } from '../src/obsidian-tasks.js';
 
 const sample = [
   '---', 'tags: daily', '---',
@@ -56,12 +56,13 @@ test('dated groups preserve ranges, checkboxes and text formatting safely', () =
   ]);
 });
 
-test('invalid dates and undated tasks are reported without inheriting a date', () => {
+test('invalid date groups warn and remain unassigned without inheriting a date', () => {
   const note = monthlyNote('2025/February.md');
   const text = '## 28/2\n- [X] 有效\n## 29/2\n- [x] 无效\n### 其他记录\n- [ ] 无日期';
   const found = parseMonthlyTasks(text, note);
-  assert.equal(found.tasks.length, 1);
-  assert.equal(found.warnings.length, 2);
+  assert.equal(found.tasks.length, 3);
+  assert.deepEqual(found.tasks.map(task => task.start), ['2025-02-28', '', '']);
+  assert.equal(found.warnings.length, 1);
   const crossYear = parseMonthlyTasks('## 31/12 - 1/1\n- [ ] 跨年任务', monthlyNote('2025/December.md'));
   assert.equal(crossYear.tasks[0].end, '2026-01-01');
 });
@@ -101,4 +102,71 @@ test('re-import skips the same source even after reordering, edits in FocusOS or
   const additions = dailyTasksFromImport(state, next.entries, 'today', '2026-11-18');
   assert.deepEqual(additions.map(e => e.title), ['新事项']);
   assert.equal(state.entities.find(e => e.title === '更新后的标题').status, 'done');
+});
+
+test('selecting diary reads English month files across years and skips attachments', async () => {
+  const forbidden = () => assert.fail('opened an unrelated directory or file');
+  const directory = (name, entries) => ({ name, kind: 'directory', async *entries() { yield* entries; } });
+  const month = (name, source) => ({ kind: 'file', getFile: async () => file(name, source) });
+  const year2025 = directory('2025', [
+    ['December.md', month('December.md', '- **周一（1/12）**\n- [x] 回顾项目')],
+    ['notes.md', { kind: 'file', getFile: forbidden }]
+  ]);
+  const year2026 = directory('2026', [
+    ['November.md', month('November.md', '- **周日（1/11）**\n- [ ] 整理论文')],
+    ['attachments', { kind: 'directory', entries: forbidden }]
+  ]);
+  const root = directory('diary', [
+    ['2025', year2025], ['2026', year2026], ['templates', { kind: 'directory', entries: forbidden }]
+  ]);
+  const result = await prepareMonthlyImport(await readDiaryFiles(root));
+  assert.deepEqual(result.entries.map(row => [row.start, row.path, row.done]), [
+    ['2026-11-01', 'diary/2026/November.md', false],
+    ['2025-12-01', 'diary/2025/December.md', true]
+  ]);
+  const oneYear = await prepareMonthlyImport(await readDiaryFiles(year2026));
+  assert.equal(oneYear.entries[0].path, '2026/November.md');
+  assert.equal(oneYear.entries[0].key, result.entries[0].key);
+});
+
+test('preserves source links, indented notes and undated checkboxes in a diary month', async () => {
+  const markdown = [
+    '---',
+    '- [x] 学习工具',
+    '[参考教程](https://example.com/tutorial)',
+    '- [ ] 收集资料',
+    '---',
+    '- **周日（1/11）**',
+    '- [ ] [论文修改](https://example.com/draft)',
+    '  继续整理以前的内容',
+    '- [x] 协作记录',
+    '[外部笔记](https://example.com/guide)',
+    '[另一条说明](https://example.com/extra)',
+    '---',
+    '•周一（2/11）',
+    '- [x] 回学校'
+  ].join('\n');
+  const { entries, warnings } = await prepareMonthlyImport([file('November.md', markdown, 'diary/2026/November.md')]);
+  const byTitle = Object.fromEntries(entries.map(entry => [entry.title, entry]));
+  assert.equal(warnings.length, 0);
+  assert.equal(byTitle.学习工具.start, '');
+  assert.equal(byTitle.学习工具.line, 2);
+  assert.equal(byTitle.学习工具.notes, '[参考教程](https://example.com/tutorial)');
+  assert.equal(byTitle.收集资料.notes, '');
+  assert.equal(byTitle.论文修改.notes, '[论文修改](https://example.com/draft)\n继续整理以前的内容');
+  assert.equal(byTitle.协作记录.notes, '[外部笔记](https://example.com/guide)\n[另一条说明](https://example.com/extra)');
+  assert.equal(byTitle.回学校.start, '2026-11-02');
+
+  const state = emptyState(), today = '2026-11-18';
+  assert.equal(importGroup(byTitle.学习工具, today), 'undated');
+  assert.throws(() => dailyTasksFromImport(state, entries, 'backlog', today), /无日期任务/);
+  const imported = dailyTasksFromImport(state, entries, 'backlog', today, '2026-11-01');
+  state.entities.push(...imported);
+  const restored = validateState(JSON.parse(JSON.stringify(state)));
+  const undatedDone = restored.entities.find(e => e.title === '学习工具');
+  assert.equal(undatedDone.completedAt, '2026-11-01');
+  assert.equal(undatedDone.obsidianTask.start, '');
+  assert.equal(undatedDone.notes, '[参考教程](https://example.com/tutorial)');
+  assert.equal(restored.entities.find(e => e.title === '收集资料').status, 'paused');
+  assert.deepEqual(dailyTasksFromImport(restored, entries, 'backlog', today, '2026-11-02'), []);
 });

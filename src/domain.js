@@ -168,8 +168,10 @@ export function validateState(value) {
     if(e.completedAt&&!validDate(e.completedAt))throw new Error('完成日期无效');
     if (e.obsidianTask) {
       const { key, path, start, end } = e.obsidianTask;
+      const hasSourceDates = validDate(start) && validDate(end) && start <= end;
+      const hasNoSourceDate = start === '' && end === '';
       if (e.kind !== 'day' || typeof key !== 'string' || !/^[a-f0-9]{64}$/.test(key) ||
-          typeof path !== 'string' || !path || !validDate(start) || !validDate(end) || start > end) {
+          typeof path !== 'string' || !path || !(hasSourceDates || hasNoSourceDate)) {
         throw new Error('Obsidian 任务来源无效');
       }
     }

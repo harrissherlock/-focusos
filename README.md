@@ -47,9 +47,9 @@ Project directory association stores a handle and folder label without inspectin
 
 ### Import Obsidian daily tasks
 
-Open **从 Obsidian 导入** on the daily task page or **导入每日任务** on the Obsidian page. Choose a task folder with year subdirectories such as `2026/November.md`, or select monthly Markdown files such as `2026-11.md`. Enter the source year for standalone files named only by month.
+Open **从 Obsidian 导入** on the daily task page or **导入每日任务** on the Obsidian page. Choose a diary folder with year subdirectories such as `diary/2026/November.md`, choose an individual year folder, or select monthly Markdown files such as `2026-11.md`. Only monthly files directly inside year folders are read through the diary picker. Enter the source year for standalone files named only by month.
 
-The preview reads dated groups such as `周五（13/11）` and `周六-周日（14-15/11）` with ordinary Markdown checkboxes. Completed tasks use the first date in the group as the completion date. Select older open tasks to put them in the backlog or schedule them for today. To review imported history, jump to any date on the daily task page.
+The preview reads dated groups such as `周五（13/11）` and `周六-周日（14-15/11）` with ordinary Markdown checkboxes. Adjacent reference links and indented continuation lines become task notes. Undated tasks can be selected and assigned a date in the preview. Completed tasks use the first date in the group as the completion date. Select older open tasks to put them in the backlog or schedule them for today. To review imported history, jump to any date on the daily task page.
 
 Import reads the selected files locally and adds only selected records. Re-importing the same monthly filename, date group and task text skips records already imported. Changes to the source date or title are treated as new records. The original Markdown stays in Obsidian.
 
