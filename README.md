@@ -27,7 +27,7 @@ The production output is `dist/`. Vercel uses the tracked static build configura
 - Automatic carry-forward for active unfinished day/week/month items; stable IDs and original-cycle history.
 - Backlog with larger-cycle review dates, grouped suspension, retained child subtrees and selective restoration.
 - Project plans, weighted milestones, manual progress, editable progress logs and archive/restore.
-- Daily step checklists; manual overall completion; priority, project and status filtering.
+- Daily task board with To do, In progress, Waiting and Done columns, drag-and-drop or status menus, and a list view. Unfinished tasks retain their board column when they roll forward. Daily step checklists and priority, project and status filters.
 - Global search across planning records, inbox, schedules and locally indexed Markdown.
 - Calendar, events, optional reminders and a quick inbox that converts into planning records.
 - Period reports, current project progress and actual-completion-date statistics.

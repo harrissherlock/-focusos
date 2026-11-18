@@ -1,5 +1,15 @@
 export const kinds = ['project', 'month', 'week', 'day'];
 export const labels = { project: '项目', month: '月度目标', week: '每周计划', day: '每日任务' };
+export const dailyColumns = [
+  ['todo', '待开始'], ['doing', '进行中'], ['waiting', '等待中'], ['done', '已完成']
+];
+const workingDailyColumns = dailyColumns.slice(0, 3).map(([id]) => id);
+
+export function dailyStage(task) {
+  if (task.status === 'paused' || task.status === 'done') return task.status;
+  return task.dayStage || 'todo';
+}
+
 export const uid = () => crypto.randomUUID();
 export function dateKey(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -61,6 +71,9 @@ export function validateEntity(s, input, today = dateKey()) {
   if(typeof e.notes!=='string')throw new Error('说明内容无效');
   if (!e.title || e.title.length > 200 || !kinds.includes(e.kind)) throw new Error('请填写标题并选择有效类型');
   if (!['active', 'paused', 'done'].includes(e.status)) throw new Error('状态无效');
+  if (e.dayStage != null && (e.kind !== 'day' || !workingDailyColumns.includes(e.dayStage))) {
+    throw new Error('每日任务看板状态无效');
+  }
   if (e.parentId) {
     const parent = s.entities.find(x => x.id === e.parentId);
     if (!parent || kinds.indexOf(parent.kind) !== kinds.indexOf(e.kind) - 1 || parent.id === e.id) throw new Error('请选择上一级关联事项');
@@ -99,6 +112,23 @@ export function setDone(s, id, done, today = dateKey()) {
   log(s, id, done ? `完成：${e.title}` : `重新开始：${e.title}`, 'status');
   if (!done) rollForward(s, today);
 }
+export function moveDailyTask(s, id, target, today = dateKey()) {
+  const task = s.entities.find(e => e.id === id);
+  if (!task || task.kind !== 'day' || task.period !== today || task.archived || task.status === 'paused') {
+    throw new Error('只有今日任务可以移动，暂缓和归档的任务需要先恢复。');
+  }
+  if (!dailyColumns.some(([stage]) => stage === target)) throw new Error('看板状态无效');
+  const from = dailyStage(task);
+  if (from === target) return false;
+  if (target === 'done') setDone(s, id, true, today);
+  else {
+    if (from === 'done') setDone(s, id, false, today);
+    task.dayStage = target;
+    task.history.push({ action: 'day-stage', fromStage: from, toStage: target, at: today, period: today });
+  }
+  return true;
+}
+
 export function suspend(s, id, keepIds = [], today = dateKey()) {
   const root = s.entities.find(e => e.id === id); if (!root) throw new Error('事项不存在');
   const kept = new Set(keepIds);
