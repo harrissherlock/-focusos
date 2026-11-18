@@ -179,17 +179,18 @@ export function withoutDailyTask(state, id) {
 }
 
 export function withoutEntities(state, ids) {
-  const selected = new Set(ids);
-  for (const id of selected) {
+  const removed = new Set(ids);
+  for (const id of removed) {
     if (!state.entities.some(item => item.id === id)) throw new Error('存在无效事项');
   }
-  const removed = new Set(selected);
-  for (const id of selected) for (const child of descendants(state, id)) removed.add(child.id);
-  const removedProjects = new Set(state.entities.filter(item => removed.has(item.id) && item.kind === 'project').map(item => item.id));
   return {
     ...state,
-    entities: state.entities.filter(item => !removed.has(item.id)).map(item =>
-      removedProjects.has(item.projectId) ? { ...item, projectId: '' } : item),
+    entities: state.entities.filter(item => !removed.has(item.id)).map(item => ({
+      ...item,
+      ...(removed.has(item.parentId) ? { parentId: '' } : {}),
+      ...(removed.has(item.projectId) ? { projectId: '' } : {}),
+      ...(removed.has(item.suspendedBy) ? { suspendedBy: '' } : {})
+    })),
     boardTasks: (state.boardTasks || []).map(task =>
       removed.has(task.dailyTaskId) ? { ...task, dailyTaskId: '' } : task),
     links: state.links.filter(link => !removed.has(link.entityId)),

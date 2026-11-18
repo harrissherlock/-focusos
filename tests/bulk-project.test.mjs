@@ -17,7 +17,7 @@ test('month, week and day can independently select a project', () => {
  assert.throws(()=>upsert(s,{id:'bad',kind:'day',title:'Bad',projectId:'missing'}),/关联项目/);
 });
 
-test('deleting one project cleans descendants, detaches external direct links and keeps board cards',()=>{
+test('deleting a project detaches links and retains the rest of the plan',()=>{
  const s=emptyState();
  upsert(s,{id:'p1',kind:'project',title:'One'});
  upsert(s,{id:'p2',kind:'project',title:'Two'});
@@ -29,13 +29,15 @@ test('deleting one project cleans descendants, detaches external direct links an
  s.links=[{id:'l1',entityId:'d1',noteId:'n1',vaultId:'v1',path:'note.md'}];
  s.logs=[{id:'log1',entityId:'w1',text:'Progress',at:'2026-11-18'}];
  const next=withoutEntities(s,['p1']);
- assert.deepEqual(next.entities.map(e=>e.id),['p2','d2']);
- assert.equal(next.entities[1].projectId,'');
- assert.equal(next.boardTasks[0].dailyTaskId,'');
- assert.equal(next.links.length,0);
- assert.equal(next.logs.length,0);
+ assert.deepEqual(next.entities.map(e=>e.id),['p2','m1','w1','d1','d2']);
+ assert.equal(next.entities.find(e=>e.id==='m1').parentId,'');
+ assert.equal(next.entities.find(e=>e.id==='w1').parentId,'m1');
+ assert.equal(next.entities.find(e=>e.id==='d2').projectId,'');
+ assert.equal(next.boardTasks[0].dailyTaskId,'d1');
+ assert.equal(next.links.length,1);
+ assert.equal(next.logs.length,1);
  assert.equal(s.entities.length,6);
- assert.equal(validateState(next).entities.length,2);
+ assert.equal(validateState(next).entities.length,5);
 });
 
 test('bulk deletion removes overlapping parent and child exactly once',()=>{
@@ -43,6 +45,8 @@ test('bulk deletion removes overlapping parent and child exactly once',()=>{
  upsert(s,{id:'p',kind:'project',title:'Project'});
  upsert(s,{id:'m',kind:'month',title:'Goal',parentId:'p'},'2026-11-18');
  upsert(s,{id:'w',kind:'week',title:'Plan',parentId:'m'},'2026-11-18');
- assert.equal(withoutEntities(s,['p','m']).entities.length,0);
+ const next = withoutEntities(s,['p','m']);
+ assert.deepEqual(next.entities.map(e=>[e.id,e.parentId]), [['w','']]);
+ assert.equal(validateState(next).entities.length,1);
  assert.throws(()=>withoutEntities(s,['missing']),/无效事项/);
 });
