@@ -120,7 +120,7 @@ export function boardTaskContext(state, dailyTaskId) {
   const daily = state.entities.find(e => e.kind === 'day' && e.id === dailyTaskId);
   const week = daily && state.entities.find(e => e.kind === 'week' && e.id === daily.parentId);
   const month = week && state.entities.find(e => e.kind === 'month' && e.id === week.parentId);
-  const project = month && state.entities.find(e => e.kind === 'project' && e.id === month.parentId);
+  const project = daily ? projectOf(state, daily) : null;
   return { daily, week, month, project };
 }
 
