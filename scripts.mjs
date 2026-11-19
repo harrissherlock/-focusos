@@ -1,9 +1,13 @@
 import { cp, mkdir, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { extname, resolve, sep } from 'node:path';
+import { homedir } from 'node:os';
+import { extname, join, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { assistantRequest } from './api/assistant.js';
 import { changeLocalAssistantKey, isDirectLocalRequest, localKeyStore } from './server/assistant-keys.js';
+
+import { workspaceStore, workspaceSyncRequest } from './server/workspace-sync.js';
+import { windowsReminderStore, windowsReminderRequest } from './server/windows-reminders.js';
 
 if (process.argv[2] === 'build') {
   await rm('dist', { recursive: true, force: true });
@@ -15,11 +19,16 @@ if (process.argv[2] === 'build') {
   const port = Number(args[args.indexOf('--port') + 1]) || Number(process.env.PORT) || 3000;
   const root = resolve('src');
   const keyStore = localKeyStore();
+  const syncStore = workspaceStore(process.env.FOCUSOS_SYNC_DIR || (process.platform === 'win32'
+    ? join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'FocusOS', 'workspace')
+    : join(homedir(), '.local', 'share', 'focusos', 'workspace')));
+  const reminderStore = windowsReminderStore();
+  const apiRoutes = ['/api/assistant', '/api/assistant/key', '/api/workspace-sync', '/api/windows-reminders'];
   const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
   createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
-      if (url.pathname === '/api/assistant' || url.pathname === '/api/assistant/key') {
+      if (apiRoutes.includes(url.pathname)) {
         const method = req.method;
         const init = { method, headers: req.headers };
         if (!['GET', 'HEAD'].includes(method)) Object.assign(init, { body: Readable.toWeb(req), duplex: 'half' });
@@ -29,11 +38,14 @@ if (process.argv[2] === 'build') {
         const direct = isDirectLocalRequest(req, url);
         let reply;
         try {
-          reply = url.pathname === '/api/assistant/key'
-            ? await changeLocalAssistantKey(request, { store: keyStore, direct })
-            : await assistantRequest(request, { allowWithoutToken: loopback && localHost, localKeys: direct ? await keyStore.read() : null });
+          if (url.pathname === '/api/workspace-sync') reply = await workspaceSyncRequest(request, { store: syncStore, token: process.env.FOCUSOS_SYNC_TOKEN });
+          else if (url.pathname === '/api/windows-reminders') reply = await windowsReminderRequest(request, { store: reminderStore, direct });
+          else if (url.pathname === '/api/assistant/key') reply = await changeLocalAssistantKey(request, { store: keyStore, direct });
+          else reply = await assistantRequest(request, { allowWithoutToken: loopback && localHost, localKeys: direct ? await keyStore.read() : null });
         } catch {
-          reply = Response.json({ error: '无法读取本机 AI 设置。' }, { status: 500, headers: { 'Cache-Control': 'no-store' } });
+          const headers = { 'Cache-Control': 'no-store' };
+          if (url.pathname === '/api/workspace-sync') headers['Access-Control-Allow-Origin'] = '*';
+          reply = Response.json({ error: '无法读取或保存服务数据。' }, { status: 500, headers });
         }
         res.writeHead(reply.status, Object.fromEntries(reply.headers));
         res.end(Buffer.from(await reply.arrayBuffer()));

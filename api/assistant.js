@@ -48,8 +48,8 @@ function json(value, status = 200, headers = {}) {
 }
 const fail = (status, message) => json({ error: message }, status);
 
-export async function readPayload(request) {
-  if (!request.body || Number(request.headers.get('content-length')) > limit) return null;
+export async function readPayload(request, maximum = limit) {
+  if (!request.body || Number(request.headers.get('content-length')) > maximum) return null;
   const reader = request.body.getReader();
   const decoder = new TextDecoder();
   let text = '', bytes = 0;
@@ -58,7 +58,7 @@ export async function readPayload(request) {
       const { done, value } = await reader.read();
       if (done) return JSON.parse(text + decoder.decode());
       bytes += value.byteLength;
-      if (bytes > limit) {
+      if (bytes > maximum) {
         void reader.cancel().catch(() => {});
         return null;
       }

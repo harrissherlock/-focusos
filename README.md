@@ -69,3 +69,9 @@ Import reads the selected files locally and adds only selected records. Re-impor
 Carry-forward runs at startup and when the date changes while the page is open. Closed periods are processed on the next opening. System notifications require permission and an open page. Cloud synchronization, background push and NAS services are not configured. The AI assistant remains a later phase.
 
 See [implementation ledger](docs/IMPLEMENTATION_LEDGER.md) for scope and verification details.
+
+## Ideas, desktop reminders, and synchronization
+
+- Open **灵感** to record an idea, or choose **记录灵感** from a project's or task's detail page. An idea can stand on its own or link to a project, monthly goal, weekly plan, or daily task.
+- On Windows, open the locally running app at `http://localhost:3000` and enable **设置与数据 → Windows 桌面提醒**. FocusOS registers upcoming task reminders and calendar events with Windows Task Scheduler. At the scheduled time, Windows starts a short-lived process that shows the notification. Windows needs a signed-in user session and permission to display notifications. A sleeping computer is left asleep. Windows can deliver pending reminders after the computer becomes available or the user signs in again, within the 14-day reminder window.
+- To sync between devices, run the Node server on a device you control with `FOCUSOS_SYNC_TOKEN` set to a long, random shared secret. Set `FOCUSOS_SYNC_DIR` to a persistent local directory if you want to choose the location of the 30 most recent versions. Serve the app over HTTPS when connecting from another machine. In **设置与数据 → 多设备同步**, enter the server address and the shared secret once for each browser. The app checks for updates when opened, brought to the foreground, or changed. Use **历史版本** to publish an earlier version as the newest version across devices. Local folder paths, Obsidian associations and permissions, and AI credentials stay on each device.

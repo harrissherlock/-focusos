@@ -1,9 +1,10 @@
-import { kinds, labels, uid, dateKey, validateEntity, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, dayTaskOverview, scheduleTaskReminder, dueTaskReminders, validDate, planningOverview, finishPlanning, reviewOverview, reviewDraft, savePeriodReview, boardColumns, boardTaskContext, saveBoardTask, moveBoardTask, withoutBoardTask, withoutEntities } from './domain.js';
+import { kinds, labels, uid, dateKey, validateEntity, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, dayTaskOverview, scheduleTaskReminder, dueTaskReminders, saveInspiration, validDate, planningOverview, finishPlanning, reviewOverview, reviewDraft, savePeriodReview, boardColumns, boardTaskContext, saveBoardTask, moveBoardTask, withoutBoardTask, withoutEntities } from './domain.js';
 import { getAll, put, remove, permission, readMarkdownDirectory, reconcileNotes, obsidianUri, updateProjectHandles } from './local.js';
 import { escape as esc, markdown, safeUrl } from './markdown.js';
 import { prepareMonthlyImport, importGroup, importedTaskKeys, dailyTasksFromImport, readDiaryFiles } from './obsidian-tasks.js';
 import { listProjectFolders, childFolderPath, findLinkedProject } from './project-folders.js';
 import { assistantContext, assistantPage, assistantQuestions, assistantScopes, assistantIntents, reminderCandidates } from './assistant.js';
+import { workspaceServices } from './workspace-services.js';
 const KEY = 'focusos.v2';
 let state = emptyState(), loadError = '', storageError = '', lastSaved = '';
 try { const raw = localStorage.getItem(KEY); state = raw ? validateState(JSON.parse(raw)) : migrate(JSON.parse(localStorage.getItem('focusos.v1') || 'null')); }
@@ -15,12 +16,26 @@ let globalQuery = '', guideKind = '', guidePeriod = '', guideStep = 0, reviewKin
 let mode = '', editing = '', confirmAction = null, taskImport = null, projectFolderDraft = null, folderBatchDraft = null;
 const assistant = { intent: 'query', scope: 'day', date: dateKey(), provider: '', question: '', token: '', configuration: null, configError: '', busy: false, error: '', result: null };
 const app = document.querySelector('#app'), dialog = document.querySelector('#editor'), form = document.querySelector('#edit-form');
-const nav = [['home', '⌂', '总览'], ['project', '▦', '项目'], ['month', '◫', '月度规划'], ['week', '☷', '每周规划'], ['day', '☑', '今日任务'], ['backlog', '◷', '待办库'], ['inbox', '＋', '收集箱'], ['calendar', '▣', '日程'], ['obsidian', '◇', 'Obsidian'], ['review', '▥', '统计复盘'], ['assistant', '✧', 'AI 助手'], ['settings', '⚙', '设置与数据']];
+const nav = [['home', '⌂', '总览'], ['project', '▦', '项目'], ['month', '◫', '月度规划'], ['week', '☷', '每周规划'], ['day', '☑', '今日任务'], ['backlog', '◷', '待办库'], ['inbox', '＋', '收集箱'], ['inspiration', '✦', '灵感'], ['calendar', '▣', '日程'], ['obsidian', '◇', 'Obsidian'], ['review', '▥', '统计复盘'], ['assistant', '✧', 'AI 助手'], ['settings', '⚙', '设置与数据']];
+const services = workspaceServices({
+  getState: () => state,
+  apply: next => save(next, false),
+  backup: () => saveSnapshot(),
+  change: () => {
+    if (!dialog.open && (page === 'settings' || workspaceChanged)) render();
+    workspaceChanged = false;
+  },
+  canApply: () => !dialog.open && !loadError && !storageError
+});
+let workspaceChanged = false;
 const statusText = { active: '进行中', paused: '已暂缓', done: '已完成' };
 function toast(message) { const el = document.querySelector('#toast'); el.textContent = message; el.classList.add('visible'); clearTimeout(toast.timer); toast.timer = setTimeout(() => el.classList.remove('visible'), 4500); }
-function save(next = state) {
+function save(next = state, queueServices = true) {
   if (loadError) { toast(loadError); return false; }
-  try { localStorage.setItem(KEY, JSON.stringify(next)); state = next; lastSaved = new Date().toLocaleTimeString('zh-CN'); storageError = ''; return true; }
+  try { localStorage.setItem(KEY, JSON.stringify(next)); state = next; lastSaved = new Date().toLocaleTimeString('zh-CN'); storageError = '';
+    if (queueServices) { services.scheduleSync(); services.scheduleReminders(); }
+    else workspaceChanged = true;
+    return true; }
   catch { storageError = '更改尚未写入浏览器，请立即导出备份。'; toast(storageError); return false; }
 }
 function commit(message = '') { const ok = save(); render(); if (message && ok) toast(message); }
@@ -275,7 +290,7 @@ function detail() {
   const e = entity(selectedEntity); if (!e) { selectedEntity = ''; return overview(); }
   const p = progress(state, e), childKind = kinds[kinds.indexOf(e.kind) + 1];
   const associated = state.links.filter(l => l.entityId === e.id);
-  return `<div class="page-heading"><div><p>${labels[e.kind]}详情</p><h2>${esc(e.title)}</h2></div><div class="tool-actions">${button('返回列表', 'back')}${button('复制事项链接', 'copy-link', e.id)}${button('编辑', 'edit', e.id, 'pill')}${button(e.kind === 'project' ? '删除项目' : '删除任务', 'delete-entity', e.id, 'text-button danger-button')}</div></div><div class="two-columns"><section class="panel"><div class="status-line"><span class="badge">${itemStatus(e)}</span>${e.kind !== 'day' || e.steps?.length ? `<b>${p.percent}%</b><span>${p.label}</span>` : ''}</div>${e.obsidianTask && e.notes ? `<div class="markdown">${markdown(e.notes)}</div>` : e.notes || e.kind !== 'day' ? `<p class="long-text">${esc(e.notes || '添加目标、阶段和预期成果，让规划更清晰。')}</p>` : ''}${e.kind !== 'project' ? `<p class="section-copy">当前周期 ${esc(e.period)} · 原始周期 ${esc(e.originalPeriod)} · 顺延 ${e.rollovers || 0} 次</p>` : ''}${e.kind === 'project' ? projectFolder(e) : taskSource(e)}<div class="tool-actions">${e.status === 'active' ? button('移入待办库', 'pause', e.id) : e.status === 'paused' ? button('重新安排', 'resume', e.id) : ''}${button(e.archived ? '取消归档' : '归档事项', 'archive', e.id)}</div></section><section class="panel"><div class="panel-head"><h2>关联笔记</h2>${button('＋ 关联', 'link-note', e.id, 'pill')}</div>${associated.map(l => { const n = notes.find(n => n.id === l.noteId); return `<div class="note-association">${button(esc(n?.title || l.path || '关联笔记'), 'note', l.noteId)}<small>${n?.missing ? '文件缺失，请重新关联' : esc(n?.path || l.path || '索引尚未加载')}</small>${button('解除', 'unlink-note', l.id)}</div>`; }).join('') || empty('可关联 Obsidian 中的项目文档。')}</section></div>${e.kind === 'project' ? `<section class="panel"><div class="panel-head"><h2>阶段与里程碑</h2>${button('＋ 里程碑', 'milestone', e.id, 'pill')}</div>${(e.milestones || []).map(m => `<div class="milestone"><input type="checkbox" data-milestone="${m.id}" data-parent="${e.id}" aria-label="完成里程碑 ${esc(m.title)}" ${m.done ? 'checked' : ''}><div><strong>${esc(m.title)}</strong><small>${esc(m.date || '未设置日期')} · 权重 ${m.weight}</small></div>${button('编辑', 'edit-milestone', m.id)}${button('删除', 'delete-milestone', m.id)}</div>`).join('') || empty('为重要阶段设置里程碑，可根据权重计算项目进度。')}</section>` : ''}${e.kind==='day'&&e.steps?.length?`<section class="panel"><h2>任务步骤</h2>${e.steps.map(step=>`<label class="inline-check"><input type="checkbox" data-step="${step.id}" data-owner="${e.id}" aria-label="完成步骤 ${esc(step.title)}" ${step.done?'checked':''}>${esc(step.title)}</label>`).join('')}</section>`:''}${childKind ? `<section class="panel"><div class="panel-head"><h2>关联${labels[childKind]}</h2>${button('＋ 创建', 'child', e.id, 'pill')}</div><div class="work-grid">${children(state, e.id).map(e => card(e)).join('')}</div>${!children(state, e.id).length ? empty('尚未创建下级事项。') : ''}</section>` : ''}${e.kind === 'day' ? boardLinksForDaily(e) : progressHistory(e)}`;
+  return `<div class="page-heading"><div><p>${labels[e.kind]}详情</p><h2>${esc(e.title)}</h2></div><div class="tool-actions">${button('返回列表', 'back')}${button('复制事项链接', 'copy-link', e.id)}${button('编辑', 'edit', e.id, 'pill')}${button(e.kind === 'project' ? '删除项目' : '删除任务', 'delete-entity', e.id, 'text-button danger-button')}</div></div><div class="two-columns"><section class="panel"><div class="status-line"><span class="badge">${itemStatus(e)}</span>${e.kind !== 'day' || e.steps?.length ? `<b>${p.percent}%</b><span>${p.label}</span>` : ''}</div>${e.obsidianTask && e.notes ? `<div class="markdown">${markdown(e.notes)}</div>` : e.notes || e.kind !== 'day' ? `<p class="long-text">${esc(e.notes || '添加目标、阶段和预期成果，让规划更清晰。')}</p>` : ''}${e.kind !== 'project' ? `<p class="section-copy">当前周期 ${esc(e.period)} · 原始周期 ${esc(e.originalPeriod)} · 顺延 ${e.rollovers || 0} 次</p>` : ''}${e.kind === 'project' ? projectFolder(e) : taskSource(e)}<div class="tool-actions">${e.status === 'active' ? button('移入待办库', 'pause', e.id) : e.status === 'paused' ? button('重新安排', 'resume', e.id) : ''}${button(e.archived ? '取消归档' : '归档事项', 'archive', e.id)}</div></section><section class="panel"><div class="panel-head"><h2>关联笔记</h2>${button('＋ 关联', 'link-note', e.id, 'pill')}</div>${associated.map(l => { const n = notes.find(n => n.id === l.noteId); return `<div class="note-association">${button(esc(n?.title || l.path || '关联笔记'), 'note', l.noteId)}<small>${n?.missing ? '文件缺失，请重新关联' : esc(n?.path || l.path || '索引尚未加载')}</small>${button('解除', 'unlink-note', l.id)}</div>`; }).join('') || empty('可关联 Obsidian 中的项目文档。')}</section></div>${e.kind === 'project' ? `<section class="panel"><div class="panel-head"><h2>阶段与里程碑</h2>${button('＋ 里程碑', 'milestone', e.id, 'pill')}</div>${(e.milestones || []).map(m => `<div class="milestone"><input type="checkbox" data-milestone="${m.id}" data-parent="${e.id}" aria-label="完成里程碑 ${esc(m.title)}" ${m.done ? 'checked' : ''}><div><strong>${esc(m.title)}</strong><small>${esc(m.date || '未设置日期')} · 权重 ${m.weight}</small></div>${button('编辑', 'edit-milestone', m.id)}${button('删除', 'delete-milestone', m.id)}</div>`).join('') || empty('为重要阶段设置里程碑，可根据权重计算项目进度。')}</section>` : ''}${e.kind==='day'&&e.steps?.length?`<section class="panel"><h2>任务步骤</h2>${e.steps.map(step=>`<label class="inline-check"><input type="checkbox" data-step="${step.id}" data-owner="${e.id}" aria-label="完成步骤 ${esc(step.title)}" ${step.done?'checked':''}>${esc(step.title)}</label>`).join('')}</section>`:''}${childKind ? `<section class="panel"><div class="panel-head"><h2>关联${labels[childKind]}</h2>${button('＋ 创建', 'child', e.id, 'pill')}</div><div class="work-grid">${children(state, e.id).map(e => card(e)).join('')}</div>${!children(state, e.id).length ? empty('尚未创建下级事项。') : ''}</section>` : ''}${e.kind === 'day' ? boardLinksForDaily(e) : progressHistory(e)}<section class="panel"><div class="panel-head"><h2>关联灵感</h2>${button('＋ 记录灵感', 'idea-new', e.id, 'pill')}</div>${inspirationCards(state.inspirations.filter(idea => idea.entityId === e.id)) || empty('暂无关联灵感。')}</section>`;
 }
 function progressHistory(e) {
   const logs = state.logs.filter(l => l.entityId === e.id || projectOf(state, entity(l.entityId))?.id === e.id).sort((a, b) => b.at.localeCompare(a.at));
@@ -343,6 +358,33 @@ function calendarPage() {
     </div>
     <section class="panel"><h2>本月日程</h2>${simpleBulkTools(events, 'event')}${eventRows(events, bulkScope === 'event')}</section>`;
 }
+function inspirationCards(ideas) {
+  return ideas.map(idea => {
+    const linked = entity(idea.entityId);
+    return `<article class="panel idea-card">
+      <div class="panel-head"><h3>${esc(idea.title)}</h3><div class="tool-actions">${button('编辑', 'idea-edit', idea.id)}${button('删除', 'idea-delete', idea.id, 'text-button danger-button')}</div></div>
+      ${idea.body ? `<p class="long-text">${esc(idea.body)}</p>` : ''}
+      ${linked ? button(esc(labels[linked.kind] + ' · ' + linked.title), 'detail', linked.id) : ''}
+    </article>`;
+  }).join('');
+}
+function inspirationPage() {
+  const rows = [...state.inspirations].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return `<div class="page-heading"><div><h2>灵感</h2></div>${button('＋ 记录灵感', 'idea-new', '', 'pill')}</div>
+    ${inspirationCards(rows) || empty('还没有灵感记录。')}`;
+}
+function inspirationForm(id = '', linkedId = '') {
+  const idea = state.inspirations.find(row => row.id === id);
+  const target = idea?.entityId ?? linkedId;
+  openForm(idea ? '编辑灵感' : '记录灵感', `
+    ${field('标题', 'title', idea?.title || '', 'text', true)}
+    <label>灵感内容<textarea name="body" rows="6" maxlength="10000">${esc(idea?.body || '')}</textarea></label>
+    <label>关联事项（可选）<select name="entityId">
+      ${option('', '独立灵感', target)}
+      ${kinds.map(kind => `<optgroup label="${labels[kind]}">${state.entities.filter(item => item.kind === kind && (!item.archived || item.id === target))
+        .map(item => option(item.id, item.title + (item.period ? ' · ' + item.period : ''), target)).join('')}</optgroup>`).join('')}
+    </select></label>`, 'inspiration', id, '保存灵感');
+}
 function inboxPage() {
   return `<div class="page-heading"><div><h2>快速收集箱</h2><p>先记下来，再决定放入哪一个项目或规划周期。</p></div>${button('＋ 记录', 'capture', '', 'pill')}</div>${simpleBulkTools(state.inbox,'inbox')}${state.inbox.map(i => `<section class="panel inbox-row">${bulkScope === 'inbox' ? `<label class="inline-check"><input type="checkbox" data-other-id="inbox:${i.id}" aria-label="选择收集记录 ${esc(i.title)}" ${otherSelected.has('inbox:' + i.id) ? 'checked' : ''}>选择</label>` : ''}<div><h3>${esc(i.title)}</h3><p>${esc(i.notes || '')}</p></div><div class="tool-actions">${button('整理为事项', 'inbox-convert', i.id)}${button('编辑', 'capture-edit', i.id)}${button('删除', 'inbox-delete', i.id)}</div></section>`).join('') || empty('还没有待整理内容。')}`;
 }
@@ -387,11 +429,34 @@ function reviewForm(suggestion = null, kind = reviewKind, date = viewPeriod) {
 function searchPage() {
   const q=globalQuery.toLowerCase();
   const found=state.entities.filter(e=>(e.title+' '+e.notes).toLowerCase().includes(q));
+  const ideas = state.inspirations.filter(idea => (idea.title + ' ' + idea.body).toLowerCase().includes(q));
   const foundNotes=notes.filter(n=>!n.missing&&(n.title+' '+n.body).toLowerCase().includes(q));
-  return `<div class="page-heading"><div><h2>全局搜索</h2><p>${esc(globalQuery)}</p></div></div><section class="panel"><h2>项目与规划 · ${found.length}</h2><div class="work-grid">${found.map(e => card(e)).join('')}</div></section><section class="panel"><h2>笔记 · ${foundNotes.length}</h2>${foundNotes.map(n=>button(esc(n.path),'note',n.id,'list-link')).join('')||empty('没有匹配笔记。')}</section><section class="panel"><h2>日程</h2>${eventRows(state.events.filter(e=>(e.title+' '+(e.notes||'')).toLowerCase().includes(q)))}</section><section class="panel"><h2>收集箱</h2>${state.inbox.filter(i=>(i.title+' '+i.notes).toLowerCase().includes(q)).map(i=>button(esc(i.title),'capture-edit',i.id,'list-link')).join('')||empty('没有匹配内容。')}</section>`;
+  return `<div class="page-heading"><div><h2>全局搜索</h2><p>${esc(globalQuery)}</p></div></div><section class="panel"><h2>项目与规划 · ${found.length}</h2><div class="work-grid">${found.map(e => card(e)).join('')}</div></section><section class="panel"><h2>笔记 · ${foundNotes.length}</h2>${foundNotes.map(n=>button(esc(n.path),'note',n.id,'list-link')).join('')||empty('没有匹配笔记。')}</section><section class="panel"><h2>日程</h2>${eventRows(state.events.filter(e=>(e.title+' '+(e.notes||'')).toLowerCase().includes(q)))}</section><section class="panel"><h2>收集箱</h2>${state.inbox.filter(i=>(i.title+' '+i.notes).toLowerCase().includes(q)).map(i=>button(esc(i.title),'capture-edit',i.id,'list-link')).join('')||empty('没有匹配内容。')}</section>${ideas.length ? `<section class="panel"><h2>灵感 · ${ideas.length}</h2>${inspirationCards(ideas)}</section>` : ''}`;
+}
+function syncSettings() {
+  const { sync, address } = services;
+  const conflict = sync.conflict;
+  return `<section class="panel"><div class="panel-head"><h2>多设备同步</h2>${button(address ? '更换连接' : '连接同步服务器', 'workspace-connect', '', 'pill')}</div>
+    <p class="section-copy">${address ? esc(address) : '在其他设备连接同一台 FocusOS 服务器，即可共享任务、项目、灵感和复盘。'}</p>
+    ${address ? `<div class="tool-actions">${sync.busy ? '<span role="status">正在同步…</span>' : button('立即同步', 'workspace-sync') + button('断开连接', 'workspace-disconnect')}</div>
+    ${sync.at ? `<p class="section-copy">同步版本时间 ${esc(new Date(sync.at).toLocaleString('zh-CN'))}</p>` : ''}
+    ${sync.error ? `<p class="warning" role="alert">${esc(sync.error)}</p>` : ''}
+    ${conflict ? `<div class="warning"><p>${conflict.entire ? '请选择要保留的版本。' : '以下事项在两台设备上均有更新，请选择采用哪一端的更改。'}</p>
+      ${conflict.rows.length ? `<ul>${conflict.rows.slice(0, 8).map(row => `<li>${esc(row.title)}</li>`).join('')}</ul>` : ''}
+      <div class="tool-actions">${button('采用本机更改', 'workspace-choice', 'local')}${button('采用服务器更改', 'workspace-choice', 'remote')}</div></div>` : ''}
+    ${sync.versions.length ? `<details><summary>历史版本（${sync.versions.length}）</summary>${sync.versions.map((row, index) => `<div class="history-row"><span>${esc(new Date(row.at).toLocaleString('zh-CN'))} · 版本 ${row.revision}</span>${index > 0 && !sync.busy && !conflict ? button('恢复此版本', 'workspace-restore', row.revision) : ''}</div>`).join('')}</details>` : ''}` : ''}
+  </section>`;
+}
+function desktopSettings() {
+  const { desktop } = services;
+  if (!desktop.ready) return '';
+  if (!desktop.supported) return '<p class="section-copy">关闭网页后的桌面提醒可在 Windows 本机启动的 FocusOS 中启用。</p>';
+  return `<div class="tool-actions">${desktop.busy ? '<span role="status">正在更新 Windows 任务计划…</span>' : button(desktop.enabled ? '关闭 Windows 桌面提醒' : '启用 Windows 桌面提醒', 'desktop-toggle')}</div>
+    <p class="section-copy">${desktop.enabled ? `已登记 ${desktop.count} 项提醒。` : ''}电脑处于登录状态时，Windows 可在网页关闭后发出提醒。</p>
+    ${desktop.error ? `<p class="warning" role="alert">${esc(desktop.error)}</p>` : ''}`;
 }
 function settingsPage() {
-  return `<div class="page-heading"><div><h2>设置与数据</h2><p>个人资料、备份与本地访问权限</p></div></div><section class="panel"><div class="panel-head"><h2>个人资料</h2>${button('修改显示名称', 'profile', '', 'pill')}</div><p class="section-copy">当前名称：${esc(state.settings.name || 'weiwei')}</p></section><section class="panel"><h2>数据备份</h2><p class="section-copy">每日首次打开时保存一份本机备份，最多保留十份。备份包含规划和关联信息，不包含笔记正文及目录权限。</p><div class="tool-actions">${button('导出 JSON', 'export', '', 'pill')}${button('导出原始存储', 'export-raw')}${button('导入备份', 'import')}${button('立即备份', 'checkpoint')}</div><input id="import-file" type="file" accept=".json,application/json" hidden>${backups.map(b => `<div class="history-row"><span>${esc(new Date(b.at).toLocaleString('zh-CN'))}</span>${button('恢复', 'restore-backup', b.id)}</div>`).join('')}</section><section class="panel"><h2>提醒与本地访问</h2><div class="tool-actions">${button('启用浏览器通知', 'notification')}${button('清除本地笔记缓存', 'clear-notes')}</div><p class="section-copy">网页关闭期间不会发送系统通知。再次打开时会补算顺延并显示待处理事项。目录连接仅适用于当前设备及网站地址，重新部署的预览地址可能需要重新授权。</p></section>`;
+  return `<div class="page-heading"><div><h2>设置与数据</h2><p>个人资料、备份与本地访问权限</p></div></div><section class="panel"><div class="panel-head"><h2>个人资料</h2>${button('修改显示名称', 'profile', '', 'pill')}</div><p class="section-copy">当前名称：${esc(state.settings.name || 'weiwei')}</p></section><section class="panel"><h2>数据备份</h2><p class="section-copy">每日首次打开时保存一份本机备份，最多保留十份。备份包含规划和关联信息，不包含笔记正文及目录权限。</p><div class="tool-actions">${button('导出 JSON', 'export', '', 'pill')}${button('导出原始存储', 'export-raw')}${button('导入备份', 'import')}${button('立即备份', 'checkpoint')}</div><input id="import-file" type="file" accept=".json,application/json" hidden>${backups.map(b => `<div class="history-row"><span>${esc(new Date(b.at).toLocaleString('zh-CN'))}</span>${button('恢复', 'restore-backup', b.id)}</div>`).join('')}</section>${syncSettings()}<section class="panel"><h2>提醒与本地访问</h2><div class="tool-actions">${button('启用浏览器通知', 'notification')}${button('清除本地笔记缓存', 'clear-notes')}</div>${desktopSettings()}<p class="section-copy">目录权限保存在本机浏览器。</p></section>`;
 }
 function renderAssistant() {
   if (page === 'assistant' && !selectedEntity) render();
@@ -510,7 +575,7 @@ async function askAssistant(formElement) {
 
 function render() {
   const today = dateKey(), done = state.entities.filter(e => e.kind === 'day' && e.status === 'done' && e.completedAt === today).length;
-  app.innerHTML = `<aside><div class="brand"><div class="avatar">F</div><div class="brand-text"><strong>FocusOS</strong><small>项目与规划工作台</small></div></div><nav>${nav.map(([id, icon, title]) => `<button data-action="nav" data-id="${id}" aria-label="${title}" class="${page === id ? 'active' : ''}"><span>${icon}</span><span class="nav-text">${title}</span></button>`).join('')}</nav><div class="sidebar-foot">${dataStatus()}</div></aside><main><header class="hero"><div><h1>你好，${esc(state.settings?.name || 'weiwei')} ☀</h1><p class="date-line">${new Date().toLocaleDateString('zh-CN', { dateStyle: 'full' })}</p><small>今天已完成 ${done} 项任务 · ${state.inbox.length} 项内容待整理</small></div><div class="header-actions"><form id="global-search"><input name="query" aria-label="全局搜索" placeholder="搜索项目、任务、笔记…" required><button type="submit" aria-label="搜索">⌕</button></form>${button('＋ 快速记录', 'capture', '', 'pill')}</div></header>${loadError || storageError || localWarning ? `<div class="warning" role="alert">${esc(loadError || storageError || localWarning)}</div>` : ''}<div class="content">${selectedEntity ? detail() : page === 'home' ? overview() : kinds.includes(page) ? planPage(page) : page === 'backlog' ? backlogPage() : page === 'inbox' ? inboxPage() : page === 'calendar' ? calendarPage() : page === 'obsidian' ? notesPage() : page === 'review' ? reviewPage() : page === 'assistant' ? assistantPage(state, assistant) : page === 'search' ? searchPage() : settingsPage()}</div><footer>FocusOS · 项目有方向，行动有记录</footer></main>`;
+  app.innerHTML = `<aside><div class="brand"><div class="avatar">F</div><div class="brand-text"><strong>FocusOS</strong><small>项目与规划工作台</small></div></div><nav>${nav.map(([id, icon, title]) => `<button data-action="nav" data-id="${id}" aria-label="${title}" class="${page === id ? 'active' : ''}"><span>${icon}</span><span class="nav-text">${title}</span></button>`).join('')}</nav><div class="sidebar-foot">${dataStatus()}</div></aside><main><header class="hero"><div><h1>你好，${esc(state.settings?.name || 'weiwei')} ☀</h1><p class="date-line">${new Date().toLocaleDateString('zh-CN', { dateStyle: 'full' })}</p><small>今天已完成 ${done} 项任务 · ${state.inbox.length} 项内容待整理</small></div><div class="header-actions"><form id="global-search"><input name="query" aria-label="全局搜索" placeholder="搜索项目、任务、笔记…" required><button type="submit" aria-label="搜索">⌕</button></form>${button('＋ 快速记录', 'capture', '', 'pill')}</div></header>${loadError || storageError || localWarning ? `<div class="warning" role="alert">${esc(loadError || storageError || localWarning)}</div>` : ''}<div class="content">${selectedEntity ? detail() : page === 'home' ? overview() : kinds.includes(page) ? planPage(page) : page === 'backlog' ? backlogPage() : page === 'inbox' ? inboxPage() : page === 'inspiration' ? inspirationPage() : page === 'calendar' ? calendarPage() : page === 'obsidian' ? notesPage() : page === 'review' ? reviewPage() : page === 'assistant' ? assistantPage(state, assistant) : page === 'search' ? searchPage() : settingsPage()}</div><footer>FocusOS · 项目有方向，行动有记录</footer></main>`;
   const bulkToolbar = app.querySelector('.bulk-tools');
   if (bulkToolbar) {
     const items = [...app.querySelectorAll('[data-bulk-id], [data-board-bulk-id], [data-other-id]')];
@@ -920,7 +985,24 @@ app.addEventListener('click', async event => {
       const found = notes.filter(n => !n.missing && n.vaultId === current?.vaultId && (n.path.replace(/\.md$/i, '') === target || n.title === target));
       if (found.length === 1) { selectedNote = found[0].id; render(); } else toast(found.length ? '存在重名笔记，请通过搜索选择完整路径。' : '未找到对应笔记。');
     } else if (action === 'nav') navigate(id);
+    else if (action === 'workspace-connect') openForm('连接同步服务器', `${field('服务地址', 'address', services.address || location.origin, 'url', true)}${field('同步口令', 'token', '', 'password', true)}`, 'workspace-connect', '', '连接并同步');
+    else if (action === 'workspace-sync') await services.runSync();
+    else if (action === 'workspace-disconnect') services.disconnect();
+    else if (action === 'workspace-choice') await services.runSync({ preference: id });
+    else if (action === 'workspace-restore') confirm('恢复同步版本', '此操作会将选中的历史版本发布到其他设备。恢复前会备份当前本机数据。', () => {
+      setTimeout(() => void services.runSync({ restore: Number(id) }), 0);
+    }, '恢复此版本');
+    else if (action === 'desktop-toggle') await services.updateReminders(!services.desktop.enabled);
     else if (action === 'assistant-key-open') assistantKeyForm();
+    else if (action === 'idea-new') inspirationForm('', id);
+    else if (action === 'idea-edit') inspirationForm(id);
+    else if (action === 'idea-delete') {
+      const idea = state.inspirations.find(row => row.id === id);
+      if (idea) confirm('删除灵感', `删除「${idea.title}」？`, () => {
+        if (!save({ ...state, inspirations: state.inspirations.filter(row => row.id !== id) })) throw new Error(storageError);
+        render();
+      }, '确认删除');
+    }
     else if (action === 'assistant-intent') chooseAssistantIntent(id);
     else if (action === 'assistant-open-review') chooseAssistantIntent('review', reviewKind, viewPeriod);
     else if (action === 'assistant-use-review' && assistant.result?.draft) {
@@ -1172,6 +1254,16 @@ form.addEventListener('submit', async event => {
     if (mode === 'folder-project') { await createFolderProject(data); return; }
     if (mode === 'obsidian-source') { await loadTaskPreview(); return; }
     if (mode === 'obsidian-preview') { saveImportedTasks(values); return; }
+    if (mode === 'workspace-connect') {
+      const submit = form.querySelector('button[type=submit]');
+      submit.disabled = true;
+      try { await services.connect(data.address, data.token); }
+      finally { submit.disabled = false; }
+      form.elements.token.value = '';
+      dialog.close();
+      render();
+      return;
+    }
     if (mode === 'profile') {
       const name = data.name.trim();
       if (!name || name.length > 40) throw new Error('请填写 1 至 40 个字符的显示名称。');
@@ -1210,6 +1302,14 @@ form.addEventListener('submit', async event => {
     else if (mode === 'pause') suspend(state, editing, values.getAll('keep'));
     else if (mode === 'resume') resume(state, editing, values.getAll('resume'));
     else if (mode === 'review-date') { if (!validDate(data.date)) throw new Error('请选择有效日期'); for (const e of state.entities.filter(e => e.id === editing || e.suspendedBy === editing)) e.reviewAt = data.date; }
+    else if (mode === 'inspiration') {
+      const next = saveInspiration(state, { ...data, id: editing || uid() });
+      if (!save(next)) throw new Error(storageError);
+      dialog.close();
+      render();
+      toast('灵感已保存');
+      return;
+    }
     else if (mode === 'capture') {
       const item = { id: editing || uid(), title: data.title.trim(), notes: data.notes, createdAt: dateKey() }; if (!item.title) throw new Error('请填写标题');
       const index = state.inbox.findIndex(i => i.id === item.id); if (index < 0) state.inbox.push(item); else state.inbox[index] = item;
@@ -1316,15 +1416,15 @@ app.addEventListener('change', async event => {
 });
 function formSaveInProgress() {
   return mode === 'folder-project' && projectFolderDraft?.saving || mode === 'folder-batch' && folderBatchDraft?.saving ||
-    mode === 'assistant-key' && form.querySelector('button[type=submit]')?.disabled;
+    ['assistant-key', 'workspace-connect'].includes(mode) && form.querySelector('button[type=submit]')?.disabled;
 }
 dialog.addEventListener('cancel', event => {
   if (formSaveInProgress()) event.preventDefault();
 });
-dialog.addEventListener('close',()=>{if (mode === 'assistant-key' && form.elements.apiKey) form.elements.apiKey.value = '';taskImport=null;projectFolderDraft=null;folderBatchDraft=null;if(pendingExternal){state=pendingExternal;pendingExternal=null;render();}});
+dialog.addEventListener('close',()=>{if (mode === 'assistant-key' && form.elements.apiKey) form.elements.apiKey.value = '';taskImport=null;projectFolderDraft=null;folderBatchDraft=null;if(pendingExternal){state=pendingExternal;pendingExternal=null;render();}services.scheduleSync();services.scheduleReminders();});
 window.addEventListener('storage',event=>{
   if(event.key!==KEY||!event.newValue)return;
-  try{const incoming=validateState(JSON.parse(event.newValue));if(dialog.open){pendingExternal=incoming;document.querySelector('#form-error').textContent='另一个页面已更新数据。请先取消并重新打开编辑。';}else{state=incoming;render();}}catch{toast('另一个页面的数据未能加载，请先导出备份。');}
+  try{const incoming=validateState(JSON.parse(event.newValue));if(dialog.open){pendingExternal=incoming;document.querySelector('#form-error').textContent='另一个页面已更新数据。请先取消并重新打开编辑。';}else{state=incoming;render();services.scheduleSync();services.scheduleReminders();}}catch{toast('另一个页面的数据未能加载，请先导出备份。');}
 });
 const notified = new Set();
 function checkReminders() {
@@ -1335,7 +1435,7 @@ function checkReminders() {
   if (due.length) toast('到期提醒：' + due.slice(0, 3).map(item => item.title).join('、') + (due.length > 3 ? `等 ${due.length} 项` : ''));
   for (const e of due) {
     notified.add(e.id + e.time);
-    if ('Notification' in window && Notification.permission === 'granted') try { new Notification('FocusOS 提醒', { body: e.title, tag: e.id }); } catch { /* Page reminders remain available. */ }
+    if ((!services.desktop.enabled || services.desktop.error) && 'Notification' in window && Notification.permission === 'granted') try { new Notification('FocusOS 提醒', { body: e.title, tag: e.id }); } catch { /* Page reminders remain available. */ }
   }
 }
 let lastDay = dateKey();
@@ -1345,8 +1445,8 @@ function refreshDay() {
   if (today !== lastDay) { lastDay = today; rollForward(state); save(); checkpoint(); if (!dialog.open) render(); }
   checkReminders();
 }
-window.addEventListener('focus', refreshDay);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshDay(); });
+window.addEventListener('focus', () => { refreshDay(); services.scheduleSync(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshDay(); services.scheduleSync(); } });
 setInterval(refreshDay, 30000);
 setInterval(async () => {
   if (page !== 'obsidian' || busy || document.hidden) return;
@@ -1356,6 +1456,7 @@ async function boot() {
   if (!loadError) { rollForward(state); save(); checkpoint(); }
   const deepLink=location.hash.match(/^#item=(.*)$/);if(deepLink){const id=decodeURIComponent(deepLink[1]);if(entity(id)){selectedEntity=id;page=entity(id).kind;}}
   render();
+  void services.setupDesktop();
   try {
     handles = new Map((await getAll('handles')).map(r => [r.id, r.handle])); notes = await getAll('notes');
     backups = (await getAll('backups')).sort((a, b) => b.at.localeCompare(a.at));

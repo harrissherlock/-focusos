@@ -1,0 +1,70 @@
+import { emptyState, validateState } from './domain.js';
+
+const fields = ['entities', 'boardTasks', 'events', 'inbox', 'logs', 'inspirations', 'periodReviews', 'planningSessions'];
+const localFields = ['folderName', 'folderPath', 'obsidianTask', 'noteIds'];
+
+export function syncSnapshot(workspace) {
+  const result = { version: 2 };
+  for (const field of fields) result[field] = (workspace[field] || []).map(row => {
+    if (field !== 'entities') return { ...row };
+    const item = { ...row };
+    for (const key of localFields) delete item[key];
+    return item;
+  });
+  return result;
+}
+
+export function checkSyncSnapshot(value) {
+  if (value?.version !== 2 || fields.some(field => !Array.isArray(value[field]))) throw new Error('同步版本的数据格式无效。');
+  const snapshot = syncSnapshot(value);
+  // The regular workspace validator also checks references between synchronized records.
+  validateState({ ...emptyState(), ...snapshot, entities: snapshot.entities.map(item => ({ ...item, noteIds: [] })) });
+  return snapshot;
+}
+
+export function applySyncSnapshot(local, snapshot) {
+  const previous = new Map(local.entities.map(item => [item.id, item]));
+  const next = checkSyncSnapshot(snapshot);
+  const entities = next.entities.map(item => ({
+    ...item, noteIds: [],
+    ...Object.fromEntries(localFields.filter(key => Object.hasOwn(previous.get(item.id) || {}, key)).map(key => [key, previous.get(item.id)[key]]))
+  }));
+  const ids = new Set(entities.map(item => item.id));
+  return validateState({ ...local, ...next, entities, links: local.links.filter(link => ids.has(link.entityId)) });
+}
+
+function canonical(value) {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])]));
+  return value;
+}
+
+export const sameSnapshot = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+const recordKey = (field, row) => field === 'periodReviews' || field === 'planningSessions' ? row.kind + '/' + row.period : row.id;
+
+export function mergeSyncSnapshots(base, local, remote, preference = '') {
+  const next = { version: 2 }, conflicts = [];
+  for (const field of fields) {
+    const [prior, ours, theirs] = [base, local, remote].map(workspace =>
+      new Map(workspace[field].map(row => [recordKey(field, row), row])));
+    const ids = new Set([...ours.keys(), ...theirs.keys()]);
+    next[field] = [];
+    for (const id of ids) {
+      const old = prior.get(id), left = ours.get(id), right = theirs.get(id);
+      let chosen;
+      if (sameSnapshot(left, right) || sameSnapshot(right, old)) chosen = left;
+      else if (sameSnapshot(left, old)) chosen = right;
+      else {
+        conflicts.push({ field, id, title: left?.title || right?.title || id });
+        chosen = preference === 'remote' ? right : left;
+      }
+      if (chosen) next[field].push(chosen);
+    }
+  }
+  try {
+    checkSyncSnapshot(next);
+    return { snapshot: next, conflicts, structural: false };
+  } catch {
+    return { snapshot: preference === 'remote' ? remote : local, conflicts, structural: true };
+  }
+}

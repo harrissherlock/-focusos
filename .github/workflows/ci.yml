@@ -17,3 +17,9 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run build
+  windows-reminders:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: ./tests/windows-reminders.ps1

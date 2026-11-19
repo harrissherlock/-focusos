@@ -33,7 +33,7 @@ export function periodDistance(kind, from, to) {
 }
 export const reviewDate = (kind, today = dateKey()) => shiftPeriod(kind === 'day' ? 'week' : 'month', period(kind === 'day' ? 'week' : 'month', today));
 export function emptyState() {
-  return { version: 2, entities: [], boardTasks: [], events: [], inbox: [], logs: [], vaults: [], links: [], periodReviews: [], planningSessions: [], settings: { name: 'weiwei' }, legacy: null };
+  return { version: 2, entities: [], boardTasks: [], events: [], inbox: [], inspirations: [], logs: [], vaults: [], links: [], periodReviews: [], planningSessions: [], settings: { name: 'weiwei' }, legacy: null };
 }
 export function migrate(old, today = dateKey()) {
   if (old?.version === 2) return validateState(old);
@@ -174,7 +174,8 @@ export function withoutDailyTask(state, id) {
     entities: state.entities.filter(item => item.id !== id),
     boardTasks: state.boardTasks.map(card => card.dailyTaskId === id ? { ...card, dailyTaskId: '' } : card),
     links: state.links.filter(link => link.entityId !== id),
-    logs: state.logs.filter(entry => entry.entityId !== id)
+    logs: state.logs.filter(entry => entry.entityId !== id),
+    inspirations: (state.inspirations || []).map(idea => idea.entityId === id ? { ...idea, entityId: '' } : idea)
   };
 }
 
@@ -194,7 +195,8 @@ export function withoutEntities(state, ids) {
     boardTasks: (state.boardTasks || []).map(task =>
       removed.has(task.dailyTaskId) ? { ...task, dailyTaskId: '' } : task),
     links: state.links.filter(link => !removed.has(link.entityId)),
-    logs: state.logs.filter(entry => !removed.has(entry.entityId))
+    logs: state.logs.filter(entry => !removed.has(entry.entityId)),
+    inspirations: (state.inspirations || []).map(idea => removed.has(idea.entityId) ? { ...idea, entityId: '' } : idea)
   };
 }
 
@@ -281,6 +283,15 @@ export function dueTaskReminders(s, now = new Date()) {
   return s.entities.filter(item => !item.archived && item.status === 'active' && item.remindAt && new Date(item.remindAt) <= now)
     .map(item => ({ id: item.id, title: item.title, time: item.remindAt }));
 }
+export function saveInspiration(state, { id = uid(), title, body = '', entityId = '' }, now = new Date().toISOString()) {
+  const clean = String(title ?? '').trim();
+  if (!clean || clean.length > 200 || typeof body !== 'string' || body.length > 10000) throw new Error('请填写灵感标题，正文最多 10000 字。');
+  if (entityId && !state.entities.some(item => item.id === entityId)) throw new Error('关联事项不存在。');
+  const list = state.inspirations || [];
+  const previous = list.find(idea => idea.id === id);
+  const idea = { id, title: clean, body: body.trim(), entityId, createdAt: previous?.createdAt || now, updatedAt: now };
+  return { ...state, inspirations: previous ? list.map(row => row.id === id ? idea : row) : [...list, idea] };
+}
 export function validateState(value) {
   if (value?.version !== 2 || !Array.isArray(value.entities)) throw new Error('请选择 FocusOS 备份');
   const s = structuredClone(value), ids = new Set();
@@ -309,6 +320,16 @@ export function validateState(value) {
         throw new Error('Obsidian 任务来源无效');
       }
     }
+  }
+  s.inspirations ??= [];
+  if (!Array.isArray(s.inspirations)) throw new Error('灵感记录无效');
+  const inspirationIds = new Set();
+  for (const idea of s.inspirations) {
+    if (!idea || !validId(idea.id) || inspirationIds.has(idea.id) || typeof idea.title !== 'string' ||
+        !idea.title.trim() || idea.title.length > 200 || typeof idea.body !== 'string' || idea.body.length > 10000 ||
+        typeof idea.entityId !== 'string' || idea.entityId && !ids.has(idea.entityId) ||
+        !Number.isFinite(Date.parse(idea.createdAt)) || !Number.isFinite(Date.parse(idea.updatedAt))) throw new Error('灵感记录无效');
+    inspirationIds.add(idea.id);
   }
   for(const l of s.logs)if(typeof l.text!=='string'||typeof l.at!=='string'||!validId(l.entityId))throw new Error('进展记录无效');
   for(const i of s.inbox)if(typeof i.title!=='string'||typeof i.notes!=='string')throw new Error('收集记录无效');
