@@ -33,7 +33,7 @@ export function periodDistance(kind, from, to) {
 }
 export const reviewDate = (kind, today = dateKey()) => shiftPeriod(kind === 'day' ? 'week' : 'month', period(kind === 'day' ? 'week' : 'month', today));
 export function emptyState() {
-  return { version: 2, entities: [], boardTasks: [], events: [], inbox: [], inspirations: [], logs: [], vaults: [], links: [], periodReviews: [], planningSessions: [], settings: { name: 'weiwei' }, legacy: null };
+  return { version: 2, entities: [], boardTasks: [], events: [], inbox: [], inspirations: [], trash: [], logs: [], vaults: [], links: [], periodReviews: [], planningSessions: [], settings: { name: 'weiwei' }, legacy: null };
 }
 export function migrate(old, today = dateKey()) {
   if (old?.version === 2) return validateState(old);
@@ -200,6 +200,126 @@ export function withoutEntities(state, ids) {
   };
 }
 
+const recoverable = ['entities', 'boardTasks', 'events', 'inbox', 'inspirations'];
+const relations = {
+  entities: { parentId: 'entities', projectId: 'entities', suspendedBy: 'entities' },
+  boardTasks: { dailyTaskId: 'entities' },
+  inspirations: { entityId: 'entities' }
+};
+const itemKey = (collection, id) => collection + ':' + id;
+const validRecordId = id => typeof id === 'string' && /^[a-zA-Z0-9-]+$/.test(id);
+
+function detachUnavailable(state, collection, record) {
+  const next = { ...record };
+  for (const [field, target] of Object.entries(relations[collection] || {})) {
+    if (next[field] && !(collection === target && next[field] === next.id) &&
+        !state[target].some(item => item.id === next[field])) next[field] = '';
+  }
+  return next;
+}
+
+export function moveToTrash(state, collection, ids, deletedAt = new Date().toISOString()) {
+  if (!recoverable.includes(collection)) throw new Error('该记录类型不支持移入回收站。');
+  const selected = new Set(ids);
+  const records = state[collection].filter(item => selected.has(item.id));
+  if (!records.length || records.length !== selected.size) throw new Error('所选记录已不存在。');
+
+  const references = new Map(records.map(item => [item.id, []]));
+  if (collection === 'entities') {
+    for (const [source, fields] of Object.entries(relations)) {
+      for (const item of state[source]) {
+        if (source === collection && selected.has(item.id)) continue;
+        for (const field of Object.keys(fields)) {
+          references.get(item[field])?.push({ collection: source, id: item.id, field });
+        }
+      }
+    }
+  }
+  const next = collection === 'entities'
+    ? withoutEntities(state, records.map(item => item.id))
+    : { ...state, [collection]: state[collection].filter(item => !selected.has(item.id)) };
+  const entries = records.map(record => ({
+    id: itemKey(collection, record.id), collection, record: structuredClone(record), deletedAt,
+    ...(collection === 'entities' ? {
+      references: references.get(record.id),
+      logs: state.logs.filter(item => item.entityId === record.id),
+      links: state.links.filter(item => item.entityId === record.id)
+    } : {})
+  }));
+  return { ...next, trash: [...entries, ...(state.trash || [])] };
+}
+
+export function restoreRecord(state, id) {
+  const entry = state.trash.find(item => item.id === id);
+  if (!entry) throw new Error('该记录已不在回收站。');
+  const { collection, record } = entry;
+  if (state[collection].some(item => item.id === record.id)) throw new Error('已有同一条记录，无法重复恢复。');
+  const next = {
+    ...state,
+    trash: state.trash.filter(item => item.id !== id),
+    [collection]: [...state[collection], detachUnavailable(state, collection, record)]
+  };
+  if (collection === 'entities') {
+    for (const source of Object.keys(relations)) {
+      const fieldsByRecord = new Map();
+      for (const ref of entry.references.filter(ref => ref.collection === source)) {
+        fieldsByRecord.set(ref.id, [...(fieldsByRecord.get(ref.id) || []), ref.field]);
+      }
+      // Previously deleted records still carry any relationships they had at deletion.
+      const reattach = item => {
+        const fields = (fieldsByRecord.get(item.id) || []).filter(field => !item[field] &&
+          (field !== 'suspendedBy' || (item.status === 'paused' && record.status === 'paused')));
+        return fields.length ? { ...item, ...Object.fromEntries(fields.map(field => [field, record.id])) } : item;
+      };
+      next[source] = next[source].map(reattach);
+      next.trash = next.trash.map(item => item.collection === source ? { ...item, record: reattach(item.record) } : item);
+    }
+    next.logs = [...state.logs, ...entry.logs.filter(row => !state.logs.some(item => item.id === row.id))];
+    next.links = [...state.links, ...(entry.links || []).filter(row => !state.links.some(item => item.id === row.id))];
+  }
+  // Keep references to items restored later, including items deleted in the same batch.
+  for (const field of Object.keys(relations[collection] || {})) {
+    const target = record[field];
+    if (!target || next[collection].find(item => item.id === record.id)[field]) continue;
+    next.trash = next.trash.map(item => item.id === itemKey('entities', target) &&
+      !item.references.some(ref => ref.collection === collection && ref.id === record.id && ref.field === field)
+      ? { ...item, references: [...item.references, { collection, id: record.id, field }] } : item);
+  }
+  return validateState(next);
+}
+
+export function keepDeletedRecords(state) {
+  return state.trash.filter(entry => !state[entry.collection].some(item => item.id === entry.record.id));
+}
+
+function validateTrash(state) {
+  if (!Array.isArray(state.trash)) throw new Error('回收站记录无效。');
+  const keys = new Set();
+  for (const entry of state.trash) {
+    const { collection, record, id, deletedAt } = entry || {};
+    if (!recoverable.includes(collection) || !validRecordId(record?.id) || id !== itemKey(collection, record.id) ||
+        keys.has(id) || typeof deletedAt !== 'string' || !Number.isFinite(Date.parse(deletedAt)) ||
+        typeof record.title !== 'string' || !record.title.trim() || state[collection].some(item => item.id === record.id)) {
+      throw new Error('回收站记录无效。');
+    }
+    keys.add(id);
+    const sample = emptyState();
+    const detached = detachUnavailable(sample, collection, record);
+    if (collection === 'entities') {
+      if (!Array.isArray(entry.references) || !Array.isArray(entry.logs) ||
+          (entry.links != null && !Array.isArray(entry.links)) ||
+          entry.references.some(ref => !ref || !validRecordId(ref.id) ||
+            !Object.hasOwn(relations[ref.collection] || {}, ref.field)) ||
+          entry.logs.some(log => log?.entityId !== record.id) ||
+          (entry.links || []).some(link => link?.entityId !== record.id)) throw new Error('回收站关联记录无效。');
+      sample.logs = entry.logs;
+      sample.links = entry.links || [];
+    }
+    sample[collection] = [detached];
+    validateState(sample);
+  }
+}
+
 export function suspend(s, id, keepIds = [], today = dateKey()) {
   const root = s.entities.find(e => e.id === id); if (!root) throw new Error('事项不存在');
   const kept = new Set(keepIds);
@@ -360,6 +480,8 @@ export function validateState(value) {
     cardIds.add(task.id);
     return task;
   });
+  s.trash ??= [];
+  validateTrash(s);
   s.settings ||= { name: 'weiwei' }; return s;
 }
 export function report(s, start, end) {

@@ -29,7 +29,7 @@ export function workspaceServices({ getState, apply, backup, change, canApply })
   async function request(current, query = '', value) {
     const headers = { Authorization: 'Bearer ' + current.token };
     if (value !== undefined) headers['Content-Type'] = 'application/json';
-    const response = await fetch(current.url + query, {
+    const response = await fetch(current.url + '?recycle=1' + (query ? '&' + query.slice(1) : ''), {
       credentials: 'omit', redirect: 'error', headers, signal: AbortSignal.timeout(12000),
       ...(value !== undefined ? { method: 'PUT', body: JSON.stringify(value) } : {})
     });
@@ -61,7 +61,8 @@ export function workspaceServices({ getState, apply, backup, change, canApply })
     try {
       const remote = await request(current);
       let result = local;
-      if (remote.snapshot) checkSyncSnapshot(remote.snapshot);
+      if (local.trash.length && !remote.recycle) throw new Error('请升级同步服务器，以同步回收站记录。');
+      if (remote.snapshot) remote.snapshot = checkSyncSnapshot(remote.snapshot);
       if (preference && conflictAt !== remote.revision) {
         sync.conflict = null;
         queuedSync = true;

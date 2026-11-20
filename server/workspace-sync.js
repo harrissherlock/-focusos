@@ -2,6 +2,7 @@ import { mkdir, readdir, readFile, writeFile, link, rm } from 'node:fs/promises'
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { join } from 'node:path';
 import { readPayload } from '../api/assistant.js';
+import { keepDeletedRecords } from '../src/domain.js';
 import { checkSyncSnapshot } from '../src/workspace-sync.js';
 
 const retained = 30;
@@ -70,14 +71,21 @@ export async function workspaceSyncRequest(request, { store, token }) {
   const expected = Buffer.from('Bearer ' + token);
   if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return json({ error: '同步口令不正确。' }, 401);
 
+  const params = new URL(request.url).searchParams;
+  const recycle = params.get('recycle') === '1';
+  const revisionResult = row => {
+    if (recycle) return json({ ...row, recycle: true });
+    if (!row.snapshot) return json(row);
+    const { trash, ...snapshot } = row.snapshot;
+    return json({ ...row, snapshot });
+  };
   if (request.method === 'GET') {
-    const params = new URL(request.url).searchParams;
     if (params.has('history')) return json({ versions: await store.history() });
-    if (!params.has('revision')) return json(await store.latest());
+    if (!params.has('revision')) return revisionResult(await store.latest());
     const revision = Number(params.get('revision'));
     if (!Number.isSafeInteger(revision) || revision < 1) return json({ error: '版本编号无效。' }, 400);
     const row = await store.get(revision);
-    return row ? json(row) : json({ error: '该历史版本已不在保留范围。' }, 404);
+    return row ? revisionResult(row) : json({ error: '该历史版本已不在保留范围。' }, 404);
   }
 
   if (request.method !== 'PUT') return json({ error: '不支持此请求。' }, 405);
@@ -87,6 +95,11 @@ export async function workspaceSyncRequest(request, { store, token }) {
   let snapshot;
   try { snapshot = checkSyncSnapshot(payload.snapshot); }
   catch { return json({ error: '同步的数据格式或关联关系无效。' }, 400); }
+  if (!recycle && !Object.hasOwn(payload.snapshot, 'trash')) {
+    const current = await store.latest();
+    if (current.revision !== payload.revision) return json({ error: '服务器有更新的版本，请先同步。' }, 409);
+    snapshot.trash = keepDeletedRecords({ ...snapshot, trash: current.snapshot?.trash || [] });
+  }
   const written = await store.write(payload.revision, snapshot);
-  return written ? json(written) : json({ error: '服务器有更新的版本，请先同步。' }, 409);
+  return written ? revisionResult(written) : json({ error: '服务器有更新的版本，请先同步。' }, 409);
 }

@@ -1,36 +1,61 @@
-import { emptyState, validateState } from './domain.js';
+import { emptyState, keepDeletedRecords, validateState } from './domain.js';
 
-const fields = ['entities', 'boardTasks', 'events', 'inbox', 'logs', 'inspirations', 'periodReviews', 'planningSessions'];
+const fields = ['entities', 'boardTasks', 'events', 'inbox', 'logs', 'inspirations', 'periodReviews', 'planningSessions', 'trash'];
 const localFields = ['folderName', 'folderPath', 'obsidianTask', 'noteIds'];
+
+function withoutLocalFields(record) {
+  const item = { ...record };
+  for (const field of localFields) delete item[field];
+  return item;
+}
 
 export function syncSnapshot(workspace) {
   const result = { version: 2 };
   for (const field of fields) result[field] = (workspace[field] || []).map(row => {
-    if (field !== 'entities') return { ...row };
-    const item = { ...row };
-    for (const key of localFields) delete item[key];
-    return item;
+    if (field === 'entities') return withoutLocalFields(row);
+    if (field === 'trash') {
+      const { links, ...entry } = row;
+      return { ...entry, record: row.collection === 'entities' ? withoutLocalFields(row.record) : row.record };
+    }
+    return { ...row };
   });
   return result;
 }
 
 export function checkSyncSnapshot(value) {
-  if (value?.version !== 2 || fields.some(field => !Array.isArray(value[field]))) throw new Error('同步版本的数据格式无效。');
+  if (value?.version !== 2 || fields.some(field => (field !== 'trash' || Object.hasOwn(value, field)) &&
+      !Array.isArray(value[field]))) throw new Error('同步版本的数据格式无效。');
   const snapshot = syncSnapshot(value);
-  // The regular workspace validator also checks references between synchronized records.
-  validateState({ ...emptyState(), ...snapshot, entities: snapshot.entities.map(item => ({ ...item, noteIds: [] })) });
+  validateState({
+    ...emptyState(), ...snapshot,
+    entities: snapshot.entities.map(item => ({ ...item, noteIds: [] })),
+    trash: snapshot.trash.map(entry => entry.collection === 'entities'
+      ? { ...entry, record: { ...entry.record, noteIds: [] } } : entry)
+  });
   return snapshot;
 }
 
 export function applySyncSnapshot(local, snapshot) {
   const previous = new Map(local.entities.map(item => [item.id, item]));
-  const next = checkSyncSnapshot(snapshot);
-  const entities = next.entities.map(item => ({
+  const notes = new Map();
+  for (const entry of local.trash || []) {
+    if (entry.collection !== 'entities') continue;
+    previous.set(entry.record.id, entry.record);
+    notes.set(entry.record.id, entry.links || []);
+  }
+  for (const link of local.links) {
+    if (!notes.has(link.entityId)) notes.set(link.entityId, []);
+    notes.get(link.entityId).push(link);
+  }
+  const withLocalFields = item => ({
     ...item, noteIds: [],
     ...Object.fromEntries(localFields.filter(key => Object.hasOwn(previous.get(item.id) || {}, key)).map(key => [key, previous.get(item.id)[key]]))
-  }));
-  const ids = new Set(entities.map(item => item.id));
-  return validateState({ ...local, ...next, entities, links: local.links.filter(link => ids.has(link.entityId)) });
+  });
+  const next = checkSyncSnapshot(snapshot);
+  const entities = next.entities.map(withLocalFields);
+  const trash = next.trash.map(entry => entry.collection === 'entities'
+    ? { ...entry, record: withLocalFields(entry.record), links: notes.get(entry.record.id) || [] } : entry);
+  return validateState({ ...local, ...next, entities, trash, links: entities.flatMap(item => notes.get(item.id) || []) });
 }
 
 function canonical(value) {
@@ -62,6 +87,7 @@ export function mergeSyncSnapshots(base, local, remote, preference = '') {
     }
   }
   try {
+    next.trash = keepDeletedRecords(next);
     checkSyncSnapshot(next);
     return { snapshot: next, conflicts, structural: false };
   } catch {

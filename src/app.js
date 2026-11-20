@@ -1,4 +1,4 @@
-import { kinds, labels, uid, dateKey, validateEntity, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, dayTaskOverview, scheduleTaskReminder, dueTaskReminders, saveInspiration, validDate, planningOverview, finishPlanning, reviewOverview, reviewDraft, savePeriodReview, boardColumns, boardTaskContext, saveBoardTask, moveBoardTask, withoutBoardTask, withoutEntities } from './domain.js';
+import { kinds, labels, uid, dateKey, validateEntity, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, dayTaskOverview, scheduleTaskReminder, dueTaskReminders, saveInspiration, validDate, planningOverview, finishPlanning, reviewOverview, reviewDraft, savePeriodReview, boardColumns, boardTaskContext, saveBoardTask, moveBoardTask, moveToTrash, restoreRecord } from './domain.js';
 import { getAll, put, remove, permission, readMarkdownDirectory, reconcileNotes, obsidianUri, updateProjectHandles } from './local.js';
 import { escape as esc, markdown, safeUrl } from './markdown.js';
 import { prepareMonthlyImport, importGroup, importedTaskKeys, dailyTasksFromImport, readDiaryFiles } from './obsidian-tasks.js';
@@ -235,11 +235,7 @@ function boardTaskForm(id = '', dailyTaskId = '') {
 function deleteBoardTask(id) {
   const task = state.boardTasks.find(row => row.id === id);
   if (!task) return;
-  confirm('删除看板任务', `删除「${task.title}」？`, () => {
-    if (!save(withoutBoardTask(state, id))) throw new Error(storageError || '无法删除看板任务。');
-    render();
-    toast('看板任务已删除');
-  }, '确认删除');
+  confirm('删除看板任务', `将「${task.title}」移入回收站？`, () => deleteRecords('boardTasks', [id]), '确认删除');
 }
 function saveDailyMove(id, stage, restoreFocus = false) {
   const scrollLeft = app.querySelector('.daily-board')?.scrollLeft || 0;
@@ -455,8 +451,19 @@ function desktopSettings() {
     <p class="section-copy">${desktop.enabled ? `已登记 ${desktop.count} 项提醒。` : ''}电脑处于登录状态时，Windows 可在网页关闭后发出提醒。</p>
     ${desktop.error ? `<p class="warning" role="alert">${esc(desktop.error)}</p>` : ''}`;
 }
+function trashPage() {
+  const types = { boardTasks: '看板任务', inspirations: '灵感', events: '日程', inbox: '收集记录' };
+  const entries = [...state.trash].sort((a, b) => Date.parse(b.deletedAt) - Date.parse(a.deletedAt));
+  return `<div class="page-heading"><div><h2>回收站</h2><p>${entries.length} 条记录</p></div>${button('返回设置', 'nav', 'settings')}</div>
+    <section class="panel" aria-label="已删除记录">${entries.map(entry => {
+      const { title, kind } = entry.record;
+      return `<div class="event-row"><div><strong>${esc(title)}</strong>
+        <small>${esc(types[entry.collection] || labels[kind])} · 删除于 ${esc(new Date(entry.deletedAt).toLocaleString('zh-CN'))}</small></div>
+        <button type="button" class="text-button" data-action="trash-restore" data-id="${esc(entry.id)}" aria-label="${esc('恢复 ' + title)}">恢复</button></div>`;
+    }).join('') || empty('回收站为空。')}</section>`;
+}
 function settingsPage() {
-  return `<div class="page-heading"><div><h2>设置与数据</h2><p>个人资料、备份与本地访问权限</p></div></div><section class="panel"><div class="panel-head"><h2>个人资料</h2>${button('修改显示名称', 'profile', '', 'pill')}</div><p class="section-copy">当前名称：${esc(state.settings.name || 'weiwei')}</p></section><section class="panel"><h2>数据备份</h2><p class="section-copy">每日首次打开时保存一份本机备份，最多保留十份。备份包含规划和关联信息，不包含笔记正文及目录权限。</p><div class="tool-actions">${button('导出 JSON', 'export', '', 'pill')}${button('导出原始存储', 'export-raw')}${button('导入备份', 'import')}${button('立即备份', 'checkpoint')}</div><input id="import-file" type="file" accept=".json,application/json" hidden>${backups.map(b => `<div class="history-row"><span>${esc(new Date(b.at).toLocaleString('zh-CN'))}</span>${button('恢复', 'restore-backup', b.id)}</div>`).join('')}</section>${syncSettings()}<section class="panel"><h2>提醒与本地访问</h2><div class="tool-actions">${button('启用浏览器通知', 'notification')}${button('清除本地笔记缓存', 'clear-notes')}</div>${desktopSettings()}<p class="section-copy">目录权限保存在本机浏览器。</p></section>`;
+  return `<div class="page-heading"><div><h2>设置与数据</h2><p>个人资料、备份与本地访问权限</p></div></div><section class="panel"><div class="panel-head"><h2>个人资料</h2>${button('修改显示名称', 'profile', '', 'pill')}</div><p class="section-copy">当前名称：${esc(state.settings.name || 'weiwei')}</p></section><section class="panel"><h2>数据备份</h2><p class="section-copy">每日首次打开时保存一份本机备份，最多保留十份。备份包含规划和关联信息，不包含笔记正文及目录权限。</p><div class="tool-actions">${button('导出 JSON', 'export', '', 'pill')}${button('导出原始存储', 'export-raw')}${button('导入备份', 'import')}${button('立即备份', 'checkpoint')}</div><input id="import-file" type="file" accept=".json,application/json" hidden>${backups.map(b => `<div class="history-row"><span>${esc(new Date(b.at).toLocaleString('zh-CN'))}</span>${button('恢复', 'restore-backup', b.id)}</div>`).join('')}</section><section class="panel"><div class="panel-head"><h2>回收站</h2>${button('打开回收站', 'nav', 'trash', 'pill')}</div><p class="section-copy">可逐条恢复已删除的记录。当前有 ${state.trash.length} 条。</p></section>${syncSettings()}<section class="panel"><h2>提醒与本地访问</h2><div class="tool-actions">${button('启用浏览器通知', 'notification')}${button('清除本地笔记缓存', 'clear-notes')}</div>${desktopSettings()}<p class="section-copy">目录权限保存在本机浏览器。</p></section>`;
 }
 function renderAssistant() {
   if (page === 'assistant' && !selectedEntity) render();
@@ -575,7 +582,7 @@ async function askAssistant(formElement) {
 
 function render() {
   const today = dateKey(), done = state.entities.filter(e => e.kind === 'day' && e.status === 'done' && e.completedAt === today).length;
-  app.innerHTML = `<aside><div class="brand"><div class="avatar">F</div><div class="brand-text"><strong>FocusOS</strong><small>项目与规划工作台</small></div></div><nav>${nav.map(([id, icon, title]) => `<button data-action="nav" data-id="${id}" aria-label="${title}" class="${page === id ? 'active' : ''}"><span>${icon}</span><span class="nav-text">${title}</span></button>`).join('')}</nav><div class="sidebar-foot">${dataStatus()}</div></aside><main><header class="hero"><div><h1>你好，${esc(state.settings?.name || 'weiwei')} ☀</h1><p class="date-line">${new Date().toLocaleDateString('zh-CN', { dateStyle: 'full' })}</p><small>今天已完成 ${done} 项任务 · ${state.inbox.length} 项内容待整理</small></div><div class="header-actions"><form id="global-search"><input name="query" aria-label="全局搜索" placeholder="搜索项目、任务、笔记…" required><button type="submit" aria-label="搜索">⌕</button></form>${button('＋ 快速记录', 'capture', '', 'pill')}</div></header>${loadError || storageError || localWarning ? `<div class="warning" role="alert">${esc(loadError || storageError || localWarning)}</div>` : ''}<div class="content">${selectedEntity ? detail() : page === 'home' ? overview() : kinds.includes(page) ? planPage(page) : page === 'backlog' ? backlogPage() : page === 'inbox' ? inboxPage() : page === 'inspiration' ? inspirationPage() : page === 'calendar' ? calendarPage() : page === 'obsidian' ? notesPage() : page === 'review' ? reviewPage() : page === 'assistant' ? assistantPage(state, assistant) : page === 'search' ? searchPage() : settingsPage()}</div><footer>FocusOS · 项目有方向，行动有记录</footer></main>`;
+  app.innerHTML = `<aside><div class="brand"><div class="avatar">F</div><div class="brand-text"><strong>FocusOS</strong><small>项目与规划工作台</small></div></div><nav>${nav.map(([id, icon, title]) => `<button data-action="nav" data-id="${id}" aria-label="${title}" class="${page === id ? 'active' : ''}"><span>${icon}</span><span class="nav-text">${title}</span></button>`).join('')}</nav><div class="sidebar-foot">${dataStatus()}</div></aside><main><header class="hero"><div><h1>你好，${esc(state.settings?.name || 'weiwei')} ☀</h1><p class="date-line">${new Date().toLocaleDateString('zh-CN', { dateStyle: 'full' })}</p><small>今天已完成 ${done} 项任务 · ${state.inbox.length} 项内容待整理</small></div><div class="header-actions"><form id="global-search"><input name="query" aria-label="全局搜索" placeholder="搜索项目、任务、笔记…" required><button type="submit" aria-label="搜索">⌕</button></form>${button('＋ 快速记录', 'capture', '', 'pill')}</div></header>${loadError || storageError || localWarning ? `<div class="warning" role="alert">${esc(loadError || storageError || localWarning)}</div>` : ''}<div class="content">${selectedEntity ? detail() : page === 'home' ? overview() : kinds.includes(page) ? planPage(page) : page === 'backlog' ? backlogPage() : page === 'inbox' ? inboxPage() : page === 'inspiration' ? inspirationPage() : page === 'calendar' ? calendarPage() : page === 'obsidian' ? notesPage() : page === 'review' ? reviewPage() : page === 'assistant' ? assistantPage(state, assistant) : page === 'search' ? searchPage() : page === 'trash' ? trashPage() : settingsPage()}</div><footer>FocusOS · 项目有方向，行动有记录</footer></main>`;
   const bulkToolbar = app.querySelector('.bulk-tools');
   if (bulkToolbar) {
     const items = [...app.querySelectorAll('[data-bulk-id], [data-board-bulk-id], [data-other-id]')];
@@ -694,18 +701,17 @@ function resumeForm(id) {
 function confirm(title, text, callback, submitLabel = '') {
   confirmAction = callback; openForm(title, `<p class="long-text">${esc(text)}</p>`, 'confirm', '', submitLabel);
 }
-function deletePlanningItems(ids) {
-  const projectKeys = ids.filter(id => entity(id)?.kind === 'project').map(id => `project-${id}`);
-  if (!save(withoutEntities(state, ids))) throw new Error(storageError || '无法删除事项');
-  for (const key of projectKeys) handles.delete(key);
-  if (projectKeys.length) void updateProjectHandles([], projectKeys).catch(() => toast('浏览器未能清除旧的目录访问记录。'));
-  if (ids.includes(selectedEntity)) {
+function deleteRecords(collection, ids) {
+  if (!save(moveToTrash(state, collection, ids))) throw new Error(storageError || '无法移入回收站。');
+  if (collection === 'entities' && ids.includes(selectedEntity)) {
     selectedEntity = '';
     history.replaceState(null, '', location.pathname);
   }
   bulkSelected.clear();
+  boardSelected.clear();
+  otherSelected.clear();
   render();
-  toast(`已删除 ${ids.length} 项`);
+  toast(`已将 ${ids.length} 条记录移入回收站`);
 }
 async function scanVault(id, request = true) {
   if (busy) return;
@@ -998,10 +1004,14 @@ app.addEventListener('click', async event => {
     else if (action === 'idea-edit') inspirationForm(id);
     else if (action === 'idea-delete') {
       const idea = state.inspirations.find(row => row.id === id);
-      if (idea) confirm('删除灵感', `删除「${idea.title}」？`, () => {
-        if (!save({ ...state, inspirations: state.inspirations.filter(row => row.id !== id) })) throw new Error(storageError);
-        render();
-      }, '确认删除');
+      if (idea) confirm('删除灵感', `将「${idea.title}」移入回收站？`, () => deleteRecords('inspirations', [id]), '确认删除');
+    }
+    else if (action === 'trash-restore') {
+      const entry = state.trash.find(item => item.id === id);
+      if (!entry || !save(restoreRecord(state, id))) throw new Error(storageError || '无法恢复记录。');
+      render();
+      (app.querySelector('[data-action="trash-restore"]') || app.querySelector('[data-action="nav"][data-id="settings"]'))?.focus();
+      toast(`已恢复「${entry.record.title}」`);
     }
     else if (action === 'assistant-intent') chooseAssistantIntent(id);
     else if (action === 'assistant-open-review') chooseAssistantIntent('review', reviewKind, viewPeriod);
@@ -1054,7 +1064,7 @@ app.addEventListener('click', async event => {
       if (!target) throw new Error('事项不存在');
       const title = target.kind === 'project' ? '删除项目' : '删除任务';
       const message = target.kind === 'day' ? '关联的看板卡片会保留。' : '下级任务会保留，已关联的本地文件会留在原目录。';
-      confirm(title, `删除「${target.title}」？${message}`, () => deletePlanningItems([id]), '确认删除');
+      confirm(title, `将「${target.title}」移入回收站？${message}`, () => deleteRecords('entities', [id]), '确认删除');
     }
     else if (action === 'bulk-open' || action === 'bulk-close') {
       resetBulkSelection();
@@ -1064,16 +1074,15 @@ app.addEventListener('click', async event => {
     }
     else if (action?.startsWith('other-bulk-')) {
       const type = id;
-      const ids = new Set(visibleSelection('otherId', true));
+      const ids = new Set(visibleSelection('otherId', true).map(key => key.slice(type.length + 1)));
       if (!ids.size) throw new Error('请先选择记录。');
       const deleting = action === 'other-bulk-delete';
-      confirm(deleting ? '批量删除' : '批量完成', `处理选中的 ${ids.size} 条${type === 'event' ? '日程' : '收集记录'}？`, () => {
-        const next = type === 'inbox'
-          ? { ...state, inbox: state.inbox.filter(item => !ids.has('inbox:' + item.id)) }
-          : { ...state, events: deleting
-            ? state.events.filter(item => !ids.has('event:' + item.id))
-            : state.events.map(item => ids.has('event:' + item.id) ? { ...item, done: true } : item) };
-        if (!save(next)) throw new Error(storageError || '保存失败');
+      const label = type === 'event' ? '日程' : '收集记录';
+      confirm(deleting ? '批量删除' : '批量完成', `将选中的 ${ids.size} 条${label}${deleting ? '移入回收站' : '标记为已完成'}？`, () => {
+        if (deleting) return deleteRecords(type === 'event' ? 'events' : 'inbox', [...ids]);
+        if (!save({ ...state, events: state.events.map(item => ids.has(item.id) ? { ...item, done: true } : item) })) {
+          throw new Error(storageError || '保存失败');
+        }
         otherSelected.clear();
         render();
       }, deleting ? '确认删除' : '确认完成');
@@ -1083,10 +1092,10 @@ app.addEventListener('click', async event => {
       if (!ids.length) throw new Error('请先选择看板任务。');
       const stage = action.slice('board-bulk-'.length);
       const deleting = stage === 'delete';
-      confirm(deleting ? '批量删除看板任务' : '更改看板状态', `处理选中的 ${ids.length} 张看板卡片？`, () => {
+      confirm(deleting ? '批量删除看板任务' : '更改看板状态', `将选中的 ${ids.length} 张看板卡片${deleting ? '移入回收站' : '移至所选状态'}？`, () => {
+        if (deleting) return deleteRecords('boardTasks', ids);
         let next = state;
-        if (deleting) next = { ...state, boardTasks: state.boardTasks.filter(task => !ids.includes(task.id)) };
-        else for (const taskId of ids) next = moveBoardTask(next, taskId, stage);
+        for (const taskId of ids) next = moveBoardTask(next, taskId, stage);
         if (!save(next)) throw new Error(storageError || '保存失败');
         boardSelected.clear();
         render();
@@ -1097,8 +1106,8 @@ app.addEventListener('click', async event => {
       if (!ids.length) throw new Error('请先选择事项。');
       const operation = action.slice(5);
       if (operation === 'delete') {
-        confirm('批量删除', `删除选中的 ${ids.length} 项？下级任务、看板卡片和本地文件会保留。`,
-          () => deletePlanningItems(ids), '确认删除');
+        confirm('批量删除', `将选中的 ${ids.length} 项移入回收站？下级任务、看板卡片和本地文件会保留。`,
+          () => deleteRecords('entities', ids), '确认删除');
         return;
       }
       const label = { archive: '归档', restore: '取消归档', done: '完成', pause: '暂缓' }[operation];
@@ -1117,7 +1126,7 @@ app.addEventListener('click', async event => {
       }, '确认' + label);
     }
     else if (action === 'capture' || action === 'capture-edit') capture(id);
-    else if (action === 'inbox-delete') confirm('删除收集记录', '确认移除这条记录？可通过本机备份恢复。', () => { state.inbox = state.inbox.filter(i => i.id !== id); commit(); });
+    else if (action === 'inbox-delete') confirm('删除收集记录', '将这条收集记录移入回收站？', () => deleteRecords('inbox', [id]), '确认删除');
     else if (action === 'inbox-convert') openForm('整理为规划事项', `<input type="hidden" name="inboxId" value="${id}"><label>放入<select name="kind">${kinds.map(k => option(k, labels[k], 'day')).join('')}</select></label>`, 'convert');
     else if (action === 'profile') openForm('修改显示名称', '<label>显示名称<input name="name" required maxlength="40" value="' + esc(state.settings.name || 'weiwei') + '"></label>', 'profile');
     else if (action === 'obsidian-import') openTaskImport();
@@ -1148,7 +1157,7 @@ app.addEventListener('click', async event => {
       }
     }
     else if (action === 'event-new' || action === 'event-edit') eventForm(id, page === 'calendar' ? viewPeriod : '');
-    else if (action === 'event-delete') confirm('删除日程', '确认移除这条日程？', () => { state.events = state.events.filter(e => e.id !== id); commit(); });
+    else if (action === 'event-delete') confirm('删除日程', '将这条日程移入回收站？', () => deleteRecords('events', [id]), '确认删除');
     else if (action === 'vault-connect') await connectVault();
     else if (action === 'vault-scan') await scanVault(id);
     else if (action === 'vault-disconnect') confirm('断开 Vault', '清除当前设备的访问句柄和笔记索引，原文件不变，规划中的关联信息保留。', async () => {

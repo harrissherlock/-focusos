@@ -35,6 +35,7 @@ The production output is `dist/`. Vercel deploys the static interface together w
 - Calendar, events, optional reminders and a quick inbox that converts into planning records.
 - Period reports, current project progress and actual-completion-date statistics.
 - Editable display name, browser-local data, ten local backup snapshots, JSON transfer and legacy-data preservation.
+- Recycle bin for projects, planning tasks, board cards, ideas, events and inbox records. Open **设置与数据 → 打开回收站** to recover one record at a time. Existing assignments are preserved, and available original associations are reconnected. Use the current server version to sync the recycle bin between devices.
 - Read-only local Obsidian indexing, Markdown preview, full-text search, note associations, rename matching and Obsidian URI links.
 - Local project directory association without enumerating or reading its files; manually recorded Windows paths can be copied to Explorer.
 
