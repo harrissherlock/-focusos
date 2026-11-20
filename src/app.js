@@ -1,4 +1,4 @@
-import { kinds, labels, uid, dateKey, validateEntity, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, dayTaskOverview, scheduleTaskReminder, dueTaskReminders, saveInspiration, validDate, planningOverview, finishPlanning, reviewOverview, reviewDraft, savePeriodReview, boardColumns, boardTaskContext, saveBoardTask, moveBoardTask, moveToTrash, restoreRecord } from './domain.js';
+import { kinds, labels, uid, dateKey, validateEntity, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, dayTaskOverview, scheduleTaskReminder, dueTaskReminders, saveInspiration, validDate, planningOverview, finishPlanning, reviewOverview, reviewDraft, savePeriodReview, boardColumns, boardTaskContext, dueBoardFollowUps, saveBoardTask, moveBoardTask, moveToTrash, restoreRecord } from './domain.js';
 import { getAll, put, remove, permission, readMarkdownDirectory, reconcileNotes, obsidianUri, updateProjectHandles } from './local.js';
 import { escape as esc, markdown, safeUrl } from './markdown.js';
 import { prepareMonthlyImport, importGroup, importedTaskKeys, dailyTasksFromImport, readDiaryFiles } from './obsidian-tasks.js';
@@ -107,7 +107,21 @@ function overview() {
   const date = dateKey();
   const today = state.entities.filter(e => e.kind === 'day' && e.period === date && !e.archived && e.status !== 'paused');
   const reviews = dueReviews(state);
-  return `<div class="page-heading"><div><h2>今天，从重要的事开始</h2><p>项目有方向，每周有重点，每天有进展。</p></div>${button('＋ 快速记录', 'capture', '', 'pill')}</div><div class="summary">${[['今日任务', today.length, 'day'], ['本周事项', active.filter(e => e.kind === 'week' && e.period === period('week')).length, 'week'], ['进行中项目', active.filter(e => e.kind === 'project').length, 'project'], ['待重新安排', reviews.length, 'backlog']].map(([t, n, a]) => `<button class="summary-card" data-action="nav" data-id="${a}"><b>${n}</b><p>${t}</p></button>`).join('')}</div>${reviewBanner()}<section class="panel"><div class="panel-head"><h2>今日任务</h2>${button('＋ 新建', 'new', 'day', 'pill')}</div><div class="work-grid">${today.map(e => card(e)).join('')}</div>${!today.length ? empty('今天还没有安排。可以从周计划中创建任务，也可以直接添加。') : ''}</section><div class="two-columns"><section class="panel"><h2>本周重点</h2>${active.filter(e => e.kind === 'week' && e.period === period('week')).map(e => button(esc(e.title), 'detail', e.id, 'list-link')).join('') || empty('打开每周规划，确定本周要推进的事项。')}</section><section class="panel"><h2>近期日程</h2>${eventRows(state.events.filter(e => !e.done && e.date >= dateKey()).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)).slice(0, 5))}</section></div>`;
+  return `<div class="page-heading"><div><h2>今天，从重要的事开始</h2><p>项目有方向，每周有重点，每天有进展。</p></div>${button('＋ 快速记录', 'capture', '', 'pill')}</div><div class="summary">${[['今日任务', today.length, 'day'], ['本周事项', active.filter(e => e.kind === 'week' && e.period === period('week')).length, 'week'], ['进行中项目', active.filter(e => e.kind === 'project').length, 'project'], ['待重新安排', reviews.length, 'backlog']].map(([t, n, a]) => `<button class="summary-card" data-action="nav" data-id="${a}"><b>${n}</b><p>${t}</p></button>`).join('')}</div>${reviewBanner()}${followUpPanel(date)}<section class="panel"><div class="panel-head"><h2>今日任务</h2>${button('＋ 新建', 'new', 'day', 'pill')}</div><div class="work-grid">${today.map(e => card(e)).join('')}</div>${!today.length ? empty('今天还没有安排。可以从周计划中创建任务，也可以直接添加。') : ''}</section><div class="two-columns"><section class="panel"><h2>本周重点</h2>${active.filter(e => e.kind === 'week' && e.period === period('week')).map(e => button(esc(e.title), 'detail', e.id, 'list-link')).join('') || empty('打开每周规划，确定本周要推进的事项。')}</section><section class="panel"><h2>近期日程</h2>${eventRows(state.events.filter(e => !e.done && e.date >= dateKey()).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)).slice(0, 5))}</section></div>`;
+}
+function followUpPanel(today) {
+  const due = dueBoardFollowUps(state, today);
+  return `<section class="panel" aria-labelledby="board-follow-ups">
+    <h2 id="board-follow-ups">待跟进</h2>
+    ${due.map(task => {
+      const { project } = boardTaskContext(state, task.dailyTaskId);
+      return `<div class="event-row follow-up-row"><div>
+        ${button(esc(task.title), 'board-edit', task.id, 'daily-card-title')}
+        ${task.waitingReason ? `<p class="follow-up-reason">${esc(task.waitingReason)}</p>` : ''}
+        <small>${esc(project?.title || '未关联项目')}</small>
+      </div><span class="badge">${task.followUpDate < today ? '已逾期' : '今日跟进'} · <time datetime="${esc(task.followUpDate)}">${esc(task.followUpDate)}</time></span></div>`;
+    }).join('') || '<p class="section-copy">暂无到期的跟进事项。</p>'}
+  </section>`;
 }
 function reviewBanner() {
   const rows = dueReviews(state); return rows.length ? `<section class="reminder-list"><strong>${rows.length} 项暂缓事项已到重新安排周期</strong>${button('查看待办库', 'nav', 'backlog')}</section>` : '';
@@ -148,7 +162,7 @@ function boardTaskMatches(task) {
   if (priorityFilter !== 'all' && task.priority !== priorityFilter) return false;
   const context = boardTaskContext(state, task.dailyTaskId);
   if (parentFilter && context.project?.id !== parentFilter) return false;
-  const terms = [task.title, task.notes, ...Object.values(context).map(item => item?.title)].join(' ').toLowerCase();
+  const terms = [task.title, task.notes, task.stage === 'waiting' ? task.waitingReason : '', ...Object.values(context).map(item => item?.title)].join(' ').toLowerCase();
   return !query || terms.includes(query.toLowerCase());
 }
 function dailyLayout() {
@@ -180,6 +194,8 @@ function dailyBoardCard(task, canMove, selecting = false) {
       ${month ? `<span>月度目标：${esc(month.title)}</span>` : ''}
       ${project ? `<span>项目：${esc(project.title)}</span>` : ''}
       <span>${esc(task.priority)}</span>
+      ${task.stage === 'waiting' && task.followUpDate ? `<span>跟进日期 <time datetime="${esc(task.followUpDate)}">${esc(task.followUpDate)}</time></span>` : ''}
+      ${task.stage === 'waiting' && task.waitingReason ? `<span>${esc(task.waitingReason)}</span>` : ''}
     </div>
     ${canMove ? `<select data-daily-stage="${id}" aria-label="更改 ${esc(task.title)} 的看板状态">
       ${boardColumns.map(([value, label]) => option(value, label, task.stage)).join('')}
@@ -219,6 +235,9 @@ function boardTaskForm(id = '', dailyTaskId = '') {
   const candidates = state.entities.filter(item => item.kind === 'day' && (!item.archived || item.id === parentId));
   candidates.sort((a, b) => b.period.localeCompare(a.period) || a.title.localeCompare(b.title, 'zh-CN'));
   const start = viewPeriod >= dateKey() && validDate(viewPeriod) ? viewPeriod : dateKey();
+  const stage = task?.stage || 'todo';
+  const stages = task ? boardColumns : boardColumns.filter(([value]) => value !== 'done');
+  const canChangeStage = !task || task.period === dateKey();
   openForm(task ? '编辑看板任务' : '新建看板任务', `
     ${field('标题', 'title', task?.title, 'text', true)}
     <label>关联每日任务（可选）<select name="dailyTaskId">
@@ -230,6 +249,11 @@ function boardTaskForm(id = '', dailyTaskId = '') {
       <label>优先级<select name="priority">${['重要', '一般', '随手'].map(value => option(value, value, task?.priority || '一般')).join('')}</select></label>
     </div>
     <label>说明<textarea name="notes" rows="4">${esc(task?.notes)}</textarea></label>
+    ${canChangeStage ? `<label>看板状态<select name="stage">${stages.map(([value, label]) => option(value, label, stage)).join('')}</select></label>` : ''}
+    <fieldset id="board-follow-up-fields" ${stage === 'waiting' ? '' : 'hidden disabled'}>
+      ${field('等待原因（可选）', 'waitingReason', task?.waitingReason || '')}
+      ${field('跟进日期（可选）', 'followUpDate', task?.followUpDate || '', 'date')}
+    </fieldset>
     ${task ? button('删除看板任务', 'board-delete', task.id, 'text-button danger-button') : ''}`, 'board-task', id);
 }
 function deleteBoardTask(id) {
@@ -1209,6 +1233,10 @@ form.addEventListener('change', event => {
     form.querySelector('[data-action="assistant-key-remove"]').hidden =
       !assistant.configuration?.providers.some(item => item.id === input.value && item.savedLocally);
   }
+  if (mode === 'board-task' && input.name === 'stage') {
+    const followUp = form.querySelector('#board-follow-up-fields');
+    followUp.hidden = followUp.disabled = input.value !== 'waiting';
+  }
   if (mode === 'board-task' && input.name === 'dailyTaskId') {
     form.querySelector('#board-link-summary').textContent = boardLinkSummary(input.value);
   }
@@ -1249,7 +1277,10 @@ form.addEventListener('submit', async event => {
     if (loadError) throw new Error(loadError);
     if (mode === 'board-task') {
       const id = editing || uid();
-      const next = saveBoardTask(state, { ...data, id });
+      const previous = state.boardTasks.find(task => task.id === editing);
+      const stage = data.stage || previous?.stage || 'todo';
+      const completedAt = stage === 'done' ? previous?.completedAt || dateKey() : '';
+      const next = saveBoardTask(state, { ...data, id, stage, completedAt });
       if (!save(next)) throw new Error(storageError || '无法保存看板任务。');
       if (page === 'day' && !selectedEntity && boardView(page)) {
         viewPeriod = next.boardTasks.find(task => task.id === id).period;

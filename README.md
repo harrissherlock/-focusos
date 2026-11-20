@@ -27,6 +27,7 @@ The production output is `dist/`. Vercel deploys the static interface together w
 - Monthly, weekly and daily items can independently choose a project, while retaining their optional parent planning relationships.
 - Individual and bulk deletion of projects and planning items, with confirmation and cleanup of dependent records. Deletion removes only the selected items. Related plans, board cards and local files are retained.
 - Bulk management for daily board cards, backlog entries, inbox records and calendar events.
+- Waiting board cards can include a reason and a follow-up date. The overview lists cards due today or overdue across projects and opens the original card for editing.
 - Automatic carry-forward for active unfinished day/week/month items; stable IDs and original-cycle history.
 - Backlog with larger-cycle review dates, grouped suspension, retained child subtrees and selective restoration.
 - Project plans, weighted milestones, manual progress, editable progress logs and archive/restore.

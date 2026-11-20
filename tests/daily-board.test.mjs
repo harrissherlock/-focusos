@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   emptyState, upsert, rollForward, validateState, setDone, withoutDailyTask,
-  boardTaskContext, moveBoardTask, saveBoardTask, withoutBoardTask
+  boardTaskContext, dueBoardFollowUps, moveBoardTask, moveToTrash, restoreRecord, saveBoardTask, withoutBoardTask
 } from '../src/domain.js';
+
+import { applySyncSnapshot, syncSnapshot } from '../src/workspace-sync.js';
 
 const today = '2026-11-18';
 const tomorrow = '2026-11-19';
@@ -85,4 +87,41 @@ test('deleting a daily task preserves its parent, sibling and linked board tasks
   assert.deepEqual(next.boardTasks.map(card => [card.id, card.dailyTaskId]), [['work-card', '']]);
   assert.equal(state.entities.length, 3);
   assert.throws(() => withoutDailyTask(state, week.id), /每日任务不存在/);
+});
+
+test('overview lists only due waiting cards, independently of the board date', () => {
+  let state = emptyState();
+  state = board(state, 'today', { stage: 'waiting', followUpDate: today, period: tomorrow });
+  state = board(state, 'overdue', { stage: 'waiting', followUpDate: '2026-11-16' });
+  state = board(state, 'later', { stage: 'waiting', followUpDate: tomorrow });
+  state = board(state, 'no-date', { stage: 'waiting', waitingReason: 'Check for feedback' });
+  state = board(state, 'doing', { stage: 'doing', followUpDate: today });
+  assert.deepEqual(dueBoardFollowUps(state, today).map(task => task.id), ['overdue', 'today']);
+  assert.deepEqual(dueBoardFollowUps(state, tomorrow).map(task => task.id), ['overdue', 'today', 'later']);
+});
+
+test('changing a card status or rolling the board forward preserves the follow-up information', () => {
+  let state = board(emptyState(), 'paper', { stage: 'waiting', followUpDate: today, waitingReason: '  Waiting for comments  ' });
+  assert.equal(state.boardTasks[0].waitingReason, 'Waiting for comments');
+  rollForward(state, tomorrow);
+  assert.equal(state.boardTasks[0].period, tomorrow);
+  assert.equal(dueBoardFollowUps(state, tomorrow)[0].followUpDate, today);
+  state = moveBoardTask(state, 'paper', 'doing', tomorrow);
+  assert.deepEqual(dueBoardFollowUps(state, tomorrow), []);
+  state = moveBoardTask(state, 'paper', 'waiting', tomorrow);
+  assert.equal(dueBoardFollowUps(state, tomorrow)[0].waitingReason, 'Waiting for comments');
+  state = saveBoardTask(state, { id: 'paper', followUpDate: '' }, tomorrow);
+  assert.deepEqual(dueBoardFollowUps(state, tomorrow), []);
+  assert.throws(() => saveBoardTask(state, { id: 'paper', followUpDate: '2026-11-31' }, tomorrow), /跟进日期/);
+  assert.throws(() => saveBoardTask(state, { id: 'paper', waitingReason: 'a'.repeat(201) }, tomorrow), /等待原因/);
+});
+
+test('follow-up fields survive backup, synchronization, and single-record restoration', () => {
+  const original = board(emptyState(), 'paper', { stage: 'waiting', followUpDate: today, waitingReason: 'Waiting for comments' });
+  let state = validateState(JSON.parse(JSON.stringify(original)));
+  state = moveToTrash(state, 'boardTasks', ['paper']);
+  assert.deepEqual(dueBoardFollowUps(state, today), []);
+  state = applySyncSnapshot(emptyState(), syncSnapshot(state));
+  state = restoreRecord(state, 'boardTasks:paper');
+  assert.deepEqual(dueBoardFollowUps(state, today), original.boardTasks);
 });

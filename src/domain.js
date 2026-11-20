@@ -133,6 +133,13 @@ export function validateBoardTask(state, input) {
   if (!boardColumns.some(([id]) => id === task.stage)) throw new Error('看板状态无效。');
   if (task.stage === 'done' ? !validDate(task.completedAt) : task.completedAt !== '') throw new Error('看板任务完成日期无效。');
   if (task.dailyTaskId !== '' && !boardTaskContext(state, task.dailyTaskId).daily) throw new Error('请选择一条每日任务关联。');
+  if (task.waitingReason !== undefined) {
+    if (typeof task.waitingReason !== 'string' || task.waitingReason.length > 200) throw new Error('等待原因最多可填写 200 个字符。');
+    task.waitingReason = task.waitingReason.trim();
+  }
+  if (task.followUpDate !== undefined && task.followUpDate !== '' && !validDate(task.followUpDate)) {
+    throw new Error('请选择有效的跟进日期。');
+  }
   return task;
 }
 
@@ -149,6 +156,11 @@ export function moveBoardTask(state, id, stage, today = dateKey()) {
   if (!task || task.period !== today) throw new Error('只有今日看板上的卡片可以移动。');
   if (task.stage === stage) return state;
   return saveBoardTask(state, { id, stage, completedAt: stage === 'done' ? today : '' }, today);
+}
+
+export function dueBoardFollowUps(state, today = dateKey()) {
+  return state.boardTasks.filter(task => task.stage === 'waiting' && task.followUpDate && task.followUpDate <= today)
+    .sort((a, b) => a.followUpDate.localeCompare(b.followUpDate));
 }
 
 export function withoutBoardTask(state, id) {

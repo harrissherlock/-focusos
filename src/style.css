@@ -107,3 +107,10 @@ dialog{border:1px solid #dfd1c5;border-radius:17px;width:min(540px,calc(100% - 3
 .assistant-scheduled { padding:0; list-style:none; }
 .assistant-scheduled li { padding:4px 0; }
 .assistant-scheduled small { display:block; color:#75665e; margin:3px 0 6px; }
+
+#board-follow-up-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
+.follow-up-row { flex-wrap: wrap; }
+.follow-up-row > div { min-width: min(12rem, 100%); }
+.follow-up-row .daily-card-title { padding: 0; }
+.follow-up-reason { margin: 4px 0; color: #74665e; font-size: 12px; overflow-wrap: anywhere; }
+.follow-up-row .badge { white-space: nowrap; }
