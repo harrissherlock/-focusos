@@ -69,6 +69,7 @@ export function validateEntity(s, input, today = dateKey()) {
   if (e.dayStage != null && (e.kind !== 'day' || !workingDailyColumns.includes(e.dayStage))) {
     throw new Error('每日任务看板状态无效');
   }
+  if (e.sourceEntityId && (e.sourceEntityId === e.id || !s.entities.some(item => item.id === e.sourceEntityId))) throw new Error('来源关联事项无效');
   if (e.projectId) {
     const project = s.entities.find(x => x.id === e.projectId && x.kind === 'project');
     if (e.kind === 'project' || !project) throw new Error('请选择有效的关联项目');
@@ -202,19 +203,22 @@ export function withoutEntities(state, ids) {
       ...item,
       ...(removed.has(item.parentId) ? { parentId: '' } : {}),
       ...(removed.has(item.projectId) ? { projectId: '' } : {}),
-      ...(removed.has(item.suspendedBy) ? { suspendedBy: '' } : {})
+      ...(removed.has(item.suspendedBy) ? { suspendedBy: '' } : {}),
+      ...(removed.has(item.sourceEntityId) ? { sourceEntityId: '' } : {})
     })),
     boardTasks: (state.boardTasks || []).map(task =>
       removed.has(task.dailyTaskId) ? { ...task, dailyTaskId: '' } : task),
     links: state.links.filter(link => !removed.has(link.entityId)),
     logs: state.logs.filter(entry => !removed.has(entry.entityId)),
-    inspirations: (state.inspirations || []).map(idea => removed.has(idea.entityId) ? { ...idea, entityId: '' } : idea)
+    inspirations: (state.inspirations || []).map(idea => removed.has(idea.entityId) ? { ...idea, entityId: '' } : idea),
+    inbox: (state.inbox || []).map(item => removed.has(item.entityId) ? { ...item, entityId: '' } : item)
   };
 }
 
 const recoverable = ['entities', 'boardTasks', 'events', 'inbox', 'inspirations'];
 const relations = {
-  entities: { parentId: 'entities', projectId: 'entities', suspendedBy: 'entities' },
+  entities: { parentId: 'entities', projectId: 'entities', suspendedBy: 'entities', sourceEntityId: 'entities' },
+  inbox: { entityId: 'entities' },
   boardTasks: { dailyTaskId: 'entities' },
   inspirations: { entityId: 'entities' }
 };
@@ -415,6 +419,31 @@ export function dueTaskReminders(s, now = new Date()) {
   return s.entities.filter(item => !item.archived && item.status === 'active' && item.remindAt && new Date(item.remindAt) <= now)
     .map(item => ({ id: item.id, title: item.title, time: item.remindAt }));
 }
+export function saveInbox(state, {id = uid(),title,notes = '',entityId = ''}, today = dateKey()) {
+  const clean = String(title ?? '').trim();
+  if (!clean || clean.length > 200 || typeof notes !== 'string') throw new Error('请填写有效的收集记录标题和内容');
+  if (typeof entityId !== 'string' || entityId && !state.entities.some(item => item.id === entityId)) throw new Error('关联事项不存在');
+  const previous = state.inbox.find(item => item.id === id);
+  const record = {id,title:clean,notes,entityId,createdAt:previous?.createdAt || today};
+  return {...state,inbox:previous
+    ? state.inbox.map(item => item.id === id ? record : item)
+    : [...state.inbox,record]};
+}
+export function inboxConversionLink(state, inboxId, kind) {
+  if (!kinds.includes(kind)) throw new Error('请选择有效的规划类型');
+  const incoming = state.inbox.find(row => row.id === inboxId);
+  if (!incoming) throw new Error('收集记录不存在');
+  const linked = state.entities.find(e => e.id === incoming.entityId);
+  if (!linked) return {};
+  const result = {sourceEntityId:linked.id};
+  if (linked.kind === 'project' && kind !== 'project') result.projectId = linked.id;
+  else if (kinds.indexOf(kind) === kinds.indexOf(linked.kind) + 1) result.parentId = linked.id;
+  if (kind !== 'project' && !result.projectId && !result.parentId) {
+    const project = projectOf(state,linked);
+    if (project) result.projectId=project.id;
+  }
+  return result;
+}
 export function saveInspiration(state, { id = uid(), title, body = '', entityId = '' }, now = new Date().toISOString()) {
   const clean = String(title ?? '').trim();
   if (!clean || clean.length > 200 || typeof body !== 'string' || body.length > 10000) throw new Error('请填写灵感标题，正文最多 10000 字。');
@@ -464,7 +493,11 @@ export function validateState(value) {
     inspirationIds.add(idea.id);
   }
   for(const l of s.logs)if(typeof l.text!=='string'||typeof l.at!=='string'||!validId(l.entityId))throw new Error('进展记录无效');
-  for(const i of s.inbox)if(typeof i.title!=='string'||typeof i.notes!=='string')throw new Error('收集记录无效');
+  for(const i of s.inbox) {
+    if(typeof i.title!=='string'||typeof i.notes!=='string' ||
+      i.entityId!=null && (typeof i.entityId!=='string'||i.entityId&&!ids.has(i.entityId)))
+      throw new Error('收集记录无效');
+  }
   for(const v of s.vaults)if(typeof v.name!=='string')throw new Error('笔记库信息无效');
   for(const l of s.links)if(!validId(l.entityId)||!validId(l.noteId)||!validId(l.vaultId)||typeof l.path!=='string')throw new Error('笔记关联无效');
   for (const event of s.events) if (!event.title || !validDate(event.date) || !event.id) throw new Error('日程无效');
