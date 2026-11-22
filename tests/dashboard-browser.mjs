@@ -238,7 +238,7 @@ try {
   assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).entities.find(e=>e.title==='数据标注').steps.find(s=>s.id==="${comparisonStep}").parentId`),researchStep);
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"inbox\"]').click()");
   await evaluate("document.querySelector('[data-action=\"capture\"]').click()");
-  await evaluate(`document.querySelector('#edit-form input[name="title"]').value='标注调研资料';const sel=document.querySelector('#edit-form select[name="entityId"]');sel.value="${annotationId}";sel.dispatchEvent(new Event('change',{bubbles:true}));`);
+  await evaluate(`document.querySelector('#edit-form input[name="title"]').value='标注调研资料';{ const selector=document.querySelector('#edit-form select[name="entityId"]');selector.value="${annotationId}";selector.dispatchEvent(new Event('change',{bubbles:true})); }`);
   await until(()=>evaluate("!!document.querySelector('#association-explorer [data-action=\"association-select\"]')"),'收集箱任务树未展示。');
   await evaluate(`document.querySelector('#association-explorer [data-action="association-select"][data-id="${comparisonStep}"]').click()`);
   await evaluate("document.querySelector('#association-explorer input[name=\"newStep\"]').value='标注比较总结';document.querySelector('#association-explorer [data-action=\"association-add\"]').click()");
@@ -252,7 +252,7 @@ try {
   assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).entities.find(e=>e.title==='数据标注').steps.find(s=>s.id==="${selectedPhase}").parentId`),comparisonStep);
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"inspiration\"]').click()");
   await evaluate("document.querySelector('[data-action=\"idea-new\"]').click()");
-  await evaluate(`document.querySelector('#edit-form input[name="title"]').value='半自动数据标注构想';document.querySelector('#edit-form input[name="category"]').value='科研';const sel=document.querySelector('#edit-form select[name="entityId"]');sel.value="${annotationId}";sel.dispatchEvent(new Event('change',{bubbles:true}));`);
+  await evaluate(`document.querySelector('#edit-form input[name="title"]').value='半自动数据标注构想';document.querySelector('#edit-form input[name="category"]').value='科研';{ const selector=document.querySelector('#edit-form select[name="entityId"]');selector.value="${annotationId}";selector.dispatchEvent(new Event('change',{bubbles:true})); }`);
   await evaluate(`document.querySelector('#association-explorer [data-action="association-select"][data-id="${researchStep}"]').click()`);
   await evaluate("document.querySelector('#association-explorer input[name=\"newStep\"]').value='数据标注软件制作';document.querySelector('#association-explorer [data-action=\"association-add\"]').click()");
   const softwareStep=await evaluate("document.querySelector('#edit-form input[name=\"stepId\"]').value");
