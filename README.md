@@ -4,7 +4,7 @@ A local-first personal workspace for projects, monthly goals, weekly plans and d
 
 ## Personal workbench
 
-Open **总览 → 自定义首页** to edit the Home layout. Drag a widget or its configuration row to change its order, or use the 上移/下移 buttons. Each module can be shown or hidden, set to standard or wide width, and the number of displayed items can be adjusted. Every change saves automatically in the current browser and remains after a refresh. Use 恢复默认布局 to restore the default arrangement, then 完成设置 to return to your dashboard. **跨项目看板** displays all board cards grouped by project or status. Cards remain connected to the original daily tasks. Saved views preserve the current search and project filters.
+The Home dashboard presents a concise activity summary, today's tasks and the most relevant active modules. Empty secondary modules are collapsed into one short notice so a newly created workspace stays clear. To customize, use **总览 → 自定义首页**. Reorder modules by dragging or using the 上移/下移 buttons, show or hide them, choose standard or wide width, and adjust how many records each displays. The **始终显示空模块** setting shows every enabled module regardless of content. Changes save immediately and persist after refresh; **恢复默认布局** restores the starting arrangement. **跨项目看板** displays all board cards grouped by project or status. Cards remain connected to the original daily tasks. Saved views preserve the current search and project filters.
 
 Press **Ctrl+K** in FocusOS for a keyboard search across pages, tasks, projects, board cards, inspirations and indexed Obsidian notes.
 
