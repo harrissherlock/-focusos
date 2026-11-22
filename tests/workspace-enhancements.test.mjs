@@ -22,6 +22,9 @@ test('dashboard preferences keep stable order and validate visibility',()=>{
  const modified=updateDashboard(s,{order:config.order.slice().reverse(),hidden:['today'],limit:8});
  assert.equal(dashboardConfig(modified).order[0],config.order.at(-1));
  assert.deepEqual(dashboardConfig(modified).hidden,['today']);
+ assert.equal(dashboardConfig(s).showEmpty,false);
+ assert.equal(dashboardConfig(updateDashboard(s,{showEmpty:true})).showEmpty,true);
+ assert.throws(()=>updateDashboard(s,{showEmpty:1}),/空模块显示设置/);
  assert.throws(()=>updateDashboard(s,{limit:0}),/展示数量/);
 });
 test('recent work resumes an existing project and ignores removed records',()=>{
