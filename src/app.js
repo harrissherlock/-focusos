@@ -4,6 +4,7 @@ import { getAll, put, remove, permission, readMarkdownDirectory, reconcileNotes,
 import { escape as esc, markdown, safeUrl } from './markdown.js';
 import { prepareMonthlyImport, importGroup, importedTaskKeys, dailyTasksFromImport, readDiaryFiles } from './obsidian-tasks.js';
 import { listProjectFolders, childFolderPath, findLinkedProject } from './project-folders.js';
+import { createProjectDirectory, projectFolderName, writeProjectMaterials } from './project-materials.js';
 import { assistantContext, assistantPage, assistantQuestions, assistantScopes, assistantIntents, reminderCandidates } from './assistant.js';
 import { workspaceServices } from './workspace-services.js';
 const KEY = 'focusos.v2';
@@ -16,7 +17,7 @@ let noteQuery = '', selectedNote = '', notes = [], handles = new Map(), backups 
 let globalQuery = '', guideKind = '', guidePeriod = '', guideStep = 0, reviewKind = 'month';
 let ideaCategoryFilter = '全部';
 let globalBoardGrouping = 'project', globalBoardSearch = '', globalBoardProject = '', commandQuery = '', connectionReport = [], editingDependencies = '', dashboardEditing = false, dashboardDragged = '';
-let mode = '', editing = '', confirmAction = null, taskImport = null, projectFolderDraft = null, folderBatchDraft = null;
+let mode = '', editing = '', confirmAction = null, taskImport = null, projectFolderDraft = null, folderBatchDraft = null, newProjectDraft = null;
 const assistant = { intent: 'query', scope: 'day', date: dateKey(), provider: '', question: '', token: '', configuration: null, configError: '', busy: false, error: '', result: null };
 const app = document.querySelector('#app'), dialog = document.querySelector('#editor'), form = document.querySelector('#edit-form');
 const nav = [['home', '⌂', '总览'], ['project', '▦', '项目'], ['month', '◫', '月度规划'], ['week', '☷', '每周规划'], ['day', '☑', '今日任务'], ['global-board', '▥', '跨项目看板'], ['backlog', '◷', '待办库'], ['inbox', '＋', '收集箱'], ['inspiration', '✦', '灵感'], ['calendar', '▣', '日程'], ['notifications', '◉', '通知中心'], ['obsidian', '◇', 'Obsidian'], ['review', '▥', '统计复盘'], ['assistant', '✧', 'AI 助手'], ['settings', '⚙', '设置与数据']];
@@ -518,6 +519,109 @@ function clearDailyDrag() {
   draggedTask = '';
   highlightDrop();
 }
+
+function projectCreationFields() {
+  if (!window.showDirectoryPicker) return '<p class="section-copy">当前浏览器不支持直接创建本地文件夹。可在支持目录访问的 Chrome 或 Edge 中打开 FocusOS，或先建立项目记录后关联现有文件夹。</p><input type="hidden" name="projectStorageMode" value="record">';
+  return `<label>项目资料保存方式
+    <select name="projectStorageMode">
+      <option value="create" selected>在本地创建项目文件夹和资料</option>
+      <option value="record">暂时仅保存项目记录</option>
+    </select></label>
+    <div id="project-creation-parent">
+      <div class="tool-actions">${button('选择本地父目录', 'pick-project-creation-parent', '', 'pill')}<span id="project-creation-location" role="status">尚未选择目录</span></div>
+      <p class="section-copy">将在所选目录中新建与项目同名的文件夹，包括 README.md、FocusOS/项目资料.md 和资料、文档、成果三个子目录。</p>
+    </div>`;
+}
+function updateProjectCreationControls() {
+  const panel = form.querySelector('#project-creation-parent');
+  if (panel) panel.hidden = form.elements.projectStorageMode.value !== 'create';
+}
+async function pickProjectCreationParent() {
+  if (!newProjectDraft || newProjectDraft.choosing || newProjectDraft.saving) return;
+  const draft = newProjectDraft;
+  const buttonElement = form.querySelector('[data-action="pick-project-creation-parent"]');
+  draft.choosing = true;
+  buttonElement.disabled = true;
+  try {
+    const parent = await window.showDirectoryPicker({ mode: 'readwrite' });
+    if (draft !== newProjectDraft || !dialog.open || pendingExternal) return;
+    draft.parent = parent;
+    form.querySelector('#project-creation-location').textContent = parent.name + '（已选择）';
+    form.querySelector('#form-error').textContent = '';
+  } catch (error) {
+    if (error.name !== 'AbortError') form.querySelector('#form-error').textContent = '无法选择父目录：' + error.message;
+  } finally {
+    draft.choosing = false;
+    buttonElement.disabled = false;
+  }
+}
+async function confirmCreateProjectDirectory(data, existingId = '') {
+  const draft = newProjectDraft;
+  if (!draft || draft.saving || !draft.parent) throw new Error('请选择本地父目录后再创建项目文件夹。');
+  if (pendingExternal) throw new Error('数据已从其他页面更新，请重新打开项目编辑窗口。');
+  draft.saving = true;
+  const submit = form.querySelector('button[type="submit"]');
+  submit.disabled = true;
+  try {
+    const existing = existingId ? entity(existingId) : null;
+    if (existingId && !existing) throw new Error('项目不存在。');
+    if (existing && handles.has('project-' + existing.id)) throw new Error('项目已经关联本地文件夹。');
+    const project = existing || validateEntity(state, {
+      ...data, id: uid(), kind: 'project', folderPath: '',
+      manualProgress: data.progressMode === 'manual' ? Number(data.manualProgress) : ''
+    });
+    const name = projectFolderName(project.title);
+    const candidate = { ...project, folderName: name, folderPath: '' };
+    const next = existing
+      ? { ...state, entities: state.entities.map(item => item.id === existing.id ? candidate : item), logs: [...state.logs] }
+      : { ...state, entities: [...state.entities, candidate], logs: [...state.logs] };
+    if (!existing) log(next, project.id, '创建项目：' + project.title, 'plan');
+    const directory = await createProjectDirectory(draft.parent, candidate, next, dateKey());
+    candidate.localMaterialsUpdatedAt = dateKey();
+    const key = 'project-' + project.id;
+    await updateProjectHandles([{ id: key, handle: directory }]);
+    try {
+      if (pendingExternal) throw new Error('其他页面已更新项目数据。');
+      if (!save(next)) throw new Error(storageError || '无法保存项目记录。');
+    } catch (error) {
+      await updateProjectHandles([], [key]);
+      throw error;
+    }
+    handles.set(key, directory);
+    dialog.close();
+    showProjectFolder(project.id);
+    toast('项目文件夹和项目资料已创建');
+  } finally {
+    draft.saving = false;
+    submit.disabled = false;
+  }
+}
+function projectDirectoryForm(id) {
+  if (!window.showDirectoryPicker) { toast('请使用支持文件系统访问的 Chrome 或 Edge。'); return; }
+  if (handles.has('project-' + id)) { toast('项目已关联本地文件夹。'); return; }
+  const project = entity(id);
+  if (!project) return;
+  newProjectDraft = { parent: null, choosing: false, saving: false };
+  openForm('为项目创建文件夹', `<p class="section-copy">项目：${esc(project.title)}</p>
+    <p>将在选择的父目录下创建项目文件夹，同时生成项目概览、任务及灵感资料。</p>
+    <div id="project-creation-parent"><div class="tool-actions">
+      ${button('选择本地父目录', 'pick-project-creation-parent', '', 'pill')}
+      <span id="project-creation-location" role="status">尚未选择目录</span>
+    </div></div>`, 'project-directory', id, '创建文件夹和资料');
+}
+async function refreshProjectMaterials(id) {
+  const project = entity(id);
+  const handle = handles.get('project-' + id);
+  if (!project) throw new Error('项目不存在。');
+  if (!handle) throw new Error('请先关联本地文件夹。');
+  const granted = await handle.queryPermission({ mode: 'readwrite' }) === 'granted' ||
+    await handle.requestPermission({ mode: 'readwrite' }) === 'granted';
+  if (!granted) throw new Error('尚未授予文件夹写入权限。');
+  await writeProjectMaterials(handle, project, state, dateKey());
+  project.localMaterialsUpdatedAt = dateKey();
+  commit('项目资料已更新到本地文件夹');
+}
+
 function projectFolder(e) {
   const linked = e.folderName || e.folderPath;
   return `<div class="folder-box" id="project-folder" tabindex="-1">
@@ -525,12 +629,15 @@ function projectFolder(e) {
     <p>${esc(e.folderName || (e.folderPath ? '已记录路径' : '尚未关联'))}</p>
     ${e.folderPath ? `<code>${esc(e.folderPath)}</code>` : ''}
     <div class="tool-actions">
+      ${!handles.has('project-' + e.id) ? button('创建本地项目文件夹', 'project-directory-new', e.id) : ''}
       ${button(e.folderName ? '重新选择文件夹' : '选择现有文件夹', 'folder', e.id)}
+      ${handles.has('project-' + e.id) ? button('更新本地项目资料', 'project-material-refresh', e.id) : ''}
       ${button(e.folderPath ? '修改路径' : '填写 Windows 路径', 'folder-path', e.id)}
       ${e.folderPath ? button('复制路径', 'copy-path', e.id) : ''}
       ${linked ? button('解除关联', 'unlink-folder', e.id) : ''}
     </div>
-    <small>选取现有文件夹只保存目录关联。填写完整路径后，可以复制到 Windows 文件资源管理器。</small>
+    <small>新建本地项目文件夹将生成 README.md、FocusOS/项目资料.md 及资料、文档、成果子目录。关联已有文件夹后，可使用“更新本地项目资料”将当前规划写入对应目录。填写路径仅用于复制。</small>
+    ${e.localMaterialsUpdatedAt ? `<p class="section-copy">最近写入项目资料：${esc(e.localMaterialsUpdatedAt)}</p>` : ''}
   </div>`;
 }
 function taskSource(e) {
