@@ -7,7 +7,7 @@
     "dev": "node scripts.mjs serve",
     "build": "node scripts.mjs build",
     "test": "node --test tests/*.test.mjs",
-    "check": "node --check src/app.js && node --check src/domain.js && node --check src/local.js && node --check src/markdown.js && node --check src/obsidian-tasks.js && node --check src/project-folders.js && node --check src/assistant.js && node --check api/assistant.js && node --check server/assistant-keys.js && node --check src/desktop-reminders.js && node --check src/workspace-sync.js && node --check src/workspace-services.js && node --check src/workspace-enhancements.js && node --check src/entity-associations.js && node --check server/workspace-sync.js && node --check server/windows-reminders.js && node --check scripts.mjs"
+    "check": "node --check src/app.js && node --check src/domain.js && node --check src/local.js && node --check src/markdown.js && node --check src/obsidian-tasks.js && node --check src/project-folders.js && node --check src/assistant.js && node --check api/assistant.js && node --check server/assistant-keys.js && node --check src/desktop-reminders.js && node --check src/workspace-sync.js && node --check src/workspace-services.js && node --check src/workspace-enhancements.js && node --check server/workspace-sync.js && node --check server/windows-reminders.js && node --check scripts.mjs"
   },
   "engines": {
     "node": ">=22"

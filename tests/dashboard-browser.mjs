@@ -69,13 +69,6 @@ try {
     if(result.exceptionDetails)throw Error(result.exceptionDetails.text);
     return result.result.value;
   }
-  async function selectAssociation(level,id){
-    return evaluate(`(()=>{const select=document.querySelector('[data-association-level="${level}"]');
-      if(!select)throw Error('找不到关联层级 '+${JSON.stringify(level)});
-      select.value=${JSON.stringify(id)};
-      select.dispatchEvent(new Event('change',{bubbles:true}));
-      return document.querySelector('#edit-form input[name="entityId"]').value;})()`);
-  }
   await send('Page.enable');
   await send('Runtime.enable');
   await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
@@ -163,59 +156,19 @@ try {
   await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='科研项目';document.querySelector('#edit-form').requestSubmit()");
   const projectId=await until(async()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.kind==='project'&&x.title==='科研项目')?.id"),'项目未保存。');
   const dailyId=await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.kind==='day')?.id");
-
-  await evaluate("document.querySelector('[data-action=nav][data-id=month]').click()");
-  await evaluate("document.querySelector('[data-action=new][data-id=month]').click()");
-  await until(()=>evaluate("!!document.querySelector('#edit-form input[name=title]')"),'月度目标编辑窗口未打开。');
-  await evaluate("document.querySelector('#edit-form input[name=title]').value='论文月度目标'");
-  await evaluate(`document.querySelector('#edit-form select[name=parentId]').value=${JSON.stringify(projectId)};document.querySelector('#edit-form').requestSubmit()`);
-  const monthId=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(e=>e.kind==='month'&&e.title==='论文月度目标')?.id"),'月度目标未保存。');
-  await evaluate("document.querySelector('[data-action=nav][data-id=week]').click()");
-  await evaluate("document.querySelector('[data-action=new][data-id=week]').click()");
-  await until(()=>evaluate("!!document.querySelector('#edit-form input[name=title]')"),'每周计划编辑窗口未打开。');
-  await evaluate("document.querySelector('#edit-form input[name=title]').value='论文每周计划'");
-  await evaluate(`document.querySelector('#edit-form select[name=parentId]').value=${JSON.stringify(monthId)};document.querySelector('#edit-form').requestSubmit()`);
-  const weekId=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(e=>e.kind==='week'&&e.title==='论文每周计划')?.id"),'每周计划未保存。');
-  await evaluate("document.querySelector('[data-action=nav][data-id=day]').click()");
-  await evaluate("document.querySelector('[data-action=daily-layout][data-id=list]').click()");
-  await evaluate("document.querySelector('[data-action=new][data-id=day]').click()");
-  await until(()=>evaluate("!!document.querySelector('#edit-form input[name=title]')"),'每日任务编辑窗口未打开。');
-  await evaluate("document.querySelector('#edit-form input[name=title]').value='论文每日实验'");
-  await evaluate(`document.querySelector('#edit-form select[name=parentId]').value=${JSON.stringify(weekId)};document.querySelector('#edit-form').requestSubmit()`);
-  const nestedDailyId=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(e=>e.kind==='day'&&e.title==='论文每日实验')?.id"),'每日任务未保存。');
   await evaluate("document.querySelector('[data-action=\\\"nav\\\"][data-id=\\\"inbox\\\"]').click()");
   await evaluate("document.querySelector('[data-action=\\\"capture\\\"]').click()");
-
-  await until(()=>evaluate("!!document.querySelector('#edit-form [data-association-level=project]')"),'收集箱关联选择不可用。');
-  assert.equal(await evaluate("document.querySelectorAll('#edit-form [data-association-level]').length"),4);
-  await evaluate("document.querySelector('#edit-form input[name=title]').value='尝试新的实验';document.querySelector('#edit-form textarea[name=notes]').value='需要进一步整理'");
-  assert.equal(await selectAssociation('project',projectId),projectId);
-  assert.equal(await evaluate("document.querySelector('#edit-form input[name=title]').value"),'尝试新的实验');
-  await evaluate("document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("!!document.querySelector('#edit-form select[name=\\\"entityId\\\"]')"),'收集箱关联选择不可用。');
+  assert.equal(await evaluate("document.querySelectorAll('#edit-form select[name=\\\"entityId\\\"] optgroup').length"),4);
+  await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='尝试新的实验';document.querySelector('#edit-form textarea[name=\\\"notes\\\"]').value='需要进一步整理';document.querySelector('#edit-form select[name=\\\"entityId\\\"]').value="+JSON.stringify(projectId)+";document.querySelector('#edit-form').requestSubmit()");
   await until(()=>evaluate("document.querySelector('.inbox-link')?.textContent.includes('科研项目')"),'收集箱未显示项目关联。');
   const inboxId=await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).inbox[0]?.id");
-  await evaluate("document.querySelector('[data-action=capture-edit]').click()");
-  assert.equal(await evaluate("document.querySelector('#edit-form input[name=entityId]').value"),projectId);
-  assert.equal(await selectAssociation('project',''),'');
-  assert.equal(await selectAssociation('day',dailyId),dailyId);
-  await evaluate("document.querySelector('#edit-form').requestSubmit()");
+  await evaluate("document.querySelector('[data-action=\\\"capture-edit\\\"]').click()");
+  assert.equal(await evaluate("document.querySelector('#edit-form select[name=\\\"entityId\\\"]').value"),projectId);
+  await evaluate("document.querySelector('#edit-form select[name=\\\"entityId\\\"]').value="+JSON.stringify(dailyId)+";document.querySelector('#edit-form').requestSubmit()");
   await until(()=>evaluate("document.querySelector('.inbox-link')?.textContent.includes('每日任务')"),'编辑关联后未更新显示。');
-  await evaluate("document.querySelector('[data-action=capture-edit]').click()");
-  assert.equal(await selectAssociation('project',projectId),projectId);
-  assert.equal(await selectAssociation('month',monthId),monthId);
-  assert.equal(await selectAssociation('week',weekId),weekId);
-  assert.equal(await selectAssociation('day',nestedDailyId),nestedDailyId);
-  assert.equal(await evaluate("document.querySelector('[data-association-summary]').textContent.includes('科研项目')"),true);
-  assert.equal(await evaluate("document.querySelector('[data-association-summary]').textContent.includes('论文每日实验')"),true);
-  await evaluate("document.querySelector('#edit-form').requestSubmit()");
-  await until(()=>evaluate("document.querySelector('.inbox-link')?.textContent.includes('论文每日实验')"),'细分关联未在收集箱展示。');
-  await evaluate("document.querySelector('[data-action=capture-edit]').click()");
-  assert.equal(await evaluate("document.querySelector('[data-association-level=project]').value"),projectId);
-  assert.equal(await evaluate("document.querySelector('[data-association-level=month]').value"),monthId);
-  assert.equal(await evaluate("document.querySelector('[data-association-level=week]').value"),weekId);
-  assert.equal(await evaluate("document.querySelector('[data-association-level=day]').value"),nestedDailyId);
-  assert.equal(await selectAssociation('project',projectId),projectId);
-  await evaluate("document.querySelector('#edit-form').requestSubmit()");
+  await evaluate("document.querySelector('[data-action=\\\"capture-edit\\\"]').click()");
+  await evaluate("document.querySelector('#edit-form select[name=\\\"entityId\\\"]').value="+JSON.stringify(projectId)+";document.querySelector('#edit-form').requestSubmit()");
   await until(()=>evaluate("document.querySelector('.inbox-link')?.textContent.includes('科研项目')"),'修改关联后未返回项目。');
   await evaluate("document.querySelector('[data-action=\\\"inbox-convert\\\"]').click()");
   await until(()=>evaluate("!!document.querySelector('#edit-form select[name=\\\"kind\\\"]')"),'转换类型窗口未打开。');
@@ -237,12 +190,7 @@ try {
   await evaluate("document.querySelector('[data-action=\\\"idea-new\\\"]').click()");
   await until(()=>evaluate("!!document.querySelector('#edit-form input[name=\\\"category\\\"]')"),'灵感分类输入不可用。');
   assert.ok(await evaluate("document.querySelectorAll('#idea-category-options option').length")>=5);
-  await evaluate("document.querySelector('#edit-form input[name=title]').value='新实验灵感';document.querySelector('#edit-form textarea[name=body]').value='实验构想';document.querySelector('#edit-form input[name=category]').value='科研'");
-  assert.equal(await selectAssociation('project',projectId),projectId);
-  assert.equal(await selectAssociation('month',monthId),monthId);
-  assert.equal(await selectAssociation('week',weekId),weekId);
-  assert.equal(await selectAssociation('day',nestedDailyId),nestedDailyId);
-  await evaluate("document.querySelector('#edit-form').requestSubmit()");
+  await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='新实验灵感';document.querySelector('#edit-form textarea[name=\\\"body\\\"]').value='实验构想';document.querySelector('#edit-form input[name=\\\"category\\\"]').value='科研';document.querySelector('#edit-form select[name=\\\"entityId\\\"]').value="+JSON.stringify(projectId)+";document.querySelector('#edit-form').requestSubmit()");
   await until(()=>evaluate("document.querySelector('.idea-card')?.textContent.includes('新实验灵感')"),'科研灵感未显示。');
   assert.equal(await evaluate("document.querySelector('.idea-card .idea-category-label').textContent"),'科研');
   await evaluate("document.querySelector('[data-action=\\\"idea-filter\\\"][data-id=\\\"生活\\\"]').click()");
@@ -257,10 +205,7 @@ try {
   assert.equal(await evaluate("document.querySelector('.idea-card h3').textContent"),'新实验灵感');
   await evaluate("document.querySelector('.idea-card [data-action=\\\"idea-edit\\\"]').click()");
   assert.equal(await evaluate("document.querySelector('#edit-form input[name=\\\"category\\\"]').value"),'科研');
-  assert.equal(await evaluate("document.querySelector('#edit-form input[name=entityId]').value"),nestedDailyId);
-  assert.equal(await evaluate("document.querySelector('[data-association-level=project]').value"),projectId);
-  assert.equal(await evaluate("document.querySelector('[data-association-level=month]').value"),monthId);
-  assert.equal(await evaluate("document.querySelector('[data-association-level=week]').value"),weekId);
+  assert.equal(await evaluate("document.querySelector('#edit-form select[name=\\\"entityId\\\"]').value"),projectId);
   await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='已整理的新实验';document.querySelector('#edit-form').requestSubmit()");
   await until(()=>evaluate("document.querySelector('.idea-card')?.textContent.includes('已整理的新实验')"),'编辑后灵感未显示。');
   await evaluate("document.querySelector('[data-action=\\\"idea-filter\\\"][data-id=\\\"全部\\\"]').click()");
@@ -274,7 +219,7 @@ try {
   await evaluate("document.querySelector('[data-action=\\\"nav\\\"][data-id=\\\"inspiration\\\"]').click()");
   assert.equal(await evaluate("document.querySelector('[data-action=\\\"idea-filter\\\"][data-id=\\\"旅行\\\"]')!==null"),true);
   assert.equal(await evaluate("document.querySelector('[data-action=\\\"idea-filter\\\"][data-id=\\\"科研\\\"] span').textContent.trim()"),'1');
-  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).inspirations.find(x=>x.title==='已整理的新实验')?.entityId"),nestedDailyId);
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).inspirations.find(x=>x.title==='已整理的新实验')?.entityId"),projectId);
   console.log('Browser verification passed: dashboard, inbox conversion, inspiration categories and persistence.');
 
 } finally {
