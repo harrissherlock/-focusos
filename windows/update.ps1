@@ -20,13 +20,22 @@ try {
   }
   $data = Join-Path $store 'workspace'
   if (Test-Path $data) { Copy-Item $data (Join-Path $backup 'workspace') -Recurse -Force }
-  $keys = Join-Path $store 'assistant-keys.json'
-  if (Test-Path $keys) { Copy-Item $keys (Join-Path $backup 'assistant-keys.json') -Force }
+  $keys = Join-Path $store 'ai'
+  if (Test-Path $keys) { Copy-Item $keys (Join-Path $backup 'ai') -Recurse -Force }
   $backed = $true
   $zip = Join-Path $temporary 'focusos.zip'
   $uri = 'https://github.com/harrissherlock/-focusos/archive/refs/heads/feat/video-workspace-recreation.zip'
-  Write-Host '正在下载已发布的 FocusOS 代码。'
-  Invoke-WebRequest -Uri $uri -OutFile $zip -TimeoutSec 60
+  $headers = @{ 'User-Agent' = 'FocusOS-Windows-Updater' }
+  $gh = Get-Command gh.exe -ErrorAction SilentlyContinue
+  if ($gh) {
+    $auth = (& $gh.Source auth token 2>$null | Out-String).Trim()
+    if ($LASTEXITCODE -eq 0 -and $auth) {
+      $uri = 'https://api.github.com/repos/harrissherlock/-focusos/zipball/feat/video-workspace-recreation'
+      $headers.Authorization = 'Bearer ' + $auth
+    }
+  }
+  Write-Host '正在检查 GitHub 更新。'
+  Invoke-WebRequest -Uri $uri -Headers $headers -OutFile $zip -TimeoutSec 60
   Expand-Archive -Path $zip -DestinationPath (Join-Path $temporary 'source') -Force
   $candidate = Get-ChildItem (Join-Path $temporary 'source') -Directory | Select-Object -First 1
   if (-not $candidate -or -not (Test-Path (Join-Path $candidate.FullName 'package.json'))) { throw '更新包无效。' }
@@ -50,7 +59,34 @@ try {
     if ($LASTEXITCODE -ne 0) { throw '构建失败。' }
   } finally { Pop-Location }
   Write-Host "更新成功。更新前的应用副本保存在：$backup"
-  Write-Host '浏览器任务数据保留在原来的 localhost:3000 中。重启 FocusOS 服务后可使用新版本。'
+  Write-Host '浏览器任务数据仍保存在 localhost:3000 对应的浏览器存储中。'
+  $pidFile = Join-Path $store 'focusos.pid'
+  if (Test-Path $pidFile) {
+    $servicePid = [int](Get-Content $pidFile -Raw)
+    $service = Get-CimInstance Win32_Process -Filter "ProcessId=$servicePid" -ErrorAction SilentlyContinue
+    if ($service -and $service.Name -match '^node(\\.exe)?
+} catch {
+  Write-Host ('更新中止：' + $_.Exception.Message)
+  if ($backed) {
+    foreach ($item in $managed) {
+      $target = Join-Path $root $item
+      $saved = Join-Path $snapshot $item
+      if (Test-Path $saved) {
+        if (Test-Path $target) { Remove-Item $target -Recurse -Force }
+        Copy-Item $saved $target -Recurse -Force
+      }
+    }
+  }
+  exit 1
+} finally {
+  if (Test-Path $temporary) { Remove-Item $temporary -Recurse -Force }
+}
+ -and $service.CommandLine -match 'scripts\\.mjs') {
+      Stop-Process -Id $servicePid -Force
+      Remove-Item $pidFile -Force
+    }
+  }
+  & (Join-Path $root 'windows\start.ps1')
 } catch {
   Write-Host ('更新中止：' + $_.Exception.Message)
   if ($backed) {
