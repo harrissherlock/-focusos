@@ -104,48 +104,124 @@ function card(e, selecting = false) {
     ? `<input class="check" type="checkbox" data-bulk-id="${e.id}" aria-label="选择 ${esc(e.title)}" ${bulkSelected.has(e.id) ? 'checked' : ''}>`
     : `<input class="check" type="checkbox" data-done="${e.id}" aria-label="完成 ${esc(e.title)}" title="${e.status === 'done' ? '取消完成' : '标记完成'}" ${e.status === 'done' ? 'checked' : ''} ${e.archived || e.status === 'paused' ? 'disabled' : ''}>`}<button class="task-title" data-action="detail" data-id="${e.id}">${esc(e.title)}</button><span class="status">${e.archived ? '已归档' : itemStatus(e)}</span></div><div class="work-body">${parent ? `<div class="breadcrumbs">${esc(labels[parent.kind])}：${esc(parent.title)}${parent.status === 'paused' ? '（已暂缓）' : ''}</div>` : ''}${e.notes ? `<p class="task-note">${esc(e.notes).slice(0, 350)}</p>` : ''}<div class="card-tags"><span>${esc(e.priority || '一般')}</span>${e.kind !== 'project' ? `<span>${esc(titlePeriod(e.kind, e.period))}</span>` : ''}${e.rollovers ? `<span class="carry">已顺延 ${e.rollovers} 个周期</span>` : ''}${e.deadline ? `<span>${e.deadline<dateKey()&&e.status!=='done'?'已逾期 · ':''}截止 ${esc(e.deadline)}</span>` : ''}</div>${e.kind !== 'day' ? `<div class="progress-info"><span>${p.label} · ${p.completed}/${p.total}${p.paused ? ` · 暂缓 ${p.paused}` : ''}</span><b>${p.percent}%</b></div><progress max="100" value="${p.percent}"></progress>` : ''}<div class="card-actions">${button('详情', 'detail', e.id)}${button(e.kind === 'project' ? '删除项目' : '删除任务', 'delete-entity', e.id, 'text-button danger-button')}${!e.archived ? button('编辑', 'edit', e.id) : ''}${e.status === 'active' && !e.archived ? button('暂缓', 'pause', e.id) : ''}${e.status === 'paused' && !e.archived ? button('重新安排', 'resume', e.id) : ''}${e.kind === 'project' ? button(e.folderName || e.folderPath ? '项目文件夹' : '关联项目文件夹', 'project-folder', e.id) + button(e.archived ? '恢复项目' : '归档', 'archive', e.id) : ''}</div>${project && e.kind !== 'project' ? `<small class="project-name">${esc(project.title)}</small>` : ''}</div></article>`;
 }
+function dashboardWidgetData(id,today=dateKey()){
+  const active=state.entities.filter(e=>!e.archived&&e.status==='active');
+  if(id==='today')return state.entities.filter(e=>e.kind==='day'&&e.period===today&&!e.archived&&e.status!=='paused');
+  if(id==='followups')return dueBoardFollowUps(state,today);
+  if(id==='projects')return active.filter(e=>e.kind==='project');
+  if(id==='week')return active.filter(e=>e.kind==='week'&&e.period===period('week'));
+  if(id==='events')return state.events.filter(e=>!e.done&&e.date>=today).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
+  if(id==='inspirations')return state.inspirations;
+  if(id==='notifications')return visibleNotifications(state);
+  if(id==='recent')return recentRecords(state);
+  return [];
+}
 function dashboardWidget(id,limit=5){
- const today=dateKey(), active=state.entities.filter(e=>!e.archived&&e.status==='active');
- if(id==='today')return `<section class="panel"><div class="panel-head"><h2>今日任务</h2>${button('打开','nav','day')}</div><div class="work-grid">${state.entities.filter(e=>e.kind==='day'&&e.period===today&&!e.archived).slice(0,limit).map(e=>card(e)).join('')}</div></section>`;
- if(id==='followups')return followUpPanel(today);
- if(id==='projects')return `<section class="panel"><h2>项目进度</h2>${active.filter(e=>e.kind==='project').slice(0,limit).map(e=>`<div class="wb-list">${button(esc(e.title),'detail',e.id)}<progress value="${progress(state,e).percent}" max="100"></progress><span>${progress(state,e).percent}%</span></div>`).join('')||'暂无项目'}</section>`;
- if(id==='week')return `<section class="panel"><h2>本周计划</h2>${active.filter(e=>e.kind==='week'&&e.period===period('week')).slice(0,limit).map(e=>button(esc(e.title),'detail',e.id,'list-link')).join('')||'暂无本周事项'}</section>`;
- if(id==='events')return `<section class="panel"><h2>近期日程</h2>${eventRows(state.events.filter(e=>!e.done&&e.date>=today).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,limit))}</section>`;
- if(id==='inspirations')return `<section class="panel"><h2>最近灵感</h2>${state.inspirations.slice(-limit).reverse().map(x=>button(esc(x.title),'idea-edit',x.id,'list-link')).join('')||'暂无灵感'}</section>`;
- if(id==='notifications')return `<section class="panel"><div class="panel-head"><h2>待处理通知</h2>${button('查看全部','nav','notifications')}</div>${visibleNotifications(state).slice(0,limit).map(n=>`<p>${esc(n.title)} · ${esc(n.detail)}</p>`).join('')||'暂无到期通知'}</section>`;
- if(id==='recent')return `<section class="panel"><h2>继续上次工作</h2>${recentRecords(state).slice(0,limit).map(x=>button(esc(x.record.title),x.kind==='entities'?'detail':x.kind==='boardTasks'?'board-edit':'idea-edit',x.id,'list-link')).join('')||'打开项目或任务后会显示最近记录'}</section>`;
+ const today=dateKey(),all=dashboardWidgetData(id,today);
+ const entries=all.slice(id==='inspirations'?-limit:0,id==='inspirations'?undefined:limit);
+ const action=(label,kind,target)=>button(label,kind,target,'wb-panel-link');
+ const heading=(title,sub='',control='')=>`<div class="wb-panel-heading"><div><h2>${title}</h2>${sub?`<p>${sub}</p>`:''}</div>${control}</div>`;
+ const emptyText=(label)=>`<p class="wb-compact-empty">${label}</p>`;
+ if(id==='today'){
+  const remaining=all.filter(e=>e.status!=='done').length;
+  return `<section class="panel wb-panel wb-panel-focus">
+   ${heading('今日任务',all.length?`还有 ${remaining} 项待完成`:'从一项明确的行动开始',action('查看全部','nav','day'))}
+   ${all.length?`<div class="wb-task-list">${entries.map(e=>{
+     const project=projectOf(state,e);
+     return `<div class="wb-task-row"><input type="checkbox" data-done="${esc(e.id)}" aria-label="完成 ${esc(e.title)}" ${e.status==='done'?'checked':''}><div class="wb-task-text">${button(esc(e.title),'detail',e.id,'wb-task-title')}${project?`<small>${esc(project.title)}</small>`:''}</div>${e.priority==='重要'?'<span class="wb-priority">重要</span>':''}</div>`;
+   }).join('')}</div>`:`<div class="wb-primary-empty"><div class="wb-empty-mark">✓</div><strong>今天还没有安排任务</strong><p>添加一项准备完成的工作，开始你的今日计划。</p><div class="wb-start-actions">${button('＋ 新建每日任务','new','day','pill')}${action('查看每周规划','nav','week')}</div></div>`}
+   </section>`;
+ }
+ if(id==='followups'){
+  return `<section class="panel wb-panel">${heading('等待跟进',all.length?`${all.length} 项需要处理`:'',action('打开看板','nav','global-board'))}
+   ${entries.length?entries.map(x=>`<div class="wb-mini-row"><div>${button(esc(x.title),'board-edit',x.id,'wb-row-title')}${x.waitingReason?`<small>${esc(x.waitingReason)}</small>`:''}</div><time class="${x.followUpDate<today?'wb-overdue':''}" datetime="${esc(x.followUpDate)}">${esc(x.followUpDate)}</time></div>`).join(''):emptyText('当前没有到期的跟进事项。')}</section>`;
+ }
+ if(id==='projects'){
+  return `<section class="panel wb-panel">${heading('项目进度',`${all.length} 个进行中的项目`,action('全部项目','nav','project'))}
+  ${entries.length?entries.map(e=>{const completed=progress(state,e).percent;return `<div class="wb-project-row"><div class="wb-project-line">${button(esc(e.title),'detail',e.id,'wb-row-title')}<span>${completed}%</span></div><progress value="${completed}" max="100"></progress></div>`;}).join(''):emptyText('还没有正在进行的项目。')}</section>`;
+ }
+ if(id==='week'){
+  return `<section class="panel wb-panel">${heading('本周计划','',action('查看规划','nav','week'))}
+  ${entries.length?entries.map(e=>`<div class="wb-mini-row">${button(esc(e.title),'detail',e.id,'wb-row-title')}</div>`).join(''):emptyText('本周还没有规划事项。')}</section>`;
+ }
+ if(id==='events'){
+  return `<section class="panel wb-panel">${heading('近期日程','',action('打开日历','nav','calendar'))}
+  ${entries.length?entries.map(e=>`<div class="wb-mini-row"><div><strong>${esc(e.title)}</strong><small>${esc(e.date)} ${esc(e.time||'全天')}</small></div></div>`).join(''):emptyText('近期还没有日程。')}</section>`;
+ }
+ if(id==='inspirations'){
+  return `<section class="panel wb-panel">${heading('最近灵感','',action('记录灵感','idea-new',''))}
+  ${entries.length?[...entries].reverse().map(e=>`<div class="wb-mini-row">${button(esc(e.title),'idea-edit',e.id,'wb-row-title')}</div>`).join(''):emptyText('还没有记录灵感。')}</section>`;
+ }
+ if(id==='notifications'){
+  return `<section class="panel wb-panel">${heading('待处理通知','',action('查看全部','nav','notifications'))}
+  ${entries.length?entries.map(n=>`<div class="wb-mini-row"><div><strong>${esc(n.title)}</strong><small>${esc(n.detail)} · ${esc(n.date)}</small></div></div>`).join(''):emptyText('当前没有到期通知。')}</section>`;
+ }
+ if(id==='recent'){
+  return `<section class="panel wb-panel">${heading('继续上次工作','最近访问的事项')}
+  ${entries.length?entries.map(x=>`<div class="wb-mini-row">${button(esc(x.record.title),x.kind==='entities'?'detail':x.kind==='boardTasks'?'board-edit':'idea-edit',x.id,'wb-row-title')}</div>`).join(''):emptyText('打开项目或任务后会显示最近记录。')}</section>`;
+ }
  return '';
 }
 function dashboardPage(){
  const config=dashboardConfig(state);
  const buttons=config.order.map((id,index)=>{
-   const label=dashboardWidgets.find(x=>x[0]===id)?.[1]||id;
-   const hidden=config.hidden.includes(id);
-   const wide=config.widths[id]==='wide';
-   return `<div class="wb-config-item" draggable="true" data-dashboard-drag="${esc(id)}" data-dashboard-drop="${esc(id)}">
-     <span class="wb-grip" aria-hidden="true">⠿</span><strong class="wb-module-title">${esc(label)}</strong>
-     <div class="wb-config-actions">
-       ${button(hidden?'显示':'隐藏','dashboard-toggle',id)}
-       ${button(wide?'标准宽度':'加宽','dashboard-width',id)}
-       <button type="button" data-action="dashboard-move" data-id="${esc(id)}|-1" ${index===0?'disabled':''}>上移</button>
-       <button type="button" data-action="dashboard-move" data-id="${esc(id)}|1" ${index===config.order.length-1?'disabled':''}>下移</button>
-     </div></div>`;
+  const label=dashboardWidgets.find(x=>x[0]===id)?.[1]||id;
+  const hidden=config.hidden.includes(id),wide=config.widths[id]==='wide';
+  return `<div class="wb-config-item" draggable="true" data-dashboard-drag="${esc(id)}" data-dashboard-drop="${esc(id)}">
+   <span class="wb-grip" aria-hidden="true">⠿</span><strong class="wb-module-title">${esc(label)}</strong>
+   <div class="wb-config-actions">
+    ${button(hidden?'显示':'隐藏','dashboard-toggle',id)}
+    ${button(wide?'标准宽度':'加宽','dashboard-width',id)}
+    <button type="button" data-action="dashboard-move" data-id="${esc(id)}|-1" ${index===0?'disabled':''}>上移</button>
+    <button type="button" data-action="dashboard-move" data-id="${esc(id)}|1" ${index===config.order.length-1?'disabled':''}>下移</button>
+   </div></div>`;
  }).join('');
+ const today=dateKey();
+ const active=state.entities.filter(e=>!e.archived&&e.status==='active');
+ const tasks=dashboardWidgetData('today',today);
+ const projects=dashboardWidgetData('projects',today);
+ const followups=dashboardWidgetData('followups',today);
+ const plan=dashboardWidgetData('week',today);
+ const summary=`<div class="wb-status-line">
+   <span><b>${tasks.filter(e=>e.status!=='done').length}</b> 今日待办</span>
+   <span><b>${followups.length}</b> 等待跟进</span>
+   <span><b>${plan.length}</b> 本周事项</span>
+   <span><b>${projects.length}</b> 进行中项目</span>
+  </div>`;
  const editor=dashboardEditing?`<section class="panel wb-dashboard-editor" aria-label="工作台布局设置">
-   <div class="panel-head"><div><h2>自定义工作台布局</h2><p class="section-copy">拖动模块调整顺序，也可以使用上移、下移按钮。设置会自动保存。</p></div>
+   <div class="panel-head"><div><h2>自定义首页</h2><p class="section-copy">调整模块顺序、宽度及显示方式，设置会自动保存。</p></div>
      <div class="tool-actions">${button('恢复默认布局','dashboard-reset')}${button('完成设置','dashboard-config','','pill')}</div>
    </div>
-   <label class="wb-display-limit">每个模块最多显示
-     <input type="number" id="dashboard-limit" min="2" max="20" step="1" value="${config.limit}" aria-label="每个模块最多显示的记录数">
-   </label>
+   <div class="wb-editor-settings">
+    <label class="wb-display-limit">每个模块显示条数
+      <input type="number" id="dashboard-limit" min="2" max="20" step="1" value="${config.limit}" aria-label="每个模块最多显示的记录数">
+    </label>
+    <label class="wb-editor-check"><input type="checkbox" id="dashboard-show-empty" ${config.showEmpty?'checked':''}>始终显示空模块</label>
+   </div>
+   <p class="wb-editor-tip">拖动下面的模块可调整排列顺序，也可以使用上移和下移按钮。</p>
    <div class="wb-config-list">${buttons}</div>
+  </section>`:'';
+ const enabled=config.order.filter(id=>!config.hidden.includes(id));
+ const rendered=enabled.filter(id=>dashboardEditing||config.showEmpty||id==='today'||dashboardWidgetData(id,today).length>0);
+ const collapsed=enabled.filter(id=>!rendered.includes(id));
+ const hasContent=rendered.some(id=>dashboardWidgetData(id,today).length>0);
+ const quickstart=!dashboardEditing&&!config.showEmpty&&!hasContent?`<section class="panel wb-start-panel">
+  <div class="wb-start-kicker">快速开始</div>
+  <h2>从这里开始整理工作</h2><p>你可以先建立一个项目，再将本周目标拆分为每天的行动。</p>
+  <div class="wb-start-links">
+   ${button('创建项目','new','project')}${button('制定本周计划','new','week')}${button('记录一个灵感','idea-new','')}
+  </div>
  </section>`:'';
- const active=state.entities.filter(e=>!e.archived&&e.status==='active');
- const today=state.entities.filter(e=>e.kind==='day'&&e.period===dateKey()&&!e.archived);
- return `<div class="page-heading"><div><h2>个人工作台</h2><p>按你习惯的顺序安排模块</p></div>${button(dashboardEditing?'完成设置':'自定义首页','dashboard-config','','pill')}</div>
- <div class="summary">${[['今日任务',today.length,'day'],['本周事项',active.filter(e=>e.kind==='week'&&e.period===period('week')).length,'week'],['进行中项目',active.filter(e=>e.kind==='project').length,'project'],['待跟进',visibleNotifications(state).length,'notifications']].map(([t,n,id])=>`<button class="summary-card" data-action="nav" data-id="${id}"><b>${n}</b><p>${t}</p></button>`).join('')}</div>
- ${reviewBanner()}${editor}
- <div class="wb-widget-grid">${config.order.filter(id=>!config.hidden.includes(id)).map(id=>`<div class="wb-widget-shell ${config.widths[id]==='wide'?'wb-wide':''} ${dashboardEditing?'wb-rearrange':''}" ${dashboardEditing?`draggable="true" data-dashboard-drag="${esc(id)}" data-dashboard-drop="${esc(id)}"`:''}>${dashboardWidget(id,config.limit)}</div>`).join('')}</div>`;
+ const shells=rendered.map(id=>`<div class="wb-widget-shell ${config.widths[id]==='wide'?'wb-wide':''} ${dashboardEditing?'wb-rearrange':''}" data-dashboard-widget="${esc(id)}" ${dashboardEditing?`draggable="true" data-dashboard-drag="${esc(id)}" data-dashboard-drop="${esc(id)}"`:''}>${dashboardWidget(id,config.limit)}</div>`).join('');
+ const collapsedNote=collapsed.length&&!dashboardEditing?`<p class="wb-empty-note">另外 ${collapsed.length} 个模块暂无内容，产生相关记录后会自动显示。${button('调整显示','dashboard-config')}</p>`:'';
+ return `<div class="page-heading wb-page-heading"><div><h2>个人工作台</h2><p>今日重点与工作进展，一眼看清</p></div>
+   ${button(dashboardEditing?'完成设置':'自定义首页','dashboard-config','','pill')}</div>
+   ${summary}${reviewBanner()}${editor}
+   <div class="wb-widget-grid wb-smart-grid ${rendered.length+(quickstart?1:0)===1?'wb-single':''}">
+     ${shells}${quickstart}
+   </div>
+   ${collapsedNote}
+ `;
 }
 function overview() {
   const active = state.entities.filter(e => !e.archived && e.status === 'active');
@@ -759,7 +835,7 @@ async function checkConnections(){
 }
 function render() {
   const today = dateKey(), done = state.entities.filter(e => e.kind === 'day' && e.status === 'done' && e.completedAt === today).length;
-  app.innerHTML = `<aside><div class="brand"><div class="avatar">F</div><div class="brand-text"><strong>FocusOS</strong><small>项目与规划工作台</small></div></div><nav>${nav.map(([id, icon, title]) => `<button data-action="nav" data-id="${id}" aria-label="${title}" class="${page === id ? 'active' : ''}"><span>${icon}</span><span class="nav-text">${title}</span></button>`).join('')}</nav><div class="sidebar-foot">${dataStatus()}</div></aside><main><header class="hero"><div><h1>你好，${esc(state.settings?.name || 'weiwei')} ☀</h1><p class="date-line">${new Date().toLocaleDateString('zh-CN', { dateStyle: 'full' })}</p><small>今天已完成 ${done} 项任务 · ${state.inbox.length} 项内容待整理</small></div><div class="header-actions"><form id="global-search"><input name="query" aria-label="全局搜索" placeholder="搜索项目、任务、笔记…" required><button type="submit" aria-label="搜索">⌕</button></form>${button('快捷操作 Ctrl+K', 'command-open')}${button('＋ 快速记录', 'capture', '', 'pill')}</div></header>${loadError || storageError || localWarning ? `<div class="warning" role="alert">${esc(loadError || storageError || localWarning)}</div>` : ''}<div class="content">${selectedEntity ? detail() : page === 'home' ? dashboardPage() : kinds.includes(page) ? planPage(page) : page === 'backlog' ? backlogPage() : page === 'inbox' ? inboxPage() : page === 'inspiration' ? inspirationPage() : page === 'calendar' ? calendarPage() : page === 'obsidian' ? notesPage() : page === 'review' ? reviewPage() : page === 'assistant' ? assistantPage(state, assistant) : page === 'global-board' ? globalBoardPage() : page === 'notifications' ? notificationsPage() : page === 'search' ? searchPage() : page === 'trash' ? trashPage() : settingsPage()}</div><footer>FocusOS · 项目有方向，行动有记录</footer></main>`;
+  app.innerHTML = `<aside><div class="brand"><div class="avatar">F</div><div class="brand-text"><strong>FocusOS</strong><small>项目与规划工作台</small></div></div><nav>${nav.map(([id, icon, title]) => `<button data-action="nav" data-id="${id}" aria-label="${title}" class="${page === id ? 'active' : ''}"><span>${icon}</span><span class="nav-text">${title}</span></button>`).join('')}</nav><div class="sidebar-foot">${dataStatus()}</div></aside><main class="${page==='home'?'wb-home':''}"><header class="hero"><div><h1>你好，${esc(state.settings?.name || 'weiwei')} ☀</h1><p class="date-line">${new Date().toLocaleDateString('zh-CN', { dateStyle: 'full' })}</p><small>今天已完成 ${done} 项任务 · ${state.inbox.length} 项内容待整理</small></div><div class="header-actions"><form id="global-search"><input name="query" aria-label="全局搜索" placeholder="搜索项目、任务、笔记…" required><button type="submit" aria-label="搜索">⌕</button></form>${button('快捷操作 Ctrl+K', 'command-open')}${button('＋ 快速记录', 'capture', '', 'pill')}</div></header>${loadError || storageError || localWarning ? `<div class="warning" role="alert">${esc(loadError || storageError || localWarning)}</div>` : ''}<div class="content">${selectedEntity ? detail() : page === 'home' ? dashboardPage() : kinds.includes(page) ? planPage(page) : page === 'backlog' ? backlogPage() : page === 'inbox' ? inboxPage() : page === 'inspiration' ? inspirationPage() : page === 'calendar' ? calendarPage() : page === 'obsidian' ? notesPage() : page === 'review' ? reviewPage() : page === 'assistant' ? assistantPage(state, assistant) : page === 'global-board' ? globalBoardPage() : page === 'notifications' ? notificationsPage() : page === 'search' ? searchPage() : page === 'trash' ? trashPage() : settingsPage()}</div><footer>FocusOS · 项目有方向，行动有记录</footer></main>`;
   const bulkToolbar = app.querySelector('.bulk-tools');
   if (bulkToolbar) {
     const items = [...app.querySelectorAll('[data-bulk-id], [data-board-bulk-id], [data-other-id]')];
@@ -1350,7 +1426,7 @@ app.addEventListener('click', async event => {
     else if (action === 'dashboard-config') { dashboardEditing = !dashboardEditing; render(); }
     else if (action === 'dashboard-toggle') { const cfg=dashboardConfig(state); const hidden=cfg.hidden.includes(id)?cfg.hidden.filter(x=>x!==id):[...cfg.hidden,id]; if(!save(updateDashboard(state,{hidden})))throw Error(storageError); render(); }
     else if (action === 'dashboard-width') { const cfg=dashboardConfig(state); const widths={...cfg.widths};if(widths[id]==='wide')delete widths[id];else widths[id]='wide';if(!save(updateDashboard(state,{widths})))throw Error(storageError);render(); }
-    else if (action === 'dashboard-reset') { if(!save(updateDashboard(state,{order:[...defaultDashboard],hidden:[],widths:{},limit:5})))throw Error(storageError);render(); }
+    else if (action === 'dashboard-reset') { if(!save(updateDashboard(state,{order:[...defaultDashboard],hidden:[],widths:{},showEmpty:false,limit:5})))throw Error(storageError);render(); }
     else if (action === 'dashboard-move') { const [wid,delta]=id.split('|'); const cfg=dashboardConfig(state),order=[...cfg.order],at=order.indexOf(wid),next=at+Number(delta);if(at>=0&&next>=0&&next<order.length){[order[at],order[next]]=[order[next],order[at]];if(!save(updateDashboard(state,{order})))throw Error(storageError);render();} }
     else if (action === 'global-group') {globalBoardGrouping=id;render();}
     else if (action === 'notify-read'||action === 'notify-snooze') {commitNotification(id,action==='notify-read'?'read':'snooze');}
@@ -1619,6 +1695,11 @@ app.addEventListener('change', async event => {
     return;
   }
   try {
+    if(el.id==='dashboard-show-empty'&&page==='home'){
+      if(!save(updateDashboard(state,{showEmpty:el.checked})))throw Error(storageError);
+      render();
+      return;
+    }
     if (el.id === 'dashboard-limit' && page === 'home') {
       const limit = Number(el.value);
       if (!save(updateDashboard(state,{limit}))) throw Error(storageError);
