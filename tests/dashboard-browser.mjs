@@ -104,9 +104,12 @@ try {
   assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),8);
   assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell.wb-wide').length"),0);
   assert.equal(await evaluate("document.querySelector('#dashboard-limit').value"),'5');
+  const dragged=await evaluate("document.querySelectorAll('.wb-config-item')[3].dataset.dashboardDrag");
+  await evaluate("const rows=[...document.querySelectorAll('.wb-config-item')];const transfer=new DataTransfer();rows[3].dispatchEvent(new DragEvent('dragstart',{bubbles:true,cancelable:true,dataTransfer:transfer}));const bounds=rows[0].getBoundingClientRect();rows[0].dispatchEvent(new DragEvent('dragover',{bubbles:true,cancelable:true,dataTransfer:transfer,clientY:bounds.top+2}));rows[0].dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer,clientY:bounds.top+2}));");
+  assert.equal(await evaluate("document.querySelector('.wb-config-item').dataset.dashboardDrag"),dragged);
   assert.equal(await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"import-center\"]')===null"),true);
   assert.equal(await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"obsidian\"]')!==null"),true);
-  console.log('Browser dashboard verification passed: customization, visibility, order, width, persistence, reset and navigation.');
+  console.log('Browser dashboard verification passed: customization, visibility, order, width, persistence, reset, drag reorder and navigation.');
 } finally {
   try{ws?.close();}catch{}
   chromeProcess?.kill();
