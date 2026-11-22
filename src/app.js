@@ -186,10 +186,12 @@ function planPage(kind) {
 }
 function globalBoardPage(){
  const list=globalBoardItems(state,{projectId:globalBoardProject,search:globalBoardSearch});
+ const ready=list.filter(t=>t.stage==='todo'&&dependencies(state,t.id).every(x=>x.task.status==='done'||x.task.stage==='done'));
  const groups=globalBoardGrouping==='status'?[...new Map(boardColumns.map(([id,name])=>[id,name]))]:state.entities.filter(e=>e.kind==='project').map(e=>[e.id,e.title]).concat([['','未关联项目']]);
  return `<div class="page-heading"><div><h2>跨项目总看板</h2><p>查看全部项目的看板任务，点击卡片修改原记录</p></div>${button('新建看板任务','board-new')}</div>
  <form id="global-board-filters" class="filter-bar"><label>查询<input name="search" value="${esc(globalBoardSearch)}"></label><label>项目<select name="project">${option('','全部项目',globalBoardProject)}${state.entities.filter(x=>x.kind==='project').map(e=>option(e.id,e.title,globalBoardProject)).join('')}</select></label><button class="pill">筛选</button></form>
  <div class="tool-actions">${button('按项目分组','global-group','project',globalBoardGrouping==='project'?'pill':'text-button')}${button('按状态分组','global-group','status',globalBoardGrouping==='status'?'pill':'text-button')}${button('保存此筛选','view-save')}</div>${savedViewsBar()}
+ <section class="panel"><h2>当前可以开始 · ${ready.length}</h2><div class="tool-actions">${ready.slice(0,8).map(t=>button(esc(t.title),'board-edit',t.id)).join('')||'<span>当前没有待开始且已满足前置条件的看板任务。</span>'}</div></section>
  <div class="daily-board wb-global-board">${groups.map(([id,label])=>{const rows=list.filter(x=>(globalBoardGrouping==='status'?x.stage:x.projectId)===id);return `<section class="daily-column"><h3>${esc(label)} · ${rows.length}</h3>${rows.map(t=>`<div class="daily-card">${button(esc(t.title),'board-edit',t.id,'daily-card-title')}${button('前置任务','task-dependencies',t.id)}${dependencyBadge(t)}<small>${esc(t.projectTitle)} · ${esc(t.dailyTitle)} · ${esc(t.stage)}</small></div>`).join('')||'<p class="section-copy">暂无任务</p>'}</section>`}).join('')}</div>`;
 }
 function notificationsPage(){
