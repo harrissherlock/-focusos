@@ -79,7 +79,7 @@ export function taskStepPath(s, entityId, stepId) {
   return result;
 }
 export function saveTaskStep(s, entityId, input) {
-  const owner = s.entities.find(item => item.id === entityId && item.kind !== 'project');
+  const owner = s.entities.find(item => item.id === entityId && kinds.includes(item.kind));
   if (!owner || owner.archived) throw new Error('请选择可编辑的任务');
   const title = String(input.title ?? '').trim();
   if (!title || title.length > 200) throw new Error('环节名称应为 1 至 200 个字符');
@@ -493,6 +493,12 @@ export function progress(s, e) {
     const total = e.milestones.reduce((n, m) => n + Number(m.weight || 1), 0);
     const done = e.milestones.filter(m => m.done).reduce((n, m) => n + Number(m.weight || 1), 0);
     return { percent: Math.round(done / total * 100), label: '里程碑进度', completed, total: list.length, paused };
+  }
+  if (e.kind === 'project' && e.steps?.length) {
+    const total = list.length + e.steps.length;
+    const finished = completed + e.steps.filter(step => step.done).length;
+    return { percent: Math.round(finished / total * 100), label: '任务环节与下级事项进度',
+      completed: finished, total, paused };
   }
   return { percent: list.length ? Math.round(completed / list.length * 100) : e.status === 'done' ? 100 : 0, label: '下级事项进度', completed, total: list.length, paused };
 }
