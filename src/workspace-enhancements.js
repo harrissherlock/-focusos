@@ -12,15 +12,29 @@ export function dashboardConfig(state) {
   const ordered=[...new Set([...(Array.isArray(settings.order)?settings.order:[]),...defaultDashboard])]
     .filter(id=>validWidgets.has(id));
   const hidden=Array.isArray(settings.hidden)?settings.hidden.filter(id=>validWidgets.has(id)):[];
-  return {order:ordered,hidden,limit:Number.isInteger(settings.limit)&&settings.limit>=2&&settings.limit<=20?settings.limit:5};
+  const widths=Object.fromEntries(Object.entries(settings.widths || {}).filter(([id,value])=>validWidgets.has(id)&&value==='wide'));
+  return {order:ordered,hidden,widths,limit:Number.isInteger(settings.limit)&&settings.limit>=2&&settings.limit<=20?settings.limit:5};
 }
 export function updateDashboard(state,patch) {
   const previous=dashboardConfig(state);
   const next={...previous,...patch};
   if(!Array.isArray(next.order)||new Set(next.order).size!==next.order.length||next.order.some(id=>!validWidgets.has(id)))throw Error('模块顺序无效');
   if(!Array.isArray(next.hidden)||next.hidden.some(id=>!validWidgets.has(id)))throw Error('隐藏模块无效');
+  if(!next.widths || typeof next.widths!=='object' || Array.isArray(next.widths) ||
+     Object.entries(next.widths).some(([id,width])=>!validWidgets.has(id)||width!=='wide'))
+    throw Error('模块宽度无效');
   if(!Number.isInteger(next.limit)||next.limit<2||next.limit>20)throw Error('展示数量必须介于 2 和 20');
   return {...state,settings:{...state.settings,dashboard:next}};
+}
+export function reorderDashboard(state,source,target,after=false){
+  const config=dashboardConfig(state);
+  const order=[...config.order];
+  if(!order.includes(source)||!order.includes(target))throw Error('工作台模块不存在');
+  if(source===target)return state;
+  order.splice(order.indexOf(source),1);
+  const targetIndex=order.indexOf(target);
+  order.splice(targetIndex+(after?1:0),0,source);
+  return updateDashboard(state,{order});
 }
 export function recordVisit(state,kind,id,when=new Date().toISOString()){
   if(!['entities','boardTasks','inspirations'].includes(kind)||!state[kind]?.some(x=>x.id===id))return state;
