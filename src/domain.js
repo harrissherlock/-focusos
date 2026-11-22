@@ -69,7 +69,9 @@ export function removeTaskStep(s, entityId, stepId) {
   return {
     ...s,
     entities: s.entities.map(item => item.id === entityId
-      ? { ...item, steps: item.steps.filter(step => step.id !== stepId) } : item),
+      ? { ...item, steps: item.steps.filter(step => step.id !== stepId) }
+      : item.sourceEntityId === entityId && item.sourceStepId === stepId
+        ? { ...item, sourceStepId: '' } : item),
     inbox: s.inbox.map(row => row.entityId === entityId && row.stepId === stepId ? { ...row, stepId: '' } : row),
     inspirations: s.inspirations.map(row => row.entityId === entityId && row.stepId === stepId ? { ...row, stepId: '' } : row)
   };
@@ -219,7 +221,8 @@ export function withoutDailyTask(state, id) {
     boardTasks: state.boardTasks.map(card => card.dailyTaskId === id ? { ...card, dailyTaskId: '' } : card),
     links: state.links.filter(link => link.entityId !== id),
     logs: state.logs.filter(entry => entry.entityId !== id),
-    inspirations: (state.inspirations || []).map(idea => idea.entityId === id ? { ...idea, entityId: '' } : idea)
+    inspirations: (state.inspirations || []).map(idea => idea.entityId === id ? { ...idea, entityId: '', stepId: '' } : idea),
+    inbox: (state.inbox || []).map(item => item.entityId === id ? { ...item, entityId: '', stepId: '' } : item)
   };
 }
 
@@ -262,6 +265,8 @@ function detachUnavailable(state, collection, record) {
     if (next[field] && !(collection === target && next[field] === next.id) &&
         !state[target].some(item => item.id === next[field])) next[field] = '';
   }
+  if (!next.entityId) next.stepId = '';
+  if (!next.sourceEntityId) next.sourceStepId = '';
   return next;
 }
 
@@ -289,9 +294,11 @@ export function moveToTrash(state, collection, ids, deletedAt = new Date().toISO
     id: itemKey(collection, record.id), collection, record: structuredClone(record), deletedAt,
     ...(collection === 'entities' ? {
       references: references.get(record.id),
-      stepLinks: ['inbox', 'inspirations'].flatMap(source => (state[source] || [])
-        .filter(item => item.entityId === record.id && item.stepId)
-        .map(item => ({ collection: source, id: item.id, stepId: item.stepId }))),
+      stepLinks: ['inbox', 'inspirations', 'entities'].flatMap(source => (state[source] || [])
+        .filter(item => source === 'entities'
+          ? item.sourceEntityId === record.id && item.sourceStepId
+          : item.entityId === record.id && item.stepId)
+        .map(item => ({ collection: source, id: item.id, stepId: source === 'entities' ? item.sourceStepId : item.stepId }))),
       logs: state.logs.filter(item => item.entityId === record.id),
       links: state.links.filter(item => item.entityId === record.id)
     } : {})
@@ -323,8 +330,9 @@ export function restoreRecord(state, id) {
       };
       next[source] = next[source].map(reattach).map(item => {
         const stepLink = (entry.stepLinks || []).find(link => link.collection === source && link.id === item.id);
-        return stepLink && item.entityId === record.id && taskStep(next, record.id, stepLink.stepId)
-          ? { ...item, stepId: stepLink.stepId } : item;
+        if (!stepLink || !taskStep(next, record.id, stepLink.stepId)) return item;
+        if (source === 'entities' && item.sourceEntityId === record.id) return { ...item, sourceStepId: stepLink.stepId };
+        return item.entityId === record.id ? { ...item, stepId: stepLink.stepId } : item;
       });
       next.trash = next.trash.map(item => item.collection === source ? { ...item, record: reattach(item.record) } : item);
     }
@@ -363,7 +371,7 @@ function validateTrash(state) {
       if (!Array.isArray(entry.references) || !Array.isArray(entry.logs) ||
           (entry.links != null && !Array.isArray(entry.links)) ||
           (entry.stepLinks != null && (!Array.isArray(entry.stepLinks) || entry.stepLinks.some(link =>
-            !link || !['inbox', 'inspirations'].includes(link.collection) ||
+            !link || !['inbox', 'inspirations', 'entities'].includes(link.collection) ||
             !validRecordId(link.id) || !taskStep({ entities: [record] }, record.id, link.stepId)))) ||
           entry.references.some(ref => !ref || !validRecordId(ref.id) ||
             !Object.hasOwn(relations[ref.collection] || {}, ref.field)) ||
