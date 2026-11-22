@@ -49,6 +49,31 @@ export function migrate(old, today = dateKey()) {
   return s;
 }
 export function children(s, id) { return s.entities.filter(e => e.parentId === id); }
+export function taskStep(s, entityId, stepId) {
+  return s.entities.find(item => item.id === entityId)?.steps?.find(step => step.id === stepId) || null;
+}
+export function saveTaskStep(s, entityId, input) {
+  const owner = s.entities.find(item => item.id === entityId && item.kind !== 'project');
+  if (!owner || owner.archived) throw new Error('请选择可编辑的任务');
+  const title = String(input.title ?? '').trim();
+  if (!title || title.length > 200) throw new Error('环节名称应为 1 至 200 个字符');
+  const old = (owner.steps || []).find(step => step.id === input.id);
+  if (input.id && !old) throw new Error('任务环节不存在');
+  const step = { id: old?.id || uid(), title, done: old?.done || false };
+  return { ...s, entities: s.entities.map(item => item.id === entityId
+    ? { ...item, steps: old ? (item.steps || []).map(row => row.id === step.id ? step : row) : [...(item.steps || []), step] }
+    : item) };
+}
+export function removeTaskStep(s, entityId, stepId) {
+  if (!taskStep(s, entityId, stepId)) throw new Error('任务环节不存在');
+  return {
+    ...s,
+    entities: s.entities.map(item => item.id === entityId
+      ? { ...item, steps: item.steps.filter(step => step.id !== stepId) } : item),
+    inbox: s.inbox.map(row => row.entityId === entityId && row.stepId === stepId ? { ...row, stepId: '' } : row),
+    inspirations: s.inspirations.map(row => row.entityId === entityId && row.stepId === stepId ? { ...row, stepId: '' } : row)
+  };
+}
 export function descendants(s, id) {
   const result = [], visited = new Set([id]);
   const visit = parent => { for (const e of children(s, parent)) if (!visited.has(e.id)) { visited.add(e.id); result.push(e); visit(e.id); } };
@@ -70,6 +95,12 @@ export function validateEntity(s, input, today = dateKey()) {
     throw new Error('每日任务看板状态无效');
   }
   if (e.sourceEntityId && (e.sourceEntityId === e.id || !s.entities.some(item => item.id === e.sourceEntityId))) throw new Error('来源关联事项无效');
+  if (e.sourceStepId && !taskStep(s, e.sourceEntityId, e.sourceStepId)) throw new Error('来源关联环节无效');
+  if (e.steps != null && (!Array.isArray(e.steps) || new Set(e.steps.map(step => step?.id)).size !== e.steps.length ||
+    e.steps.some(step => !step || typeof step.id !== 'string' || !/^[a-zA-Z0-9-]+$/.test(step.id) ||
+      typeof step.title !== 'string' || !step.title.trim() || step.title.length > 200 || typeof step.done !== 'boolean'))) {
+    throw new Error('任务环节无效');
+  }
   if (e.projectId) {
     const project = s.entities.find(x => x.id === e.projectId && x.kind === 'project');
     if (e.kind === 'project' || !project) throw new Error('请选择有效的关联项目');
@@ -204,14 +235,14 @@ export function withoutEntities(state, ids) {
       ...(removed.has(item.parentId) ? { parentId: '' } : {}),
       ...(removed.has(item.projectId) ? { projectId: '' } : {}),
       ...(removed.has(item.suspendedBy) ? { suspendedBy: '' } : {}),
-      ...(removed.has(item.sourceEntityId) ? { sourceEntityId: '' } : {})
+      ...(removed.has(item.sourceEntityId) ? { sourceEntityId: '', sourceStepId: '' } : {})
     })),
     boardTasks: (state.boardTasks || []).map(task =>
       removed.has(task.dailyTaskId) ? { ...task, dailyTaskId: '' } : task),
     links: state.links.filter(link => !removed.has(link.entityId)),
     logs: state.logs.filter(entry => !removed.has(entry.entityId)),
-    inspirations: (state.inspirations || []).map(idea => removed.has(idea.entityId) ? { ...idea, entityId: '' } : idea),
-    inbox: (state.inbox || []).map(item => removed.has(item.entityId) ? { ...item, entityId: '' } : item)
+    inspirations: (state.inspirations || []).map(idea => removed.has(idea.entityId) ? { ...idea, entityId: '', stepId: '' } : idea),
+    inbox: (state.inbox || []).map(item => removed.has(item.entityId) ? { ...item, entityId: '', stepId: '' } : item)
   };
 }
 
@@ -258,6 +289,9 @@ export function moveToTrash(state, collection, ids, deletedAt = new Date().toISO
     id: itemKey(collection, record.id), collection, record: structuredClone(record), deletedAt,
     ...(collection === 'entities' ? {
       references: references.get(record.id),
+      stepLinks: ['inbox', 'inspirations'].flatMap(source => (state[source] || [])
+        .filter(item => item.entityId === record.id && item.stepId)
+        .map(item => ({ collection: source, id: item.id, stepId: item.stepId }))),
       logs: state.logs.filter(item => item.entityId === record.id),
       links: state.links.filter(item => item.entityId === record.id)
     } : {})
@@ -287,7 +321,11 @@ export function restoreRecord(state, id) {
           (field !== 'suspendedBy' || (item.status === 'paused' && record.status === 'paused')));
         return fields.length ? { ...item, ...Object.fromEntries(fields.map(field => [field, record.id])) } : item;
       };
-      next[source] = next[source].map(reattach);
+      next[source] = next[source].map(reattach).map(item => {
+        const stepLink = (entry.stepLinks || []).find(link => link.collection === source && link.id === item.id);
+        return stepLink && item.entityId === record.id && taskStep(next, record.id, stepLink.stepId)
+          ? { ...item, stepId: stepLink.stepId } : item;
+      });
       next.trash = next.trash.map(item => item.collection === source ? { ...item, record: reattach(item.record) } : item);
     }
     next.logs = [...state.logs, ...entry.logs.filter(row => !state.logs.some(item => item.id === row.id))];
@@ -324,6 +362,9 @@ function validateTrash(state) {
     if (collection === 'entities') {
       if (!Array.isArray(entry.references) || !Array.isArray(entry.logs) ||
           (entry.links != null && !Array.isArray(entry.links)) ||
+          (entry.stepLinks != null && (!Array.isArray(entry.stepLinks) || entry.stepLinks.some(link =>
+            !link || !['inbox', 'inspirations'].includes(link.collection) ||
+            !validRecordId(link.id) || !taskStep({ entities: [record] }, record.id, link.stepId)))) ||
           entry.references.some(ref => !ref || !validRecordId(ref.id) ||
             !Object.hasOwn(relations[ref.collection] || {}, ref.field)) ||
           entry.logs.some(log => log?.entityId !== record.id) ||
@@ -369,8 +410,13 @@ export function dueReviews(s, today = dateKey()) {
   return s.entities.filter(e => !e.archived && e.status === 'paused' && e.reviewAt <= today && (!e.suspendedBy || e.suspendedBy === e.id || !s.entities.some(p => p.id === e.suspendedBy && p.status === 'paused' && !p.archived)));
 }
 export function progress(s, e) {
-  if(e.kind==='day'&&e.steps?.length){const done=e.steps.filter(step=>step.done).length;return {percent:Math.round(done/e.steps.length*100),label:'步骤进度',completed:done,total:e.steps.length,paused:0};}
   const list = children(s, e.id).filter(x => !x.archived);
+  if (e.kind !== 'project' && e.steps?.length) {
+    const total = list.length + e.steps.length;
+    const completed = list.filter(child => child.status === 'done').length + e.steps.filter(step => step.done).length;
+    return { percent: Math.round(completed / total * 100), label: '任务环节进度', completed, total,
+      paused: list.filter(child => child.status === 'paused').length };
+  }
   const completed = list.filter(x => x.status === 'done').length;
   const paused = list.filter(x => x.status === 'paused').length;
   if (e.kind === 'project' && e.manualProgress !== '' && e.manualProgress != null) return { percent: Number(e.manualProgress), label: '手动进度', completed, total: list.length, paused };
@@ -419,12 +465,13 @@ export function dueTaskReminders(s, now = new Date()) {
   return s.entities.filter(item => !item.archived && item.status === 'active' && item.remindAt && new Date(item.remindAt) <= now)
     .map(item => ({ id: item.id, title: item.title, time: item.remindAt }));
 }
-export function saveInbox(state, {id = uid(),title,notes = '',entityId = ''}, today = dateKey()) {
+export function saveInbox(state, {id = uid(),title,notes = '',entityId = '',stepId = ''}, today = dateKey()) {
   const clean = String(title ?? '').trim();
   if (!clean || clean.length > 200 || typeof notes !== 'string') throw new Error('请填写有效的收集记录标题和内容');
   if (typeof entityId !== 'string' || entityId && !state.entities.some(item => item.id === entityId)) throw new Error('关联事项不存在');
+  if (typeof stepId !== 'string' || stepId && !taskStep(state, entityId, stepId)) throw new Error('关联任务环节不存在');
   const previous = state.inbox.find(item => item.id === id);
-  const record = {id,title:clean,notes,entityId,createdAt:previous?.createdAt || today};
+  const record = {id,title:clean,notes,entityId,stepId,createdAt:previous?.createdAt || today};
   return {...state,inbox:previous
     ? state.inbox.map(item => item.id === id ? record : item)
     : [...state.inbox,record]};
@@ -435,7 +482,7 @@ export function inboxConversionLink(state, inboxId, kind) {
   if (!incoming) throw new Error('收集记录不存在');
   const linked = state.entities.find(e => e.id === incoming.entityId);
   if (!linked) return {};
-  const result = {sourceEntityId:linked.id};
+  const result = {sourceEntityId:linked.id, ...(incoming.stepId ? { sourceStepId: incoming.stepId } : {})};
   if (linked.kind === 'project' && kind !== 'project') result.projectId = linked.id;
   else if (kinds.indexOf(kind) === kinds.indexOf(linked.kind) + 1) result.parentId = linked.id;
   if (kind !== 'project' && !result.projectId && !result.parentId) {
@@ -450,16 +497,17 @@ export function ideaCategories(state) {
   const existing = new Set((state.inspirations || []).map(idea => ideaCategoryOf(idea)));
   return [...defaultIdeaCategories, ...[...existing].filter(category => !defaultIdeaCategories.includes(category)).sort((a,b)=>a.localeCompare(b,'zh-CN'))];
 }
-export function saveInspiration(state, { id = uid(), title, body = '', entityId = '', category }, now = new Date().toISOString()) {
+export function saveInspiration(state, { id = uid(), title, body = '', entityId = '', stepId = '', category }, now = new Date().toISOString()) {
   const clean = String(title ?? '').trim();
   if (!clean || clean.length > 200 || typeof body !== 'string' || body.length > 10000) throw new Error('请填写灵感标题，正文最多 10000 字。');
-  if (entityId && !state.entities.some(item => item.id === entityId)) throw new Error('关联事项不存在。');
+  if (typeof entityId !== 'string' || entityId && !state.entities.some(item => item.id === entityId)) throw new Error('关联事项不存在。');
+  if (typeof stepId !== 'string' || stepId && !taskStep(state, entityId, stepId)) throw new Error('关联任务环节不存在。');
   const list = state.inspirations || [];
   const previous = list.find(idea => idea.id === id);
   if (category !== undefined && typeof category !== 'string') throw new Error('灵感分类无效');
   const normalized = category === undefined ? (previous?.category || '') : String(category).trim();
   if (typeof normalized !== 'string' || normalized.length > 24 || /[\u0000-\u001f]/.test(normalized)) throw new Error('灵感分类不能超过 24 个字符');
-  const idea = { id, title: clean, body: body.trim(), entityId, category: normalized, createdAt: previous?.createdAt || now, updatedAt: now };
+  const idea = { id, title: clean, body: body.trim(), entityId, stepId, category: normalized, createdAt: previous?.createdAt || now, updatedAt: now };
   return { ...state, inspirations: previous ? list.map(row => row.id === id ? idea : row) : [...list, idea] };
 }
 export function validateState(value) {
@@ -498,6 +546,7 @@ export function validateState(value) {
     if (!idea || !validId(idea.id) || inspirationIds.has(idea.id) || typeof idea.title !== 'string' ||
         !idea.title.trim() || idea.title.length > 200 || typeof idea.body !== 'string' || idea.body.length > 10000 ||
         typeof idea.entityId !== 'string' || idea.entityId && !ids.has(idea.entityId) ||
+        (idea.stepId != null && (typeof idea.stepId !== 'string' || idea.stepId && !taskStep(s, idea.entityId, idea.stepId))) ||
         (idea.category != null && (typeof idea.category !== 'string' || idea.category.length > 24 || /[\u0000-\u001f]/.test(idea.category))) ||
         !Number.isFinite(Date.parse(idea.createdAt)) || !Number.isFinite(Date.parse(idea.updatedAt))) throw new Error('灵感记录无效');
     inspirationIds.add(idea.id);
@@ -505,7 +554,8 @@ export function validateState(value) {
   for(const l of s.logs)if(typeof l.text!=='string'||typeof l.at!=='string'||!validId(l.entityId))throw new Error('进展记录无效');
   for(const i of s.inbox) {
     if(typeof i.title!=='string'||typeof i.notes!=='string' ||
-      i.entityId!=null && (typeof i.entityId!=='string'||i.entityId&&!ids.has(i.entityId)))
+      i.entityId!=null && (typeof i.entityId!=='string'||i.entityId&&!ids.has(i.entityId)) ||
+      i.stepId!=null && (typeof i.stepId!=='string'||i.stepId&&!taskStep(s,i.entityId,i.stepId)))
       throw new Error('收集记录无效');
   }
   for(const v of s.vaults)if(typeof v.name!=='string')throw new Error('笔记库信息无效');
