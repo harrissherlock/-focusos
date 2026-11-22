@@ -8,6 +8,8 @@ The Home dashboard presents a concise activity summary, today's tasks and the mo
 
 Press **Ctrl+K** in FocusOS for a keyboard search across pages, tasks, projects, board cards, inspirations and indexed Obsidian notes.
 
+The **收集箱** supports an optional association with one existing project, monthly goal, weekly plan or daily task. Creating and editing a collection entry uses the same association selector; the collection list shows its linked item. When turning an entry into a formal task, the originating association is retained, and a compatible project or immediate parent is preselected. The conversion form allows adjusting planning fields. Collection associations are retained in backups and multi-device synchronization, including record recovery.
+
 Tasks have optional **前置任务** references. Pending dependencies appear on board cards. Dependencies are checked for cycles. Batch operations for daily/weekly/monthly tasks can also adjust priority, associated project, planning parent or cycle. The original task records and histories are retained.
 
 The **通知中心** gathers pending task reminders, deadlines, waiting follow-ups and scheduled events. Notifications can be marked read or deferred until the next day. The Windows scheduled reminders continue to work independently.
