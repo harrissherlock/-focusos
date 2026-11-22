@@ -1,4 +1,4 @@
-import { kinds, labels, uid, dateKey, validateEntity, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, dayTaskOverview, scheduleTaskReminder, dueTaskReminders, saveInspiration, ideaCategories, ideaCategoryOf, saveInbox, inboxConversionLink, taskStep, saveTaskStep, removeTaskStep, validDate, planningOverview, finishPlanning, reviewOverview, reviewDraft, savePeriodReview, boardColumns, boardTaskContext, dueBoardFollowUps, saveBoardTask, moveBoardTask, moveToTrash, restoreRecord } from './domain.js';
+import { kinds, labels, uid, dateKey, validateEntity, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, dayTaskOverview, scheduleTaskReminder, dueTaskReminders, saveInspiration, ideaCategories, ideaCategoryOf, saveInbox, inboxConversionLink, taskStep, taskStepRows, taskStepPath, saveTaskStep, removeTaskStep, validDate, planningOverview, finishPlanning, reviewOverview, reviewDraft, savePeriodReview, boardColumns, boardTaskContext, dueBoardFollowUps, saveBoardTask, moveBoardTask, moveToTrash, restoreRecord } from './domain.js';
 import { dashboardWidgets, defaultDashboard, dashboardConfig, updateDashboard, reorderDashboard, recordVisit, recentRecords, globalBoardItems, dependencies, setDependencies, blockedTasks, bulkChange, saveView, removeView, visibleNotifications, setNotificationStatus, applyAssistantOperations } from './workspace-enhancements.js';
 import { getAll, put, remove, permission, readMarkdownDirectory, reconcileNotes, obsidianUri, updateProjectHandles } from './local.js';
 import { escape as esc, markdown, safeUrl } from './markdown.js';
@@ -47,38 +47,99 @@ function field(label, name, value = '', type = 'text', required = false) { retur
 function option(value, title, selected) { return `<option value="${esc(value)}" ${value === selected ? 'selected' : ''}>${esc(title)}</option>`; }
 function empty(text, action = '', caption = '＋ 新建') { return `<div class="empty">${text}${action ? `<div>${button(caption, action, '', 'pill')}</div>` : ''}</div>`; }
 function entity(id) { return state.entities.find(e => e.id === id); }
+
+let associationDraft = null;
 function associationLabel(record) {
   const linked = entity(record?.entityId);
   if (!linked) return '';
-  const step = taskStep(state, linked.id, record.stepId);
-  return labels[linked.kind] + ' · ' + linked.title + (step ? ' / ' + step.title : '');
+  const path = taskStepPath(state, linked.id, record.stepId);
+  return labels[linked.kind] + ' · ' + linked.title + (path.length ? ' / ' + path.join(' / ') : '');
 }
-function associationOptions(entityId = '', stepId = '', emptyLabel = '暂不关联') {
-  const selected = stepId ? 'step:' + entityId + ':' + stepId : entityId;
-  return option('', emptyLabel, selected) + kinds.map(kind => `<optgroup label="${labels[kind]}">${state.entities
+function associationOptions(entityId = '', emptyLabel = '暂不关联') {
+  return option('', emptyLabel, entityId) + kinds.map(kind => `<optgroup label="${labels[kind]}">${state.entities
     .filter(item => item.kind === kind && (!item.archived || item.id === entityId))
-    .map(item => option(item.id, item.title + (item.period ? ' · ' + item.period : ''), selected) +
-      (item.steps || []).map(step => option('step:' + item.id + ':' + step.id, '　↳ ' + step.title, selected)).join('')).join('')}</optgroup>`).join('');
+    .map(item => option(item.id, item.title + (item.period ? ' · ' + item.period : ''), entityId)).join('')}</optgroup>`).join('');
+}
+function associationExplorerHtml(entityId, stepId = '') {
+  const task = associationDraft?.entities.find(item => item.id === entityId);
+  if (!task) return '<p class="section-copy">选择一个项目或任务，即可浏览关联位置。</p>';
+  if (task.kind === 'project') return '<p class="section-copy">已选择项目。要进一步关联具体环节，请选择该项目下的月度、每周或每日任务。</p>';
+  const steps = task.steps || [];
+  const walk = parentId => steps.filter(step => (step.parentId || '') === parentId).map(step => {
+    const hasChildren = steps.some(child => child.parentId === step.id);
+    return `<div class="association-node" role="treeitem" aria-selected="${stepId === step.id}">
+      <button type="button" data-action="association-select" data-id="${esc(step.id)}" class="association-tree-choice ${stepId === step.id ? 'selected' : ''}">▣ ${esc(step.title)}</button>
+      ${hasChildren ? `<details open class="association-branch"><summary>展开下级环节</summary><div role="group">${walk(step.id)}</div></details>` : ''}
+    </div>`;
+  }).join('');
+  const path = taskStepPath(associationDraft, entityId, stepId);
+  return `<div class="association-explorer-heading"><strong>任务目录</strong><small>${esc(task.title)}${path.length ? ' / ' + esc(path.join(' / ')) : ''}</small></div>
+    <div class="association-tree" role="tree" aria-label="选择任务和下级环节">
+      <button type="button" data-action="association-select" data-id="" class="association-tree-choice ${!stepId ? 'selected' : ''}">▤ ${esc(task.title)}（任务本身）</button>
+      ${walk('') || '<p class="section-copy">尚无下级环节，可在这里直接新建。</p>'}
+    </div>
+    <div class="association-add">
+      <label>在当前选中位置新建下级环节<input name="newStep" maxlength="200" placeholder="例如：数据标注调研"></label>
+      <button type="button" data-action="association-add" class="text-button">＋ 新建并选中</button>
+    </div>
+    <p class="section-copy">先选中一个任务或环节，再创建下级环节。保存当前记录时一并保存新环节。</p>`;
+}
+function associationFields(entityId = '', stepId = '', emptyLabel = '暂不关联') {
+  associationDraft = structuredClone(state);
+  return `<label>选择项目或任务（可选）<select name="entityId">${associationOptions(entityId, emptyLabel)}</select></label>
+    <input type="hidden" name="stepId" value="${esc(stepId)}">
+    <section id="association-explorer" class="association-explorer" aria-label="任务层级浏览器">${associationExplorerHtml(entityId, stepId)}</section>`;
+}
+function renderAssociationExplorer() {
+  const panel = form.querySelector('#association-explorer');
+  if (panel) panel.innerHTML = associationExplorerHtml(form.elements.entityId.value, form.elements.stepId.value);
 }
 function prepareAssociation(data) {
-  const selected = String(data.entityId || '');
-  const stepMatch = /^step:([^:]+):([^:]+)$/.exec(selected);
-  if (selected.startsWith('step:') && !stepMatch) throw new Error('请选择有效的关联环节');
-  const relation = stepMatch ? { entityId: stepMatch[1], stepId: stepMatch[2] } : { entityId: selected, stepId: '' };
-  let next = state;
+  let next = associationDraft || state;
+  const relation = { entityId: String(data.entityId || ''), stepId: String(data.stepId || '') };
   const newStep = String(data.newStep || '').trim();
   if (newStep) {
-    next = saveTaskStep(next, relation.entityId, { title: newStep });
+    next = saveTaskStep(next, relation.entityId, { title: newStep, parentId: relation.stepId });
     relation.stepId = next.entities.find(item => item.id === relation.entityId).steps.at(-1).id;
   }
   return { next, relation };
 }
-function taskStepForm(entityId, stepId = '') {
+function taskStepForm(entityId, stepId = '', defaultParent = '') {
   const owner = entity(entityId), step = taskStep(state, entityId, stepId);
   if (!owner || owner.kind === 'project') throw new Error('请选择有效的任务');
+  const invalid = new Set([stepId]);
+  let before = -1;
+  while (invalid.size !== before) {
+    before = invalid.size;
+    for (const candidate of owner.steps || []) if (invalid.has(candidate.parentId)) invalid.add(candidate.id);
+  }
+  const parentId = step ? step.parentId || '' : defaultParent;
+  const parents = taskStepRows(owner).filter(row => !invalid.has(row.id));
   openForm(step ? '编辑任务环节' : '添加任务环节',
-    `<input type="hidden" name="entityId" value="${esc(entityId)}">${field('环节名称', 'title', step?.title || '', 'text', true)}`,
+    `<input type="hidden" name="entityId" value="${esc(entityId)}">
+     ${field('环节名称', 'title', step?.title || '', 'text', true)}
+     <label>所属位置<select name="parentId">
+      ${option('', owner.title + '（任务根目录）', parentId)}
+      ${parents.map(row => option(row.id, '　'.repeat(Math.min(row.depth, 12)) + '↳ ' + row.title, parentId)).join('')}
+     </select></label>`,
     'task-step', stepId, '保存环节');
+}
+function taskPhaseTree(owner, parentId = '') {
+  const steps = owner.steps || [];
+  return steps.filter(step => (step.parentId || '') === parentId).map(step => {
+    const sub = steps.filter(child => child.parentId === step.id);
+    return `<div class="task-phase-node">
+       <div class="task-phase-row">
+         <label class="inline-check"><input type="checkbox" data-step="${esc(step.id)}" data-owner="${esc(owner.id)}" aria-label="完成环节 ${esc(step.title)}" ${step.done ? 'checked' : ''}><span>▣ ${esc(step.title)}</span></label>
+         <div class="tool-actions">
+           ${button('＋ 下级环节', 'task-step-child', owner.id + '|' + step.id)}
+           ${button('编辑', 'task-step-edit', owner.id + '|' + step.id)}
+           ${button('删除', 'task-step-delete', owner.id + '|' + step.id, 'text-button danger-button')}
+         </div>
+       </div>
+       ${sub.length ? `<details open class="task-phase-branch"><summary>${sub.length} 个下级环节</summary><div>${taskPhaseTree(owner, step.id)}</div></details>` : ''}
+     </div>`;
+  }).join('');
 }
 function titlePeriod(kind, value) { if (kind === 'month') return value.slice(0, 7); if (kind === 'week') return `${value} 至 ${shiftPeriod('day', value, 6)}`; return value; }
 function resetBulkSelection() {
@@ -493,8 +554,8 @@ function detail() {
   const e = entity(selectedEntity); if (!e) { selectedEntity = ''; return overview(); }
   const p = progress(state, e), childKind = kinds[kinds.indexOf(e.kind) + 1];
   const associated = state.links.filter(l => l.entityId === e.id);
-  return `<div class="page-heading"><div><p>${labels[e.kind]}详情</p><h2>${esc(e.title)}</h2></div><div class="tool-actions">${button('返回列表', 'back')}${button('复制事项链接', 'copy-link', e.id)}${button('编辑', 'edit', e.id, 'pill')}${button(e.kind === 'project' ? '删除项目' : '删除任务', 'delete-entity', e.id, 'text-button danger-button')}</div></div><div class="two-columns"><section class="panel"><div class="status-line"><span class="badge">${itemStatus(e)}</span>${e.kind !== 'day' || e.steps?.length ? `<b>${p.percent}%</b><span>${p.label}</span>` : ''}</div>${e.obsidianTask && e.notes ? `<div class="markdown">${markdown(e.notes)}</div>` : e.notes || e.kind !== 'day' ? `<p class="long-text">${esc(e.notes || '添加目标、阶段和预期成果，让规划更清晰。')}</p>` : ''}${e.kind !== 'project' ? `<p class="section-copy">当前周期 ${esc(e.period)} · 原始周期 ${esc(e.originalPeriod)} · 顺延 ${e.rollovers || 0} 次</p>` : ''}${entity(e.sourceEntityId) ? `<p class="section-copy">原收集记录关联：${button(esc(associationLabel({entityId: e.sourceEntityId, stepId: e.sourceStepId || ''})), 'detail', e.sourceEntityId)}</p>` : ''}${e.kind === 'project' ? projectFolder(e) : taskSource(e)}<div class="tool-actions">${e.status === 'active' ? button('移入待办库', 'pause', e.id) : e.status === 'paused' ? button('重新安排', 'resume', e.id) : ''}${button(e.archived ? '取消归档' : '归档事项', 'archive', e.id)}</div></section><section class="panel"><div class="panel-head"><h2>关联笔记</h2>${button('＋ 关联', 'link-note', e.id, 'pill')}</div>${associated.map(l => { const n = notes.find(n => n.id === l.noteId); return `<div class="note-association">${button(esc(n?.title || l.path || '关联笔记'), 'note', l.noteId)}<small>${n?.missing ? '文件缺失，请重新关联' : esc(n?.path || l.path || '索引尚未加载')}</small>${button('解除', 'unlink-note', l.id)}</div>`; }).join('') || empty('可关联 Obsidian 中的项目文档。')}</section></div>${e.kind === 'project' ? `<section class="panel"><div class="panel-head"><h2>阶段与里程碑</h2>${button('＋ 里程碑', 'milestone', e.id, 'pill')}</div>${(e.milestones || []).map(m => `<div class="milestone"><input type="checkbox" data-milestone="${m.id}" data-parent="${e.id}" aria-label="完成里程碑 ${esc(m.title)}" ${m.done ? 'checked' : ''}><div><strong>${esc(m.title)}</strong><small>${esc(m.date || '未设置日期')} · 权重 ${m.weight}</small></div>${button('编辑', 'edit-milestone', m.id)}${button('删除', 'delete-milestone', m.id)}</div>`).join('') || empty('为重要阶段设置里程碑，可根据权重计算项目进度。')}</section>` : ''}${e.kind !== 'project' ? `<section class="panel"><div class="panel-head"><div><h2>任务环节</h2><p class="section-copy">把任务拆分为具体环节，灵感和收集箱可以关联到其中任意一项。</p></div>${button('＋ 添加环节', 'task-step-add', e.id, 'pill')}</div>
-  ${(e.steps || []).map(step => `<div class="task-phase-row"><label class="inline-check"><input type="checkbox" data-step="${step.id}" data-owner="${e.id}" aria-label="完成环节 ${esc(step.title)}" ${step.done ? 'checked' : ''}>${esc(step.title)}</label><div class="tool-actions">${button('编辑', 'task-step-edit', e.id + '|' + step.id)}${button('删除', 'task-step-delete', e.id + '|' + step.id, 'text-button danger-button')}</div></div>`).join('') || empty('尚未添加任务环节。')}</section>` : ''}${childKind ? `<section class="panel"><div class="panel-head"><h2>关联${labels[childKind]}</h2>${button('＋ 创建', 'child', e.id, 'pill')}</div><div class="work-grid">${children(state, e.id).map(e => card(e)).join('')}</div>${!children(state, e.id).length ? empty('尚未创建下级事项。') : ''}</section>` : ''}${taskDependencyPanel(e)}${e.kind === 'day' ? boardLinksForDaily(e) : progressHistory(e)}<section class="panel"><div class="panel-head"><h2>关联灵感</h2>${button('＋ 记录灵感', 'idea-new', e.id, 'pill')}</div>${inspirationCards(state.inspirations.filter(idea => idea.entityId === e.id)) || empty('暂无关联灵感。')}</section>`;
+  return `<div class="page-heading"><div><p>${labels[e.kind]}详情</p><h2>${esc(e.title)}</h2></div><div class="tool-actions">${button('返回列表', 'back')}${button('复制事项链接', 'copy-link', e.id)}${button('编辑', 'edit', e.id, 'pill')}${button(e.kind === 'project' ? '删除项目' : '删除任务', 'delete-entity', e.id, 'text-button danger-button')}</div></div><div class="two-columns"><section class="panel"><div class="status-line"><span class="badge">${itemStatus(e)}</span>${e.kind !== 'day' || e.steps?.length ? `<b>${p.percent}%</b><span>${p.label}</span>` : ''}</div>${e.obsidianTask && e.notes ? `<div class="markdown">${markdown(e.notes)}</div>` : e.notes || e.kind !== 'day' ? `<p class="long-text">${esc(e.notes || '添加目标、阶段和预期成果，让规划更清晰。')}</p>` : ''}${e.kind !== 'project' ? `<p class="section-copy">当前周期 ${esc(e.period)} · 原始周期 ${esc(e.originalPeriod)} · 顺延 ${e.rollovers || 0} 次</p>` : ''}${entity(e.sourceEntityId) ? `<p class="section-copy">原收集记录关联：${button(esc(associationLabel({entityId: e.sourceEntityId, stepId: e.sourceStepId || ''})), 'detail', e.sourceEntityId)}</p>` : ''}${e.kind === 'project' ? projectFolder(e) : taskSource(e)}<div class="tool-actions">${e.status === 'active' ? button('移入待办库', 'pause', e.id) : e.status === 'paused' ? button('重新安排', 'resume', e.id) : ''}${button(e.archived ? '取消归档' : '归档事项', 'archive', e.id)}</div></section><section class="panel"><div class="panel-head"><h2>关联笔记</h2>${button('＋ 关联', 'link-note', e.id, 'pill')}</div>${associated.map(l => { const n = notes.find(n => n.id === l.noteId); return `<div class="note-association">${button(esc(n?.title || l.path || '关联笔记'), 'note', l.noteId)}<small>${n?.missing ? '文件缺失，请重新关联' : esc(n?.path || l.path || '索引尚未加载')}</small>${button('解除', 'unlink-note', l.id)}</div>`; }).join('') || empty('可关联 Obsidian 中的项目文档。')}</section></div>${e.kind === 'project' ? `<section class="panel"><div class="panel-head"><h2>阶段与里程碑</h2>${button('＋ 里程碑', 'milestone', e.id, 'pill')}</div>${(e.milestones || []).map(m => `<div class="milestone"><input type="checkbox" data-milestone="${m.id}" data-parent="${e.id}" aria-label="完成里程碑 ${esc(m.title)}" ${m.done ? 'checked' : ''}><div><strong>${esc(m.title)}</strong><small>${esc(m.date || '未设置日期')} · 权重 ${m.weight}</small></div>${button('编辑', 'edit-milestone', m.id)}${button('删除', 'delete-milestone', m.id)}</div>`).join('') || empty('为重要阶段设置里程碑，可根据权重计算项目进度。')}</section>` : ''}${e.kind !== 'project' ? `<section class="panel"><div class="panel-head"><div><h2>任务环节</h2><p class="section-copy">支持多级任务目录，每个环节可以继续拆分。</p></div>${button('＋ 添加环节', 'task-step-add', e.id, 'pill')}</div>
+    <div class="task-phase-tree">${taskPhaseTree(e) || empty('尚未添加任务环节。')}</div></section>` : ''}${childKind ? `<section class="panel"><div class="panel-head"><h2>关联${labels[childKind]}</h2>${button('＋ 创建', 'child', e.id, 'pill')}</div><div class="work-grid">${children(state, e.id).map(e => card(e)).join('')}</div>${!children(state, e.id).length ? empty('尚未创建下级事项。') : ''}</section>` : ''}${taskDependencyPanel(e)}${e.kind === 'day' ? boardLinksForDaily(e) : progressHistory(e)}<section class="panel"><div class="panel-head"><h2>关联灵感</h2>${button('＋ 记录灵感', 'idea-new', e.id, 'pill')}</div>${inspirationCards(state.inspirations.filter(idea => idea.entityId === e.id)) || empty('暂无关联灵感。')}</section>`;
 }
 function progressHistory(e) {
   const logs = state.logs.filter(l => l.entityId === e.id || projectOf(state, entity(l.entityId))?.id === e.id).sort((a, b) => b.at.localeCompare(a.at));
@@ -598,9 +659,7 @@ function inspirationForm(id = '', linkedId = '') {
       placeholder="例如：科研、生活" value="${esc(category)}">
       <datalist id="idea-category-options">${ideaCategories(state).filter(x=>x!=='未分类').map(x=>`<option value="${esc(x)}"></option>`).join('')}</datalist>
     </label>
-    <label>关联任务或环节（可选）<select name="entityId">${associationOptions(target, idea?.stepId || '', '独立灵感')}</select></label>
-    <label>在所选任务下添加新环节（可选）<input name="newStep" maxlength="200" placeholder="例如：数据标注调研">
-      <small>填写后保存灵感，会创建环节并自动关联。</small></label>`, 'inspiration', id, '保存灵感');
+    ${associationFields(target, idea?.stepId || '', '独立灵感')}`, 'inspiration', id, '保存灵感');
 }
 function inboxPage() {
   return `<div class="page-heading"><div><h2>快速收集箱</h2><p>可以先保存想法，也可以直接关联现有项目或日、周、月计划。</p></div>${button('＋ 记录', 'capture', '', 'pill')}</div>${simpleBulkTools(state.inbox,'inbox')}${state.inbox.map(i => {
@@ -1260,9 +1319,7 @@ function milestoneForm(parent, milestoneId = '') {
 function capture(id = '') {
   const i = state.inbox.find(item => item.id === id) || {};
   const target = i.entityId || '';
-  const association = `<label>关联任务或环节（可选）<select name="entityId">${associationOptions(target, i.stepId || '')}</select></label>
-    <label>在所选任务下添加新环节（可选）<input name="newStep" maxlength="200" placeholder="例如：数据标注软件制作">
-      <small>填写后保存记录，会创建环节并自动关联。</small></label>`;
+  const association = associationFields(target, i.stepId || '');
   openForm(id ? '编辑收集记录' : '快速记录',
     `${field('标题', 'title', i.title || '', 'text', true)}
      <label>内容<textarea name="notes" rows="5">${esc(i.notes || '')}</textarea></label>${association}`,
@@ -1514,11 +1571,12 @@ app.addEventListener('click', async event => {
       if (project) { project.folderName = ''; project.folderPath = ''; commit('已解除文件夹关联'); }
     }
     else if (action === 'task-step-add') taskStepForm(id);
+    else if (action === 'task-step-child') { const [ownerId, stepId] = id.split('|'); taskStepForm(ownerId, '', stepId); }
     else if (action === 'task-step-edit') { const [ownerId, stepId] = id.split('|'); taskStepForm(ownerId, stepId); }
     else if (action === 'task-step-delete') {
       const [ownerId, stepId] = id.split('|');
       const step = taskStep(state, ownerId, stepId);
-      if (step) confirm('删除任务环节', `删除「${step.title}」？关联到该环节的灵感和收集记录仍会保留，并关联到所属任务。`,
+      if (step) confirm('删除任务环节', `删除「${step.title}」及其全部下级环节？已关联的灵感和收集记录将转为关联保留的上级环节或所属任务。`,
         () => { if (!save(removeTaskStep(state, ownerId, stepId))) throw new Error(storageError); render(); }, '确认删除');
     }
     else if (action === 'milestone') milestoneForm(id);
@@ -1674,7 +1732,7 @@ form.addEventListener('submit', async event => {
       if (data.inboxId) state.inbox = state.inbox.filter(i => i.id !== data.inboxId);
       if (item.kind !== 'day') log(state, item.id, `${old ? '更新' : '创建'}${labels[item.kind]}：${item.title}`, 'plan');
     } else if (mode === 'task-step') {
-      const next = saveTaskStep(state, data.entityId, { id: editing, title: data.title });
+      const next = saveTaskStep(state, data.entityId, { id: editing, title: data.title, parentId: data.parentId });
       if (!save(next)) throw new Error(storageError || '环节未保存');
       dialog.close(); render(); toast('任务环节已保存'); return;
     } else if (mode === 'assistant-reminder') {
