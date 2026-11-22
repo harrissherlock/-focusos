@@ -181,7 +181,7 @@ dialog{border:1px solid #dfd1c5;border-radius:17px;width:min(540px,calc(100% - 3
 .wb-panel-heading h2{font-size:15px;line-height:1.45;font-weight:650;letter-spacing:-.01em}
 .wb-panel-heading p{font-size:11px;color:#96877f;margin:5px 0 0;line-height:1.5}
 .wb-panel-link{font-size:11px;border:1px solid #e7dcd6;border-radius:8px;padding:6px 10px;white-space:nowrap;background:#fffefa;color:#75575f}
-.wb-panel-focus{min-height:240px}
+.wb-panel-focus{min-height:0}
 .wb-primary-empty{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;padding:12px 0 8px;min-height:154px}
 .wb-empty-mark{display:grid;place-items:center;width:31px;height:31px;border:1px solid #d9c9c6;border-radius:10px;color:#ac7b81;font-size:15px;margin-bottom:15px}
 .wb-primary-empty strong{font-size:14px;color:#564a47}
@@ -233,3 +233,5 @@ dialog{border:1px solid #dfd1c5;border-radius:17px;width:min(540px,calc(100% - 3
  .wb-status-line span{font-size:11px}
  .wb-start-panel{min-height:0}
 }
+
+.wb-smart-grid.wb-single>.wb-widget-shell[data-dashboard-widget="today"]{max-width:900px}
