@@ -257,3 +257,33 @@ dialog{border:1px solid #dfd1c5;border-radius:17px;width:min(540px,calc(100% - 3
 .task-phase-row .tool-actions{flex:none}
 .task-phase-row .text-button{font-size:11px}
 @media(max-width:600px){.task-phase-row{align-items:flex-start;flex-wrap:wrap}.task-phase-row .tool-actions{margin-left:27px}}
+
+.task-phase-tree{display:grid;gap:6px}
+.task-phase-node{border-left:1px solid #ddd1c5;margin-left:9px;padding-left:12px;min-width:0}
+.task-phase-node>.task-phase-row{border-bottom:1px solid #eee6df}
+.task-phase-row .inline-check{min-width:160px}
+.task-phase-row .inline-check span{overflow-wrap:anywhere}
+.task-phase-branch{padding-left:14px;margin:0 0 6px}
+.task-phase-branch summary{font-size:11px;color:var(--muted);padding:7px 0;cursor:pointer}
+.association-explorer{border:1px solid var(--line);border-radius:12px;background:#fffdf9;padding:12px;margin:11px 0}
+.association-explorer-heading{display:grid;gap:4px;margin:0 0 10px;font-size:12px}
+.association-explorer-heading small{font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+.association-tree{border:1px solid var(--line);border-radius:8px;background:#faf7f2;max-height:275px;overflow-y:auto;padding:8px}
+.association-node{padding-left:14px;border-left:1px solid #ddd2ca;margin-left:8px}
+.association-tree-choice{display:block;width:100%;text-align:left;border-radius:7px;padding:8px 10px;font-size:12px;color:#63554e;overflow-wrap:anywhere}
+.association-tree-choice:hover{background:#efe8e1}
+.association-tree-choice.selected{background:#eadcda;color:#754954;font-weight:650}
+.association-branch{padding-left:10px}
+.association-branch summary{font-size:10px;color:#938579;cursor:pointer;padding:3px 8px}
+.association-add{display:flex;align-items:flex-end;gap:8px;margin:12px 0 4px}
+.association-add label{flex:1;min-width:0;font-size:11px}
+.association-add .text-button{flex:none;white-space:nowrap}
+.association-explorer .section-copy{margin-bottom:0}
+@media(max-width:600px){
+ .task-phase-node{padding-left:9px;margin-left:5px}
+ .task-phase-branch{padding-left:8px}
+ .task-phase-row .inline-check{min-width:0}
+ .association-explorer{padding:9px}
+ .association-add{display:block}
+ .association-add .text-button{margin-top:8px}
+}
