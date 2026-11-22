@@ -107,7 +107,7 @@ function prepareAssociation(data) {
 function taskStepForm(entityId, stepId = '', defaultParent = '') {
   const owner = entity(entityId), step = taskStep(state, entityId, stepId);
   if (!owner || owner.kind === 'project') throw new Error('请选择有效的任务');
-  const invalid = new Set([stepId]);
+  const invalid = new Set(stepId ? [stepId] : []);
   let before = -1;
   while (invalid.size !== before) {
     before = invalid.size;
