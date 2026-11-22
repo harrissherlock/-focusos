@@ -17,6 +17,7 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run build
+      - run: node tests/dashboard-browser.mjs
   windows-reminders:
     runs-on: windows-latest
     timeout-minutes: 5
