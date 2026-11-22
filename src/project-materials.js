@@ -5,7 +5,7 @@ const projectFileName = '项目资料.md';
 
 export function projectFolderName(value) {
   const name = String(value || '').trim();
-  if (!name || name.length > 200 || /[<>:"/\\|?*\u0000-\u001f]/u.test(name) ||
+  if (!name || name.length > 200 || /[<>:"\/\\|?*\u0000-\u001f]/u.test(name) ||
       /[. ]$/u.test(name) || /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\..*)?$/iu.test(name) ||
       name === '.' || name === '..') {
     throw new Error('项目名称无法作为 Windows 文件夹名称，请修改名称后重试。');
