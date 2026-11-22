@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {spawn,spawnSync} from 'node:child_process';
-import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,mkdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:net';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -72,7 +72,18 @@ try {
   await send('Page.enable');
   await send('Runtime.enable');
   await send('Page.navigate',{url});
-  await until(()=>evaluate("document.readyState==='complete'&&!!document.querySelector('[data-action=\"dashboard-config\"]')"),'首页未正常打开。');
+  await until(()=>evaluate("document.readyState==='complete'&&!!document.querySelector('[data-action=\\"dashboard-config\\"]')"),'首页未正常打开。');
+  const capture=async name=>{
+    if(process.env.CAPTURE_DASHBOARD!=='1')return;
+    const image=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true});
+    await mkdir(join(root,'tests','artifacts'),{recursive:true});
+    await writeFile(join(root,'tests','artifacts',name+'.png'),Buffer.from(image.data,'base64'));
+  };
+  assert.equal(await evaluate("document.querySelectorAll('.summary-card').length"),0);
+  assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),1);
+  assert.equal(await evaluate("!!document.querySelector('.wb-start-panel')"),true);
+  assert.equal(await evaluate("!!document.querySelector('.wb-empty-note')"),true);
+  await capture('dashboard-empty-desktop');
   assert.equal(await evaluate("!!document.querySelector('.wb-dashboard-editor')"),false);
   await evaluate("document.querySelector('[data-action=\"dashboard-config\"]').click()");
   assert.equal(await evaluate("!!document.querySelector('.wb-dashboard-editor')"),true);
@@ -95,9 +106,11 @@ try {
   assert.equal(await evaluate("!!document.querySelector('.wb-dashboard-editor')"),false);
   await send('Page.reload',{ignoreCache:true});
   await until(()=>evaluate("document.readyState==='complete'&&!!document.querySelector('[data-action=\"dashboard-config\"]')"),'刷新后未正常加载首页。');
+  assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),0);
+  assert.equal(await evaluate("!!document.querySelector('.wb-start-panel')"),true);
+  await evaluate("document.querySelector('[data-action=\"dashboard-config\"]').click()");
   assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),7);
   assert.equal(await evaluate("document.querySelector('.wb-widget-shell.wb-wide>.panel')!==null"),true);
-  await evaluate("document.querySelector('[data-action=\"dashboard-config\"]').click()");
   assert.equal(await evaluate("document.querySelector('#dashboard-limit').value"),'7');
   assert.equal(await evaluate("document.querySelector('.wb-config-item').dataset.dashboardDrag"),moved);
   await evaluate("document.querySelector('[data-action=\"dashboard-reset\"]').click()");
@@ -109,7 +122,32 @@ try {
   assert.equal(await evaluate("document.querySelector('.wb-config-item').dataset.dashboardDrag"),dragged);
   assert.equal(await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"import-center\"]')===null"),true);
   assert.equal(await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"obsidian\"]')!==null"),true);
-  console.log('Browser dashboard verification passed: customization, visibility, order, width, persistence, reset, drag reorder and navigation.');
+  await evaluate("document.querySelector('#dashboard-show-empty').click()");
+  assert.equal(await evaluate("document.querySelector('#dashboard-show-empty').checked"),true);
+  await evaluate("document.querySelector('[data-action=\"dashboard-config\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),8);
+  await send('Page.reload',{ignoreCache:true});
+  await until(()=>evaluate("document.readyState==='complete'&&!!document.querySelector('[data-action=\"dashboard-config\"]')"),'显示空模块的设置未保存。');
+  assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),8);
+  await evaluate("document.querySelector('[data-action=\"dashboard-config\"]').click()");
+  await evaluate("document.querySelector('#dashboard-show-empty').click()");
+  await evaluate("document.querySelector('[data-action=\"dashboard-reset\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"dashboard-config\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),1);
+  assert.equal(await evaluate("!!document.querySelector('.wb-start-panel')"),true);
+  await evaluate("document.querySelector('.wb-primary-empty [data-action=\"new\"][data-id=\"day\"]').click()");
+  await until(()=>evaluate("!!document.querySelector('#edit-form input[name=\"title\"]')"),'新建每日任务窗口未打开。');
+  await evaluate("document.querySelector('#edit-form input[name=\"title\"]').value='整理论文实验数据';document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("document.querySelector('.wb-task-row')?.textContent.includes('整理论文实验数据')"),'新建任务未出现在工作台首页。');
+  assert.equal(await evaluate("!!document.querySelector('.wb-start-panel')"),false);
+  assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),1);
+  await capture('dashboard-with-tasks-desktop');
+  await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  await until(()=>evaluate("document.documentElement.clientWidth<=390"),'移动端视口未应用。');
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('.wb-smart-grid')).gridTemplateColumns.split(' ').length"),1);
+  assert.ok(await evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth")<=3,'移动端首页出现水平溢出。');
+  await capture('dashboard-with-tasks-mobile');
+  console.log('Browser dashboard verification passed: concise empty state, task creation, customization, persistence, drag reorder and responsive view.');
 } finally {
   try{ws?.close();}catch{}
   chromeProcess?.kill();
