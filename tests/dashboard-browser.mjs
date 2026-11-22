@@ -264,7 +264,7 @@ try {
   await until(()=>evaluate("document.readyState==='complete'&&JSON.parse(localStorage.getItem('focusos.v2')).entities.some(x=>x.title==='数据标注')"),'任务环节未持久保存。');
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.title==='数据标注').steps.length"),4);
 
-  await evaluate("Object.defineProperty(window,'showDirectoryPicker',{configurable:true,value:async()=>navigator.storage.getDirectory()})");
+  await evaluate("Object.defineProperty(window,'showDirectoryPicker',{configurable:true,value:async()=>navigator.storage.getDirectory()});true");
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"project\"]').click()");
   await evaluate("document.querySelector('[data-action=\"new\"][data-id=\"project\"]').click()");
   assert.equal(await evaluate("document.querySelector('#edit-form select[name=\"projectStorageMode\"]').value"),'create');
