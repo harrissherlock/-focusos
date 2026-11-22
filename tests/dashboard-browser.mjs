@@ -220,7 +220,31 @@ try {
   assert.equal(await evaluate("document.querySelector('[data-action=\\\"idea-filter\\\"][data-id=\\\"旅行\\\"]')!==null"),true);
   assert.equal(await evaluate("document.querySelector('[data-action=\\\"idea-filter\\\"][data-id=\\\"科研\\\"] span').textContent.trim()"),'1');
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).inspirations.find(x=>x.title==='已整理的新实验')?.entityId"),projectId);
-  console.log('Browser verification passed: dashboard, inbox conversion, inspiration categories and persistence.');
+  await evaluate("document.querySelector('[data-action=\\\"nav\\\"][data-id=\\\"month\\\"]').click()");
+  await evaluate("document.querySelector('[data-action=\\\"new\\\"][data-id=\\\"month\\\"]').click()");
+  await until(()=>evaluate("!!document.querySelector('#edit-form input[name=\\\"title\\\"]')"),'月度任务窗口未打开。');
+  await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='数据标注';document.querySelector('#edit-form').requestSubmit()");
+  const annotationId=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.title==='数据标注')?.id"),'数据标注任务未保存。');
+  await evaluate(`document.querySelector('[data-action="detail"][data-id="${annotationId}"]').click()`);
+  await until(()=>evaluate("!!document.querySelector('[data-action=\\\"task-step-add\\\"]')"),'任务环节管理不可用。');
+  await evaluate("document.querySelector('[data-action=\\\"task-step-add\\\"]').click()");
+  await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='数据标注调研';document.querySelector('#edit-form').requestSubmit()");
+  const researchStep=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(e=>e.title==='数据标注')?.steps?.find(s=>s.title==='数据标注调研')?.id"),'数据标注调研环节未保存。');
+  assert.equal(await evaluate("document.querySelectorAll('.task-phase-row').length"),1);
+  await evaluate("document.querySelector('[data-action=\\\"nav\\\"][data-id=\\\"inbox\\\"]').click()");
+  await evaluate("document.querySelector('[data-action=\\\"capture\\\"]').click()");
+  await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='标注调研资料';document.querySelector('#edit-form select[name=\\\"entityId\\\"]').value="+JSON.stringify('step:'+annotationId+':'+researchStep)+";document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("document.querySelector('.inbox-link')?.textContent.includes('数据标注调研')"),'收集箱未展示关联任务环节。');
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).inbox.find(x=>x.title==='标注调研资料')?.stepId"),researchStep);
+  await evaluate("document.querySelector('[data-action=\\\"nav\\\"][data-id=\\\"inspiration\\\"]').click()");
+  await evaluate("document.querySelector('[data-action=\\\"idea-new\\\"]').click()");
+  await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='半自动数据标注构想';document.querySelector('#edit-form input[name=\\\"category\\\"]').value='科研';document.querySelector('#edit-form select[name=\\\"entityId\\\"]').value="+JSON.stringify(annotationId)+";document.querySelector('#edit-form input[name=\\\"newStep\\\"]').value='数据标注软件制作';document.querySelector('#edit-form').requestSubmit()");
+  const softwareStep=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(e=>e.title==='数据标注')?.steps?.find(s=>s.title==='数据标注软件制作')?.id"),'新环节未随灵感创建。');
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).inspirations.find(x=>x.title==='半自动数据标注构想')?.stepId"),softwareStep);
+  await send('Page.reload',{ignoreCache:true});
+  await until(()=>evaluate("document.readyState==='complete'&&JSON.parse(localStorage.getItem('focusos.v2')).entities.some(x=>x.title==='数据标注')"),'任务环节未持久保存。');
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.title==='数据标注').steps.length"),2);
+  console.log('Browser verification passed: dashboard, inbox conversion, inspiration categories, task phases and persistence.');
 
 } finally {
   try{ws?.close();}catch{}
