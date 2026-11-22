@@ -1,5 +1,5 @@
 import { kinds, labels, uid, dateKey, validateEntity, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, dayTaskOverview, scheduleTaskReminder, dueTaskReminders, saveInspiration, validDate, planningOverview, finishPlanning, reviewOverview, reviewDraft, savePeriodReview, boardColumns, boardTaskContext, dueBoardFollowUps, saveBoardTask, moveBoardTask, moveToTrash, restoreRecord } from './domain.js';
-import { dashboardWidgets, dashboardConfig, updateDashboard, recordVisit, recentRecords, globalBoardItems, dependencies, setDependencies, blockedTasks, bulkChange, saveView, removeView, visibleNotifications, setNotificationStatus, applyAssistantOperations } from './workspace-enhancements.js';
+import { dashboardWidgets, defaultDashboard, dashboardConfig, updateDashboard, reorderDashboard, recordVisit, recentRecords, globalBoardItems, dependencies, setDependencies, blockedTasks, bulkChange, saveView, removeView, visibleNotifications, setNotificationStatus, applyAssistantOperations } from './workspace-enhancements.js';
 import { getAll, put, remove, permission, readMarkdownDirectory, reconcileNotes, obsidianUri, updateProjectHandles } from './local.js';
 import { escape as esc, markdown, safeUrl } from './markdown.js';
 import { prepareMonthlyImport, importGroup, importedTaskKeys, dailyTasksFromImport, readDiaryFiles } from './obsidian-tasks.js';
@@ -14,7 +14,7 @@ let page = 'home', viewPeriod = dateKey(), selectedProject = '', selectedEntity 
 let priorityFilter = 'all', bulkScope = '', bulkSelected = new Set(), boardSelected = new Set(), otherSelected = new Set(), pendingExternal = null, draggedTask = '', dropColumn = null;
 let noteQuery = '', selectedNote = '', notes = [], handles = new Map(), backups = [], localWarning = '', busy = false;
 let globalQuery = '', guideKind = '', guidePeriod = '', guideStep = 0, reviewKind = 'month';
-let globalBoardGrouping = 'project', globalBoardSearch = '', globalBoardProject = '', commandQuery = '', connectionReport = [], editingDependencies = '';
+let globalBoardGrouping = 'project', globalBoardSearch = '', globalBoardProject = '', commandQuery = '', connectionReport = [], editingDependencies = '', dashboardEditing = false, dashboardDragged = '';
 let mode = '', editing = '', confirmAction = null, taskImport = null, projectFolderDraft = null, folderBatchDraft = null;
 const assistant = { intent: 'query', scope: 'day', date: dateKey(), provider: '', question: '', token: '', configuration: null, configError: '', busy: false, error: '', result: null };
 const app = document.querySelector('#app'), dialog = document.querySelector('#editor'), form = document.querySelector('#edit-form');
@@ -118,12 +118,34 @@ function dashboardWidget(id,limit=5){
 }
 function dashboardPage(){
  const config=dashboardConfig(state);
- const buttons=config.order.map((id,index)=>{const label=dashboardWidgets.find(x=>x[0]===id)[1];return `<div class="wb-config-item"><span>${esc(label)}</span>${button('↑','dashboard-move',id+'|-1')}${button('↓','dashboard-move',id+'|1')}${button(config.hidden.includes(id)?'显示':'隐藏','dashboard-toggle',id)}</div>`;}).join('');
+ const buttons=config.order.map((id,index)=>{
+   const label=dashboardWidgets.find(x=>x[0]===id)?.[1]||id;
+   const hidden=config.hidden.includes(id);
+   const wide=config.widths[id]==='wide';
+   return `<div class="wb-config-item" draggable="true" data-dashboard-drag="${esc(id)}" data-dashboard-drop="${esc(id)}">
+     <span class="wb-grip" aria-hidden="true">⠿</span><strong class="wb-module-title">${esc(label)}</strong>
+     <div class="wb-config-actions">
+       ${button(hidden?'显示':'隐藏','dashboard-toggle',id)}
+       ${button(wide?'标准宽度':'加宽','dashboard-width',id)}
+       <button type="button" data-action="dashboard-move" data-id="${esc(id)}|-1" ${index===0?'disabled':''}>上移</button>
+       <button type="button" data-action="dashboard-move" data-id="${esc(id)}|1" ${index===config.order.length-1?'disabled':''}>下移</button>
+     </div></div>`;
+ }).join('');
+ const editor=dashboardEditing?`<section class="panel wb-dashboard-editor" aria-label="工作台布局设置">
+   <div class="panel-head"><div><h2>自定义工作台布局</h2><p class="section-copy">拖动模块调整顺序，也可以使用上移、下移按钮。设置会自动保存。</p></div>
+     <div class="tool-actions">${button('恢复默认布局','dashboard-reset')}${button('完成设置','dashboard-config','','pill')}</div>
+   </div>
+   <label class="wb-display-limit">每个模块最多显示
+     <input type="number" id="dashboard-limit" min="2" max="20" step="1" value="${config.limit}" aria-label="每个模块最多显示的记录数">
+   </label>
+   <div class="wb-config-list">${buttons}</div>
+ </section>`:'';
  const active=state.entities.filter(e=>!e.archived&&e.status==='active');
  const today=state.entities.filter(e=>e.kind==='day'&&e.period===dateKey()&&!e.archived);
- return `<div class="page-heading"><div><h2>个人工作台</h2><p>按你习惯的顺序安排模块</p></div>${button('自定义首页','dashboard-config')}</div>
+ return `<div class="page-heading"><div><h2>个人工作台</h2><p>按你习惯的顺序安排模块</p></div>${button(dashboardEditing?'完成设置':'自定义首页','dashboard-config','','pill')}</div>
  <div class="summary">${[['今日任务',today.length,'day'],['本周事项',active.filter(e=>e.kind==='week'&&e.period===period('week')).length,'week'],['进行中项目',active.filter(e=>e.kind==='project').length,'project'],['待跟进',visibleNotifications(state).length,'notifications']].map(([t,n,id])=>`<button class="summary-card" data-action="nav" data-id="${id}"><b>${n}</b><p>${t}</p></button>`).join('')}</div>
- ${reviewBanner()}<div class="wb-widget-grid">${config.order.filter(id=>!config.hidden.includes(id)).map(id=>dashboardWidget(id,config.limit)).join('')}</div>`;
+ ${reviewBanner()}${editor}
+ <div class="wb-widget-grid">${config.order.filter(id=>!config.hidden.includes(id)).map(id=>`<div class="wb-widget-shell ${config.widths[id]==='wide'?'wb-wide':''} ${dashboardEditing?'wb-rearrange':''}" ${dashboardEditing?`draggable="true" data-dashboard-drag="${esc(id)}" data-dashboard-drop="${esc(id)}"`:''}>${dashboardWidget(id,config.limit)}</div>`).join('')}</div>`;
 }
 function overview() {
   const active = state.entities.filter(e => !e.archived && e.status === 'active');
@@ -660,10 +682,6 @@ async function askAssistant(formElement) {
   }
 }
 
-function dashboardSettingsForm() {
- const cfg=dashboardConfig(state);
- openForm('工作台显示设置',`<p>首页可以直接调整模块顺序及显示状态。</p><label>每个模块显示条数<input name="limit" type="number" min="2" max="20" value="${cfg.limit}" required></label>`,'dashboard-settings');
-}
 function commitNotification(id,action) {
  if(!save(setNotificationStatus(state,id,action)))throw Error(storageError||'保存失败');
  render();
@@ -1114,6 +1132,39 @@ function capture(id = '') {
   openForm('快速记录', `${field('标题', 'title', i.title, 'text', true)}<label>内容<textarea name="notes" rows="5">${esc(i.notes)}</textarea></label>`, 'capture', id);
 }
 app.addEventListener('dragstart', event => {
+  const module=dashboardEditing && page==='home' ? event.target.closest('[data-dashboard-drag]') : null;
+  if (!module || !event.dataTransfer) return;
+  dashboardDragged=module.dataset.dashboardDrag;
+  event.dataTransfer.effectAllowed='move';
+  event.dataTransfer.setData('text/plain',dashboardDragged);
+});
+app.addEventListener('dragover', event => {
+  if(!dashboardDragged || !dashboardEditing || page!=='home' || !event.dataTransfer)return;
+  const target=event.target.closest('[data-dashboard-drop]');
+  if(!target)return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect='move';
+  for(const row of app.querySelectorAll('.wb-drop-over'))row.classList.remove('wb-drop-over');
+  target.classList.add('wb-drop-over');
+});
+app.addEventListener('dragend', () => {
+  dashboardDragged='';
+  for(const row of app.querySelectorAll('.wb-drop-over'))row.classList.remove('wb-drop-over');
+});
+app.addEventListener('drop', event => {
+  if(!dashboardDragged || !dashboardEditing || page!=='home')return;
+  const target=event.target.closest('[data-dashboard-drop]');
+  if(!target)return;
+  event.preventDefault();
+  const source=dashboardDragged;dashboardDragged='';
+  for(const row of app.querySelectorAll('.wb-drop-over'))row.classList.remove('wb-drop-over');
+  try {
+    const after=event.clientY>target.getBoundingClientRect().top+target.getBoundingClientRect().height/2;
+    if(!save(reorderDashboard(state,source,target.dataset.dashboardDrop,after)))throw Error(storageError);
+    render();
+  }catch(error){toast(error.message);}
+});
+app.addEventListener('dragstart', event => {
   const item = event.target.closest('[data-drag-task]');
   if (!item || !event.dataTransfer) return;
   draggedTask = item.dataset.dragTask;
@@ -1296,9 +1347,11 @@ app.addEventListener('click', async event => {
     else if (action === 'capture' || action === 'capture-edit') capture(id);
     else if (action === 'inbox-delete') confirm('删除收集记录', '将这条收集记录移入回收站？', () => deleteRecords('inbox', [id]), '确认删除');
     else if (action === 'inbox-convert') openForm('整理为规划事项', `<input type="hidden" name="inboxId" value="${id}"><label>放入<select name="kind">${kinds.map(k => option(k, labels[k], 'day')).join('')}</select></label>`, 'convert');
-    else if (action === 'dashboard-config') dashboardSettingsForm();
-    else if (action === 'dashboard-toggle') { const cfg=dashboardConfig(state); const hidden=cfg.hidden.includes(id)?cfg.hidden.filter(x=>x!==id):[...cfg.hidden,id]; save(updateDashboard(state,{hidden})); render(); }
-    else if (action === 'dashboard-move') { const [wid,delta]=id.split('|'); const cfg=dashboardConfig(state),order=[...cfg.order],at=order.indexOf(wid),next=at+Number(delta);if(at>=0&&next>=0&&next<order.length){[order[at],order[next]]=[order[next],order[at]];save(updateDashboard(state,{order}));render();} }
+    else if (action === 'dashboard-config') { dashboardEditing = !dashboardEditing; render(); }
+    else if (action === 'dashboard-toggle') { const cfg=dashboardConfig(state); const hidden=cfg.hidden.includes(id)?cfg.hidden.filter(x=>x!==id):[...cfg.hidden,id]; if(!save(updateDashboard(state,{hidden})))throw Error(storageError); render(); }
+    else if (action === 'dashboard-width') { const cfg=dashboardConfig(state); const widths={...cfg.widths};if(widths[id]==='wide')delete widths[id];else widths[id]='wide';if(!save(updateDashboard(state,{widths})))throw Error(storageError);render(); }
+    else if (action === 'dashboard-reset') { if(!save(updateDashboard(state,{order:[...defaultDashboard],hidden:[],widths:{},limit:5})))throw Error(storageError);render(); }
+    else if (action === 'dashboard-move') { const [wid,delta]=id.split('|'); const cfg=dashboardConfig(state),order=[...cfg.order],at=order.indexOf(wid),next=at+Number(delta);if(at>=0&&next>=0&&next<order.length){[order[at],order[next]]=[order[next],order[at]];if(!save(updateDashboard(state,{order})))throw Error(storageError);render();} }
     else if (action === 'global-group') {globalBoardGrouping=id;render();}
     else if (action === 'notify-read'||action === 'notify-snooze') {commitNotification(id,action==='notify-read'?'read':'snooze');}
     else if (action === 'view-save') openForm('保存当前视图',field('视图名称','name','', 'text',true),'save-view');
@@ -1418,7 +1471,6 @@ form.addEventListener('submit', async event => {
   if(pendingExternal){document.querySelector('#form-error').textContent='另一个页面已更新数据。请先取消并重新打开编辑，以使用最新内容。';return;}
   try {
     if (mode === 'confirm') { await confirmAction?.(); dialog.close(); return; }
-    if (mode === 'dashboard-settings') {const limit=Number(data.limit); if(!save(updateDashboard(state,{limit})))throw Error(storageError);dialog.close();render();return;}
     if (mode === 'save-view') {const filters={project:page==='global-board'?globalBoardProject:parentFilter,status:statusFilter,priority:priorityFilter,query:page==='global-board'?globalBoardSearch:query};if(!save(saveView(state,{name:data.name,page,filters})))throw Error(storageError);dialog.close();render();return;}
     if (mode === 'bulk-change') {const ids=visibleSelection('bulkId',true); const field=data.field;const value=data[field]; if(!save(bulkChange(state,ids,{field,value})))throw Error(storageError);resetBulkSelection();dialog.close();render();return;}
     if (mode === 'task-dependencies') {if(!save(setDependencies(state,editing,values.getAll('dependsOn'))))throw Error(storageError);dialog.close();render();return;}
@@ -1567,6 +1619,12 @@ app.addEventListener('change', async event => {
     return;
   }
   try {
+    if (el.id === 'dashboard-limit' && page === 'home') {
+      const limit = Number(el.value);
+      if (!save(updateDashboard(state,{limit}))) throw Error(storageError);
+      render();
+      return;
+    }
     const selection = [
       ['otherId', 'otherSelectAll', otherSelected],
       ['boardBulkId', 'boardSelectAll', boardSelected],
