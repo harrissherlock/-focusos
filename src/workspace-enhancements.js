@@ -1,4 +1,4 @@
-import { boardTaskContext, dateKey, period, projectOf, uid, validDate, suspend, validateEntity } from './domain.js';
+import { boardTaskContext, dateKey, period, projectOf, uid, suspend, validateEntity } from './domain.js';
 
 export const dashboardWidgets = [
   ['today','今日任务'],['followups','待跟进'],['projects','项目进度'],
@@ -125,60 +125,6 @@ export function setNotificationStatus(state,id,action,now=dateKey()){
  else if(action==='snooze')settings.notificationSnoozes={...settings.notificationSnoozes,[id]:dateKey(new Date(new Date(now+'T12:00:00').getTime()+86400000))};
  else throw Error('通知操作无效');
  return {...state,settings};
-}
-function csvRows(text){
- const rows=[];let row=[],cell='',quoted=false;
- for(let i=0;i<text.length;i++){
-   const ch=text[i];if(ch==='"'){if(quoted&&text[i+1]==='"'){cell+='"';i++;}else quoted=!quoted;}
-   else if(ch===','&&!quoted){row.push(cell);cell='';}
-   else if((ch==='\n'||ch==='\r')&&!quoted){if(ch==='\r'&&text[i+1]==='\n')i++;row.push(cell);if(row.some(v=>v.trim()))rows.push(row);row=[];cell='';}
-   else cell+=ch;
- }
- if(quoted)throw Error('CSV 引号没有结束');
- row.push(cell);if(row.some(v=>v.trim()))rows.push(row);
- return rows;
-}
-export function parseCsvImport(text,name='tasks.csv'){
- if(text.length>1024*1024)throw Error('CSV 文件过大');
- const rows=csvRows(text.replace(/^\uFEFF/,''));
- if(!rows.length)return[];
- const keys=rows.shift().map(v=>v.trim().toLowerCase());
- const col=(row,names)=>{const i=keys.findIndex(k=>names.includes(k));return i>=0?String(row[i]||'').trim():'';};
- if(!keys.some(k=>['title','标题','任务','name'].includes(k)))throw Error('CSV 需要标题列');
- return rows.slice(0,1000).map((r,i)=>{
-  const title=col(r,['title','标题','任务','name']).slice(0,200);
-  const date=col(r,['date','日期','due']);
-  const notes=col(r,['notes','备注','description']).slice(0,3000);
-  if(!title||date&&!validDate(date))return null;
-  return {key:'csv:'+name+':'+(i+2),kind:'day',title,notes,date:date||dateKey(),source:name};
- }).filter(Boolean);
-}
-export function parseIcsImport(text,name='calendar.ics'){
- if(text.length>1024*1024)throw Error('日历文件过大');
- const rows=[];let event=null,number=0;
- const lines=text.replace(/\r\n[ \t]/g,'').split(/\r?\n/);
- for(const line of lines){
-   if(line==='BEGIN:VEVENT'){event={};number++;}
-   else if(line==='END:VEVENT'){if(event?.title&&validDate(event.date))rows.push({...event,key:'ics:'+name+':'+(event.uid||number),kind:'event',source:name});event=null;}
-   else if(event){const at=line.indexOf(':');if(at<0)continue;const k=line.slice(0,at).toUpperCase(),v=line.slice(at+1);
-     if(k==='SUMMARY')event.title=v.replace(/\\n/gi,' ').slice(0,200);
-     if(k.startsWith('DTSTART')){const d=v.slice(0,8);event.date=d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6,8); if(/T\d{4}/.test(v))event.time=v.slice(9,11)+':'+v.slice(11,13);}
-     if(k==='DESCRIPTION')event.notes=v.replace(/\\n/gi,'\n').slice(0,3000);
-     if(k==='UID')event.uid=v.slice(0,200);
-   }
- }
- return rows.slice(0,1000);
-}
-export function importEntries(state,rows,keys){
- const chosen=new Set(keys),next=structuredClone(state),existing=new Set([...state.entities,...state.events].map(x=>x.importKey).filter(Boolean));
- let count=0;
- for(const row of rows){
-   if(!chosen.has(row.key)||existing.has(row.key))continue;
-   if(row.kind==='day')next.entities.push({id:uid(),kind:'day',title:row.title,notes:row.notes||'',period:row.date,originalPeriod:row.date,status:'active',parentId:'',priority:'一般',createdAt:dateKey(),archived:false,noteIds:[],history:[],milestones:[],rollovers:0,importKey:row.key});
-   else next.events.push({id:uid(),title:row.title,date:row.date,time:row.time||'',notes:row.notes||'',minutes:15,done:false,importKey:row.key});
-   existing.add(row.key);count++;
- }
- return {state:next,count};
 }
 export function applyAssistantOperations(state,operations){
  if(!Array.isArray(operations)||operations.length>20)throw Error('AI 修改数量无效');
