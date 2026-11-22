@@ -289,7 +289,7 @@ try {
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.filter(e=>e.title==='本地资料项目').length"),1);
   await evaluate("document.querySelector('#edit-form [data-action=\"close\"]').click()");
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"project\"]').click()");
-  await evaluate("document.querySelector('[data-action=\"detail\"][data-id='"+projectId+"']").click()");
+  await evaluate("document.querySelector('[data-action=\\\"detail\\\"][data-id=\\\""+projectId+"\\\"]').click()");
   await until(()=>evaluate("!!document.querySelector('[data-action=\"project-directory-new\"]')"),'已有项目缺少创建文件夹入口。');
   await evaluate("document.querySelector('[data-action=\"project-directory-new\"]').click()");
   await evaluate("document.querySelector('#edit-form [data-action=\"pick-project-creation-parent\"]').click()");
