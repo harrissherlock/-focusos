@@ -72,7 +72,7 @@ try {
   await send('Page.enable');
   await send('Runtime.enable');
   await send('Page.navigate',{url});
-  await until(()=>evaluate("document.readyState==='complete'&&!!document.querySelector('[data-action=\\"dashboard-config\\"]')"),'首页未正常打开。');
+  await until(()=>evaluate("document.readyState==='complete'&&!!document.querySelector('[data-action=\"dashboard-config\"]')"),'首页未正常打开。');
   const capture=async name=>{
     if(process.env.CAPTURE_DASHBOARD!=='1')return;
     const image=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true});
