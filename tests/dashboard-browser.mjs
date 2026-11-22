@@ -153,7 +153,7 @@ try {
   await evaluate("document.querySelector('[data-action=\\\"nav\\\"][data-id=\\\"project\\\"]').click()");
   await evaluate("document.querySelector('[data-action=\\\"new\\\"][data-id=\\\"project\\\"]').click()");
   await until(()=>evaluate("!!document.querySelector('#edit-form input[name=\\\"title\\\"]')"),'项目窗口未打开。');
-  await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='科研项目';document.querySelector('#edit-form').requestSubmit()");
+  await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='科研项目';document.querySelector('#edit-form select[name=\\\"projectStorageMode\\\"]').value='record';document.querySelector('#edit-form').requestSubmit()");
   const projectId=await until(async()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.kind==='project'&&x.title==='科研项目')?.id"),'项目未保存。');
   const dailyId=await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.kind==='day')?.id");
   await evaluate("document.querySelector('[data-action=\\\"nav\\\"][data-id=\\\"inbox\\\"]').click()");
@@ -263,7 +263,44 @@ try {
   await send('Page.reload',{ignoreCache:true});
   await until(()=>evaluate("document.readyState==='complete'&&JSON.parse(localStorage.getItem('focusos.v2')).entities.some(x=>x.title==='数据标注')"),'任务环节未持久保存。');
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.title==='数据标注').steps.length"),4);
-  console.log('Browser verification passed: dashboard, inbox conversion, inspiration categories, task phases and persistence.');
+
+  await evaluate("Object.defineProperty(window,'showDirectoryPicker',{configurable:true,value:async()=>navigator.storage.getDirectory()})");
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"project\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"new\"][data-id=\"project\"]').click()");
+  assert.equal(await evaluate("document.querySelector('#edit-form select[name=\"projectStorageMode\"]').value"),'create');
+  await evaluate("document.querySelector('#edit-form input[name=\"title\"]').value='本地资料项目';document.querySelector('#edit-form textarea[name=\"notes\"]').value='本地目录和项目资料功能'");
+  await evaluate("document.querySelector('#edit-form [data-action=\"pick-project-creation-parent\"]').click()");
+  await until(()=>evaluate("document.querySelector('#project-creation-location')?.textContent.includes('已选择')"),'未选择项目资料父目录。');
+  await evaluate("document.querySelector('#edit-form').requestSubmit()");
+  const diskProject=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(e=>e.title==='本地资料项目'&&e.folderName==='本地资料项目')"),'新项目未保存文件夹关联。');
+  assert.equal(diskProject.localMaterialsUpdatedAt.length,10);
+  const diskContents=await evaluate("(async()=>{const root=await navigator.storage.getDirectory();const p=await root.getDirectoryHandle('本地资料项目');const d=await p.getDirectoryHandle('FocusOS');return(await(await d.getFileHandle('项目资料.md')).getFile()).text()})()");
+  assert.ok(diskContents.includes('本地目录和项目资料功能'));
+  for (const folder of ['资料','文档','成果']) {
+    assert.equal(await evaluate("(async()=>{const p=await(await navigator.storage.getDirectory()).getDirectoryHandle('本地资料项目');return (await p.getDirectoryHandle("+JSON.stringify(folder)+")).kind})()"),'directory');
+  }
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"project\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"new\"][data-id=\"project\"]').click()");
+  await evaluate("document.querySelector('#edit-form input[name=\"title\"]').value='本地资料项目'");
+  await evaluate("document.querySelector('#edit-form [data-action=\"pick-project-creation-parent\"]').click()");
+  await until(()=>evaluate("document.querySelector('#project-creation-location')?.textContent.includes('已选择')"),'重名检查的父目录未选择。');
+  await evaluate("document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("document.querySelector('#form-error')?.textContent.includes('已经存在同名文件夹')"),'未阻止重名项目覆盖原文件。');
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.filter(e=>e.title==='本地资料项目').length"),1);
+  await evaluate("document.querySelector('#edit-form [data-action=\"close\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"project\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"detail\"][data-id='"+projectId+"']").click()");
+  await until(()=>evaluate("!!document.querySelector('[data-action=\"project-directory-new\"]')"),'已有项目缺少创建文件夹入口。');
+  await evaluate("document.querySelector('[data-action=\"project-directory-new\"]').click()");
+  await evaluate("document.querySelector('#edit-form [data-action=\"pick-project-creation-parent\"]').click()");
+  await until(()=>evaluate("document.querySelector('#project-creation-location')?.textContent.includes('已选择')"),'已有项目未选择父目录。');
+  await evaluate("document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.some(e=>e.id==="+JSON.stringify(projectId)+"&&e.folderName==='科研项目')"),'已有项目未创建真实文件夹。');
+  await evaluate("document.querySelector('[data-action=\"project-material-refresh\"]').click()");
+  await until(()=>evaluate("document.querySelector('#toast')?.textContent.includes('项目资料已更新到本地文件夹')"),'本地项目资料未更新。');
+  const existingContents=await evaluate("(async()=>{const p=await(await navigator.storage.getDirectory()).getDirectoryHandle('科研项目');const d=await p.getDirectoryHandle('FocusOS');return(await(await d.getFileHandle('项目资料.md')).getFile()).text()})()");
+  assert.ok(existingContents.includes('已整理的新实验'));
+  console.log('Browser verification passed: dashboard, task phases, project folders and saved project documents.');
 
 } finally {
   try{ws?.close();}catch{}
