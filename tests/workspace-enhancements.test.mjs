@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import {emptyState,upsert,dateKey} from '../src/domain.js';
-import {dashboardConfig,updateDashboard,recordVisit,recentRecords,globalBoardItems,setDependencies,dependencies,blockedTasks,bulkChange,saveView,removeView,inboxNotifications,visibleNotifications,setNotificationStatus,parseCsvImport,parseIcsImport,importEntries,applyAssistantOperations} from '../src/workspace-enhancements.js';
+import {dashboardConfig,updateDashboard,recordVisit,recentRecords,globalBoardItems,setDependencies,dependencies,blockedTasks,bulkChange,saveView,removeView,inboxNotifications,visibleNotifications,setNotificationStatus,applyAssistantOperations} from '../src/workspace-enhancements.js';
 
 function fixture(){
  const s=emptyState();
@@ -70,21 +71,6 @@ test('notifications cover deadlines, followups and allow read/snooze',()=>{
  const postponed=setNotificationStatus(s,id,'snooze','2026-11-20');
  assert.ok(!visibleNotifications(postponed,now).some(x=>x.id===id));
 });
-test('CSV import understands quoted commas and ignores duplicates',()=>{
- const rows=parseCsvImport('title,date,notes\\n"Edit, analyze",2026-11-20,"alpha, beta"\\nNext,2026-11-21,done'.replace(/\\n/g,'\n'),'sample.csv');
- assert.equal(rows.length,2);
- assert.equal(rows[0].title,'Edit, analyze');
- const s=fixture();
- const imported=importEntries(s,rows,rows.map(x=>x.key));
- assert.equal(imported.count,2);
- assert.equal(importEntries(imported.state,rows,rows.map(x=>x.key)).count,0);
- assert.equal(s.entities.length,6);
-});
-test('ICS import extracts meeting dates and avoids repeated UID',()=>{
- const rows=parseIcsImport('BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:meeting-1\nSUMMARY:Research meeting\nDTSTART;VALUE=DATE:20261120\nEND:VEVENT\nEND:VCALENDAR','meetings.ics');
- assert.equal(rows[0].date,'2026-11-20');
- assert.equal(importEntries(fixture(),rows,[rows[0].key]).count,1);
-});
 test('AI operation proposals apply only valid supported modifications',()=>{
  const s=fixture();
  const modified=applyAssistantOperations(s,[{id:'daily-a',action:'priority',value:'重要'},{id:'daily-b',action:'pause'}]);
@@ -93,4 +79,12 @@ test('AI operation proposals apply only valid supported modifications',()=>{
  assert.equal(s.entities.find(x=>x.id==='daily-b').status,'active');
  assert.throws(()=>applyAssistantOperations(s,[{id:'daily-a',action:'delete'}]),/无效/);
  assert.throws(()=>applyAssistantOperations(s,[{id:'daily-a',action:'project',value:'fake'}]),/无效/);
+});
+
+test('standalone data import interface is absent and Obsidian import remains available',async()=>{
+  const app=await readFile(new URL('../src/app.js',import.meta.url),'utf8');
+  assert.doesNotMatch(app,/import-center|importCenterPage|external-file|parseCsvImport|parseIcsImport/);
+  assert.match(app,/\['obsidian',\s*'◇',\s*'Obsidian'\]/);
+  assert.match(app,/action === 'obsidian-import'/);
+  assert.match(app,/function openTaskImport\(/);
 });
