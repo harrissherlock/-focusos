@@ -68,7 +68,7 @@ The production output is `dist/`. Vercel deploys the static interface together w
 - Editable display name, browser-local data, ten local backup snapshots, JSON transfer and legacy-data preservation.
 - Recycle bin for projects, planning tasks, board cards, ideas, events and inbox records. Open **设置与数据 → 打开回收站** to recover one record at a time. Existing assignments are preserved, and available original associations are reconnected. Use the current server version to sync the recycle bin between devices.
 - Read-only local Obsidian indexing, Markdown preview, full-text search, note associations, rename matching and Obsidian URI links.
-- Local project directory association without enumerating or reading its files; manually recorded Windows paths can be copied to Explorer.
+- Local project folders can be created from FocusOS, initialized with Markdown project materials, and linked to existing projects; manual Windows paths can still be copied to File Explorer.
 
 ## AI assistant
 
@@ -82,13 +82,23 @@ Each submitted question can incur charges from the selected API provider.
 
 ## Data and file access
 
-Planning data uses the browser's local storage. Directory handles, note indexes and backup snapshots use IndexedDB. Note bodies are never sent to a server and are excluded from JSON planning backups. Old local data remains available for migration and export.
+Planning data uses the browser's local storage. Directory handles, note indexes and backup snapshots use IndexedDB. When creating a local project folder or explicitly updating local project materials, FocusOS also writes an independent Markdown project snapshot to that folder. Note bodies are never sent to a server and are excluded from JSON planning backups. Old local data remains available for migration and export.
 
 Use Chrome or Edge in HTTPS or localhost for directory access. Select a Vault through the directory picker, then use **Authorize and refresh index** after reconnecting. Directory permissions and local data belong to the current device, browser profile and website origin. A new preview URL has separate storage and may need a new authorization.
 
 Only Markdown is indexed. Hidden directories and files above 2 MB are skipped, with a limit of 5,000 indexed notes per scan. Unique unchanged content can preserve a note association after a rename; ambiguous matches require manual reassociation. Preview supports basic Markdown and wiki links; plugin syntax, attachment embeds and rendered equations are outside the current renderer.
 
-Project directory association stores a handle and folder label without inspecting project files. Browsers do not expose arbitrary full Windows paths or launch Explorer directly. In Projects, select **从文件夹新建** to create a project linked to an existing folder. Use **批量导入文件夹** to select a parent directory and preview its immediate child folders. The import skips ordinary files, dot-prefixed directories and folders already linked to a project. Use an existing project’s folder shortcut to add or update its association. Copy the path into the Explorer address bar when you need to open it.
+### Creating physical project folders
+
+From **项目 → 新建项目**, the default option in compatible browsers is **在本地创建项目文件夹和资料**. Choose **选择本地父目录** and grant read/write access. FocusOS creates a new subdirectory named after the project and links it to the project record. The directory contains:
+
+- `README.md` with the initial project description.
+- `FocusOS/项目资料.md` with the project outline, nested phases, related monthly/weekly/daily tasks, ideas and inbox records.
+- `资料/`, `文档/` and `成果/` for organizing working files.
+
+A duplicate directory name is rejected so existing folders are not modified implicitly. Use **从文件夹新建** to connect an existing directory, **批量导入文件夹** to recognize immediate child folders under a selected parent, or **创建本地项目文件夹** in an existing project's detail view. Linked project folders can be updated through **更新本地项目资料**; only the matching FocusOS-managed Markdown export is replaced. Existing `README.md` content is preserved. User files are not deleted when project records are removed.
+
+The browser folder picker is supported by current Chrome and Edge under HTTPS or localhost. The operating system's full Windows path is not exposed to websites; manually typed paths are retained for copying and do not create folders. File permissions and directory links apply to the current browser profile and website origin. The project Markdown snapshot is updated when requested using **更新本地项目资料**. Working files inside `资料/`, `文档/` and `成果/` remain directly managed through the operating system's file manager.
 
 ### Import Obsidian daily tasks
 
@@ -98,7 +108,7 @@ The preview reads dated groups such as `周五（13/11）` and `周六-周日（
 
 Import reads the selected files locally and adds only selected records. Re-importing the same monthly filename, date group and task text skips records already imported. Changes to the source date or title are treated as new records. The original Markdown stays in Obsidian.
 
-Carry-forward runs at startup and when the date changes while the page is open. Closed periods are processed on the next opening. System notifications require permission and an open page. Cloud synchronization, background push and NAS services are not configured. The AI assistant remains a later phase.
+Carry-forward runs at startup and when the date changes while the page is open. Closed periods are processed on the next opening. Browser notifications require permission; Windows desktop reminders can be configured separately for local deployment. AI assistance and optional workspace synchronization are available through their respective settings.
 
 See [implementation ledger](docs/IMPLEMENTATION_LEDGER.md) for scope and verification details.
 
