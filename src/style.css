@@ -114,3 +114,31 @@ dialog{border:1px solid #dfd1c5;border-radius:17px;width:min(540px,calc(100% - 3
 .follow-up-row .daily-card-title { padding: 0; }
 .follow-up-reason { margin: 4px 0; color: #74665e; font-size: 12px; overflow-wrap: anywhere; }
 .follow-up-row .badge { white-space: nowrap; }
+
+/* Personal workspace */
+.wb-widget-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px;align-items:start;margin-top:16px}
+.wb-widget-grid>.panel{min-width:0;margin:0}
+.wb-widget-grid .work-grid{grid-template-columns:1fr}
+.wb-list{display:grid;grid-template-columns:minmax(0,1fr) minmax(80px,1fr) 38px;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.wb-list progress{width:100%;min-width:0}
+.wb-global-board{display:flex;overflow-x:auto;padding:14px 0;gap:12px;margin-top:10px;align-items:stretch}
+.wb-global-board>.daily-column{flex:0 0 min(260px,75vw);min-width:210px}
+.wb-global-board .daily-card{display:flex;flex-direction:column;gap:6px}
+.wb-global-board .daily-card small{display:block}
+.wb-config-item{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.wb-config-item>span{margin-right:auto}
+.wb-config-item>button,.wb-saved-views>button{border:1px solid var(--line);border-radius:6px;padding:5px 9px}
+.wb-saved-views{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.wb-notification{display:flex;align-items:center;gap:9px;border-bottom:1px solid var(--line);padding:12px 0;flex-wrap:wrap}
+.wb-notification>div{flex:1 1 190px}
+.wb-notification>div p{margin:4px 0;color:var(--muted)}
+.wb-import-row{display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line);padding:9px 0}
+.wb-import-row input{flex:0 0 18px}
+.wb-command{border:1px solid var(--line);border-radius:16px;box-shadow:0 15px 55px #17131340;max-width:650px;width:min(92vw,650px);max-height:80vh;overflow:auto;padding:20px;background:var(--paper);color:inherit}
+.wb-command::backdrop{background:#17131380}
+.wb-command #command-results{display:grid;gap:3px;margin-top:10px}
+.wb-command #command-results button{text-align:left;padding:8px 10px;border-radius:7px}
+.wb-command #command-results button:hover{background:#f3eae7}
+.wb-command #command-query{margin-top:12px}
+@media(max-width:900px){.wb-widget-grid{grid-template-columns:1fr}.wb-global-board>.daily-column{flex-basis:220px}}
+@media(max-width:520px){.wb-notification{display:block}.wb-notification button{margin-top:6px}.wb-widget-grid .work-grid{grid-template-columns:1fr}}
