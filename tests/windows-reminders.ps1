@@ -62,10 +62,13 @@ try {
 
     $taskName = $prefix + $start.ToUnixTimeSeconds()
     if (!(Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) { throw 'The reminder was not scheduled at its due time.' }
+    $task = Get-ScheduledTask -TaskName $taskName
+    $nonvisualAction = New-ScheduledTaskAction -Execute $task.Actions[0].Execute -Argument ($task.Actions[0].Arguments + ' -NoDisplay')
+    Set-ScheduledTask -TaskName $taskName -TaskPath $task.TaskPath -Action $nonvisualAction | Out-Null
     Stop-Process -InputObject $server
     if (!$server.WaitForExit(5000)) { throw 'The server remained active.' }
     $server = $null
-    & (Join-Path $installed 'notify.ps1')
+    & (Join-Path $installed 'notify.ps1') -NoDisplay
     if (Test-Path -LiteralPath $delivered) { throw 'A future reminder was marked as delivered.' }
 
     $deadline = $start.AddSeconds(40)
@@ -81,7 +84,7 @@ try {
     $seen = @(Get-Content -LiteralPath $delivered -Raw -Encoding UTF8 | ConvertFrom-Json)
     if ($seen.Count -ne 1 -or $seen[0].key -ne ('task:example/' + $at)) { throw 'The scheduled notifier did not process the saved reminder.' }
     $deliveredAt = (Get-Item -LiteralPath $delivered).LastWriteTimeUtc
-    & (Join-Path $installed 'notify.ps1')
+    & (Join-Path $installed 'notify.ps1') -NoDisplay
     if ((Get-Item -LiteralPath $delivered).LastWriteTimeUtc -ne $deliveredAt) { throw 'A delivered reminder was processed again.' }
     Write-Host 'The scheduled notifier processed the due reminder with the FocusOS server stopped.'
 
