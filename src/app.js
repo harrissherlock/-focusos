@@ -629,9 +629,9 @@ async function askAssistant(formElement) {
     const reminding = intent === 'reminders';
     const today = dateKey();
     const candidates = reminding ? reminderCandidates(state, today) : [];
-    const context = assistantContext(state, reminding ? 'reminders' : scope, reminding ? today : date, candidates);
+    const context = assistantContext(state, intent === 'operations' ? 'operations' : reminding ? 'reminders' : scope, reminding ? today : date, candidates);
     if (reminding && !candidates.length) throw new Error('目前没有可安排提醒的事项。');
-    const question = assistant.question.trim() || (intent !== 'query' ? assistantQuestions[reminding ? 'reminders' : scope] : '');
+    const question = assistant.question.trim() || (intent !== 'query' ? assistantQuestions[intent === 'operations' ? 'operations' : reminding ? 'reminders' : scope] : '');
     assistant.busy = true;
     renderAssistant();
     const headers = { 'Content-Type': 'application/json' };
@@ -651,7 +651,8 @@ async function askAssistant(formElement) {
         const candidate = sent[number - 1];
         return candidate ? [{ id: candidate.id, reason }] : [];
       }) };
-    } else if (intent === 'query' && typeof result.answer === 'string') assistant.result = result;
+    } else if (intent === 'operations' && Array.isArray(result.operations)) assistant.result = result;
+    else if (intent === 'query' && typeof result.answer === 'string') assistant.result = result;
     else assistant.error = 'AI 服务没有返回有效回复。';
   } catch (error) {
     assistant.error = error.name === 'TimeoutError' ? '请求已超时，请稍后重试。' : '无法完成请求，请检查网络和 AI 服务配置。';
@@ -1190,6 +1191,15 @@ app.addEventListener('click', async event => {
       reviewForm(draft, scope, start);
     }
     else if (action === 'assistant-set-reminder') assistantReminderForm(id);
+    else if (action === 'assistant-apply-operations' && Array.isArray(assistant.result?.operations)) {
+      const operations=assistant.result.operations;
+      const preview=operations.map(op=>(entity(op.id)?.title||'')+'：'+op.action).join('、');
+      confirm('应用 AI 修改','即将修改 '+operations.length+' 条内容：'+preview+'。会先保存本机版本供恢复。',async()=>{
+        await saveSnapshot();
+        if(!save(applyAssistantOperations(state,operations)))throw Error(storageError||'AI 修改未保存');
+        assistant.result=null;render();toast('AI 修改已应用');
+      },'确认修改');
+    }
     else if (action === 'assistant-example') {
       assistant.question = assistantQuestions[assistant.scope];
       const question = app.querySelector('#assistant-form textarea[name="question"]');
