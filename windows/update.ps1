@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $node = Get-Command node.exe -ErrorAction SilentlyContinue
 if (-not $node) { Write-Host '请先安装 Node.js 22 或更新版本。'; exit 1 }
