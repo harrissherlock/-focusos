@@ -651,6 +651,94 @@ async function askAssistant(formElement) {
   }
 }
 
+function dashboardSettingsForm() {
+ const cfg=dashboardConfig(state);
+ openForm('工作台显示设置',`<p>首页可以直接调整模块顺序及显示状态。</p><label>每个模块显示条数<input name="limit" type="number" min="2" max="20" value="${cfg.limit}" required></label>`,'dashboard-settings');
+}
+function commitNotification(id,action) {
+ if(!save(setNotificationStatus(state,id,action)))throw Error(storageError||'保存失败');
+ render();
+}
+function openSavedView(id) {
+ const view=(state.settings?.views||[]).find(v=>v.id===id);
+ if(!view)return;
+ page=view.page;selectedEntity='';resetBulkSelection();
+ ({project:parentFilter,status:statusFilter,priority:priorityFilter,query}=view.filters);
+ render();
+}
+function bulkChangeForm() {
+ const ids=visibleSelection('bulkId',true);
+ if(!ids.length)throw Error('请先在批量操作中选中任务');
+ const kindsOf=[...new Set(state.entities.filter(e=>ids.includes(e.id)).map(e=>e.kind))];
+ if(kindsOf.includes('project'))throw Error('项目本身不能批量更改所属项目');
+ const kind=kindsOf.length===1?kindsOf[0]:'';
+ openForm('批量调整任务属性',`<p>已选择 ${ids.length} 条任务，修改前会进行检查。</p>
+ <label>修改字段<select name="field"><option value="projectId">所属项目</option><option value="priority">优先级</option><option value="period">所属周期</option>${kind&&kinds.indexOf(kind)>0?'<option value="parentId">所属上级计划</option>':''}</select></label>
+ <label>所属项目<select name="projectId">${option('','独立任务', '')}${state.entities.filter(e=>e.kind==='project').map(e=>option(e.id,e.title,'')).join('')}</select></label>
+ <label>优先级<select name="priority">${['重要','一般','随手'].map(x=>option(x,x,'一般')).join('')}</select></label>
+ ${field('新周期日期','period',dateKey(),'date')}
+ <label>上级事项<select name="parentId">${option('','清除上级关联','')}${kind?state.entities.filter(e=>e.kind===kinds[kinds.indexOf(kind)-1]).map(e=>option(e.id,e.title,'')).join(''):''}</select></label>`,'bulk-change');
+}
+function taskDependenciesForm(id) {
+ const owner=state.entities.find(e=>e.id===id)||state.boardTasks.find(e=>e.id===id);
+ if(!owner)return;
+ const current=new Set(owner.dependsOn||[]);
+ const other=[...state.entities.filter(e=>e.kind!=='project'),...state.boardTasks].filter(e=>e.id!==id);
+ openForm('设置前置任务',`<p>前置事项完成后，该任务会从受阻列表中移除。允许跨项目关联。</p><div class="selection-list">${other.slice(0,200).map(e=>`<label class="inline-check"><input type="checkbox" name="dependsOn" value="${esc(e.id)}" ${current.has(e.id)?'checked':''}>${esc(e.title)}</label>`).join('')}</div>`,'task-dependencies',id);
+}
+function showCommand() {
+ let popup=document.querySelector('#command-dialog');
+ if(!popup){popup=document.createElement('dialog');popup.id='command-dialog';popup.className='wb-command';document.body.append(popup);
+ popup.addEventListener('input',e=>{if(e.target.id==='command-query'){commandQuery=e.target.value;renderCommandResults();}});
+ popup.addEventListener('click',e=>{
+   const el=e.target.closest('[data-command-kind]');if(!el)return;
+   const kind=el.dataset.commandKind,id=el.dataset.commandId;popup.close();
+   if(kind==='page')navigate(id);
+   else if(kind==='entity'){save(recordVisit(state,'entities',id));page=state.entities.find(x=>x.id===id)?.kind||'home';selectedEntity=id;history.replaceState(null,'','#item='+encodeURIComponent(id));render();}
+   else if(kind==='board'){boardTaskForm(id);}
+   else if(kind==='idea'){inspirationForm(id);}
+   else if(kind==='note'){selectedNote=id;navigate('obsidian');}
+ });
+ }
+ commandQuery='';popup.innerHTML='<div class="dialog-heading"><h2>快速操作</h2><button type="button" data-close-command>关闭</button></div><input id="command-query" aria-label="输入项目、任务或操作" placeholder="搜索或输入指令"><div id="command-results"></div>';
+ popup.querySelector('[data-close-command]').onclick=()=>popup.close();
+ popup.showModal();popup.querySelector('input').focus();renderCommandResults();
+}
+function renderCommandResults(){
+ const popup=document.querySelector('#command-dialog');if(!popup?.open)return;
+ const q=commandQuery.trim().toLowerCase();
+ const pages=nav.filter(([,icon,title])=>(title+' '+icon).toLowerCase().includes(q)).map(([id,,title])=>({id,title,kind:'page'}));
+ const entries=state.entities.filter(x=>(x.title+' '+(x.notes||'')).toLowerCase().includes(q)).slice(0,20).map(x=>({id:x.id,title:x.title,kind:'entity'}));
+ const boards=state.boardTasks.filter(x=>x.title.toLowerCase().includes(q)).slice(0,10).map(x=>({id:x.id,title:x.title,kind:'board'}));
+ const ideas=state.inspirations.filter(x=>x.title.toLowerCase().includes(q)).slice(0,10).map(x=>({id:x.id,title:x.title,kind:'idea'}));
+ const foundNotes=notes.filter(x=>!x.missing&&x.title.toLowerCase().includes(q)).slice(0,10).map(x=>({id:x.id,title:x.title,kind:'note'}));
+ popup.querySelector('#command-results').innerHTML=[...pages,...entries,...boards,...ideas,...foundNotes].slice(0,35).map(x=>`<button type="button" class="list-link" data-command-kind="${x.kind}" data-command-id="${esc(x.id)}">${esc(x.title)} <small>${esc(x.kind)}</small></button>`).join('')||'<p>未找到匹配项</p>';
+}
+document.addEventListener('keydown',e=>{
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();showCommand();}
+ if(e.key==='Escape')document.querySelector('#command-dialog')?.close();
+});
+function saveExternalImport() {
+ if(!externalImport)return;
+ const keys=[...externalImport.selected];
+ const result=importEntries(state,externalImport.rows,keys);
+ if(!result.count){toast('没有新的记录需要导入');return;}
+ confirm('导入所选记录','确认导入 '+result.count+' 条记录？可使用回收站或备份恢复。',()=>{
+   if(!save(result.state))throw Error(storageError||'导入失败');
+   externalImport=null;render();toast('已导入 '+result.count+' 条记录');
+ });
+}
+async function checkConnections(){
+ const results=[];
+ for(const project of state.entities.filter(e=>e.kind==='project'&&(e.folderName||e.folderPath))){
+  const handle=handles.get('project-'+project.id);
+  results.push({name:project.title,status:handle?(await permission(handle,false)?'可访问':'需要重新授权'):'仅记录路径'});
+ }
+ for(const vault of state.vaults){const handle=handles.get('vault-'+vault.id);
+  results.push({name:'Obsidian '+vault.name,status:handle?(await permission(handle,false)?'可访问':'需要重新授权'):'需要重新连接'});
+ }
+ connectionReport=results;render();toast('已检查 '+results.length+' 项关联');
+}
 function render() {
   const today = dateKey(), done = state.entities.filter(e => e.kind === 'day' && e.status === 'done' && e.completedAt === today).length;
   app.innerHTML = `<aside><div class="brand"><div class="avatar">F</div><div class="brand-text"><strong>FocusOS</strong><small>项目与规划工作台</small></div></div><nav>${nav.map(([id, icon, title]) => `<button data-action="nav" data-id="${id}" aria-label="${title}" class="${page === id ? 'active' : ''}"><span>${icon}</span><span class="nav-text">${title}</span></button>`).join('')}</nav><div class="sidebar-foot">${dataStatus()}</div></aside><main><header class="hero"><div><h1>你好，${esc(state.settings?.name || 'weiwei')} ☀</h1><p class="date-line">${new Date().toLocaleDateString('zh-CN', { dateStyle: 'full' })}</p><small>今天已完成 ${done} 项任务 · ${state.inbox.length} 项内容待整理</small></div><div class="header-actions"><form id="global-search"><input name="query" aria-label="全局搜索" placeholder="搜索项目、任务、笔记…" required><button type="submit" aria-label="搜索">⌕</button></form>${button('快捷操作 Ctrl+K', 'command-open')}${button('＋ 快速记录', 'capture', '', 'pill')}</div></header>${loadError || storageError || localWarning ? `<div class="warning" role="alert">${esc(loadError || storageError || localWarning)}</div>` : ''}<div class="content">${selectedEntity ? detail() : page === 'home' ? dashboardPage() : kinds.includes(page) ? planPage(page) : page === 'backlog' ? backlogPage() : page === 'inbox' ? inboxPage() : page === 'inspiration' ? inspirationPage() : page === 'calendar' ? calendarPage() : page === 'obsidian' ? notesPage() : page === 'review' ? reviewPage() : page === 'assistant' ? assistantPage(state, assistant) : page === 'global-board' ? globalBoardPage() : page === 'notifications' ? notificationsPage() : page === 'import-center' ? importCenterPage() : page === 'search' ? searchPage() : page === 'trash' ? trashPage() : settingsPage()}</div><footer>FocusOS · 项目有方向，行动有记录</footer></main>`;
@@ -1322,6 +1410,10 @@ form.addEventListener('submit', async event => {
   if(pendingExternal){document.querySelector('#form-error').textContent='另一个页面已更新数据。请先取消并重新打开编辑，以使用最新内容。';return;}
   try {
     if (mode === 'confirm') { await confirmAction?.(); dialog.close(); return; }
+    if (mode === 'dashboard-settings') {const limit=Number(data.limit); if(!save(updateDashboard(state,{limit})))throw Error(storageError);dialog.close();render();return;}
+    if (mode === 'save-view') {const filters={project:page==='global-board'?globalBoardProject:parentFilter,status:statusFilter,priority:priorityFilter,query:page==='global-board'?globalBoardSearch:query};if(!save(saveView(state,{name:data.name,page,filters})))throw Error(storageError);dialog.close();render();return;}
+    if (mode === 'bulk-change') {const ids=visibleSelection('bulkId',true); const field=data.field;const value=data[field]; if(!save(bulkChange(state,ids,{field,value})))throw Error(storageError);resetBulkSelection();dialog.close();render();return;}
+    if (mode === 'task-dependencies') {if(!save(setDependencies(state,editing,values.getAll('dependsOn'))))throw Error(storageError);dialog.close();render();return;}
     if (mode === 'assistant-key') {
       const submit = form.querySelector('button[type=submit]');
       if (submit.disabled) return;
@@ -1437,6 +1529,7 @@ form.addEventListener('submit', async event => {
 });
 app.addEventListener('submit', event => {
   if (event.target.id === 'assistant-form') { event.preventDefault(); void askAssistant(event.target); }
+  else if(event.target.id==='global-board-filters'){event.preventDefault();const values=new FormData(event.target);globalBoardSearch=String(values.get('search')||'');globalBoardProject=String(values.get('project')||'');render();}
   else if(event.target.id==='global-search'){event.preventDefault();resetBulkSelection();globalQuery=String(new FormData(event.target).get('query')).trim();page='search';selectedEntity='';render();}
   else if (event.target.id === 'filters') { event.preventDefault(); resetBulkSelection(); const data = new FormData(event.target); query = String(data.get('query')); statusFilter = String(data.get('status')); priorityFilter=String(data.get('priority')); parentFilter = String(data.get('project')); render(); }
   else if (event.target.id === 'note-search') { event.preventDefault(); noteQuery = String(new FormData(event.target).get('query')); render(); }
@@ -1466,6 +1559,8 @@ app.addEventListener('change', async event => {
     return;
   }
   try {
+    if(el.id==='external-file'&&el.files?.length){const file=el.files[0];const raw=await file.text();const rows=file.name.toLowerCase().endsWith('.ics')?parseIcsImport(raw,file.name):parseCsvImport(raw,file.name);externalImport={filename:file.name,rows,selected:new Set(rows.map(x=>x.key))};render();return;}
+    if(el.dataset.importKey){if(!externalImport)return;if(el.checked)externalImport.selected.add(el.dataset.importKey);else externalImport.selected.delete(el.dataset.importKey);return;}
     const selection = [
       ['otherId', 'otherSelectAll', otherSelected],
       ['boardBulkId', 'boardSelectAll', boardSelected],
