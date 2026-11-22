@@ -27,5 +27,10 @@ jobs:
           node-version: '22'
       - shell: powershell
         run: ./tests/windows-reminders.ps1
+
+  windows-launch:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
       - shell: powershell
         run: ./tests/windows-launch.ps1
