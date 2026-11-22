@@ -71,6 +71,7 @@ try {
   }
   await send('Page.enable');
   await send('Runtime.enable');
+  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
   await send('Page.navigate',{url});
   await until(()=>evaluate("document.readyState==='complete'&&!!document.querySelector('[data-action=\"dashboard-config\"]')"),'首页未正常打开。');
   const capture=async name=>{
@@ -141,6 +142,7 @@ try {
   await until(()=>evaluate("document.querySelector('.wb-task-row')?.textContent.includes('整理论文实验数据')"),'新建任务未出现在工作台首页。');
   assert.equal(await evaluate("!!document.querySelector('.wb-start-panel')"),false);
   assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),1);
+  await new Promise(resolve=>setTimeout(resolve,1700));
   await capture('dashboard-with-tasks-desktop');
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
   await until(()=>evaluate("document.documentElement.clientWidth<=390"),'移动端视口未应用。');
