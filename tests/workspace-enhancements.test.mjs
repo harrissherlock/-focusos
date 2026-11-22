@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {emptyState,upsert,dateKey} from '../src/domain.js';
-import {dashboardConfig,updateDashboard,recordVisit,recentRecords,globalBoardItems,setDependencies,dependencies,blockedTasks,bulkChange,saveView,removeView,inboxNotifications,visibleNotifications,setNotificationStatus,applyAssistantOperations} from '../src/workspace-enhancements.js';
+import {dashboardConfig,updateDashboard,reorderDashboard,defaultDashboard,recordVisit,recentRecords,globalBoardItems,setDependencies,dependencies,blockedTasks,bulkChange,saveView,removeView,inboxNotifications,visibleNotifications,setNotificationStatus,applyAssistantOperations} from '../src/workspace-enhancements.js';
 
 function fixture(){
  const s=emptyState();
@@ -87,4 +87,35 @@ test('standalone data import interface is absent and Obsidian import remains ava
   assert.match(app,/\['obsidian',\s*'◇',\s*'Obsidian'\]/);
   assert.match(app,/action === 'obsidian-import'/);
   assert.match(app,/function openTaskImport\(/);
+});
+
+test('dashboard controls persist order, visibility, width and row count',()=>{
+  const original=fixture();
+  let modified=updateDashboard(original,{order:[...defaultDashboard].reverse(),hidden:['today'],widths:{projects:'wide'},limit:9});
+  const stored=JSON.parse(JSON.stringify(modified));
+  const prefs=dashboardConfig(stored);
+  assert.equal(prefs.order[0],defaultDashboard.at(-1));
+  assert.ok(prefs.hidden.includes('today'));
+  assert.equal(prefs.widths.projects,'wide');
+  assert.equal(prefs.limit,9);
+  assert.deepEqual(dashboardConfig(original).hidden,[]);
+  assert.throws(()=>updateDashboard(original,{widths:{home:'wide'}}),/模块宽度/);
+  assert.throws(()=>updateDashboard(original,{widths:{projects:'invalid'}}),/模块宽度/);
+  modified=reorderDashboard(modified,'today','projects');
+  assert.ok(dashboardConfig(modified).order.indexOf('today')<dashboardConfig(modified).order.indexOf('projects'));
+  assert.throws(()=>reorderDashboard(original,'invalid','today'),/模块不存在/);
+});
+
+test('dashboard customization has visible and reachable controls',async()=>{
+  const app=await readFile(new URL('../src/app.js',import.meta.url),'utf8');
+  assert.match(app,/function dashboardPage\(\)/);
+  assert.match(app,/\$\{editor\}/);
+  assert.match(app,/data-dashboard-drag/);
+  assert.match(app,/data-dashboard-drop/);
+  assert.match(app,/action === 'dashboard-toggle'/);
+  assert.match(app,/action === 'dashboard-width'/);
+  assert.match(app,/action === 'dashboard-move'/);
+  assert.match(app,/action === 'dashboard-reset'/);
+  assert.match(app,/id === 'dashboard-limit'/);
+  assert.match(app,/dashboardEditing = !dashboardEditing/);
 });
