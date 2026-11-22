@@ -1,4 +1,4 @@
-import { kinds, labels, uid, dateKey, validateEntity, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, dayTaskOverview, scheduleTaskReminder, dueTaskReminders, saveInspiration, saveInbox, inboxConversionLink, validDate, planningOverview, finishPlanning, reviewOverview, reviewDraft, savePeriodReview, boardColumns, boardTaskContext, dueBoardFollowUps, saveBoardTask, moveBoardTask, moveToTrash, restoreRecord } from './domain.js';
+import { kinds, labels, uid, dateKey, validateEntity, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, dayTaskOverview, scheduleTaskReminder, dueTaskReminders, saveInspiration, ideaCategories, ideaCategoryOf, saveInbox, inboxConversionLink, validDate, planningOverview, finishPlanning, reviewOverview, reviewDraft, savePeriodReview, boardColumns, boardTaskContext, dueBoardFollowUps, saveBoardTask, moveBoardTask, moveToTrash, restoreRecord } from './domain.js';
 import { dashboardWidgets, defaultDashboard, dashboardConfig, updateDashboard, reorderDashboard, recordVisit, recentRecords, globalBoardItems, dependencies, setDependencies, blockedTasks, bulkChange, saveView, removeView, visibleNotifications, setNotificationStatus, applyAssistantOperations } from './workspace-enhancements.js';
 import { getAll, put, remove, permission, readMarkdownDirectory, reconcileNotes, obsidianUri, updateProjectHandles } from './local.js';
 import { escape as esc, markdown, safeUrl } from './markdown.js';
@@ -14,6 +14,7 @@ let page = 'home', viewPeriod = dateKey(), selectedProject = '', selectedEntity 
 let priorityFilter = 'all', bulkScope = '', bulkSelected = new Set(), boardSelected = new Set(), otherSelected = new Set(), pendingExternal = null, draggedTask = '', dropColumn = null;
 let noteQuery = '', selectedNote = '', notes = [], handles = new Map(), backups = [], localWarning = '', busy = false;
 let globalQuery = '', guideKind = '', guidePeriod = '', guideStep = 0, reviewKind = 'month';
+let ideaCategoryFilter = '全部';
 let globalBoardGrouping = 'project', globalBoardSearch = '', globalBoardProject = '', commandQuery = '', connectionReport = [], editingDependencies = '', dashboardEditing = false, dashboardDragged = '';
 let mode = '', editing = '', confirmAction = null, taskImport = null, projectFolderDraft = null, folderBatchDraft = null;
 const assistant = { intent: 'query', scope: 'day', date: dateKey(), provider: '', question: '', token: '', configuration: null, configError: '', busy: false, error: '', result: null };
@@ -150,7 +151,7 @@ function dashboardWidget(id,limit=5){
  }
  if(id==='inspirations'){
   return `<section class="panel wb-panel">${heading('最近灵感','',action('记录灵感','idea-new',''))}
-  ${entries.length?[...entries].reverse().map(e=>`<div class="wb-mini-row">${button(esc(e.title),'idea-edit',e.id,'wb-row-title')}</div>`).join(''):emptyText('还没有记录灵感。')}</section>`;
+  ${entries.length?[...entries].reverse().map(e=>`<div class="wb-mini-row"><div>${button(esc(e.title),'idea-edit',e.id,'wb-row-title')}<small>${esc(ideaCategoryOf(e))}</small></div></div>`).join(''):emptyText('还没有记录灵感。')}</section>`;
  }
  if(id==='notifications'){
   return `<section class="panel wb-panel">${heading('待处理通知','',action('查看全部','nav','notifications'))}
@@ -531,7 +532,8 @@ function inspirationCards(ideas) {
   return ideas.map(idea => {
     const linked = entity(idea.entityId);
     return `<article class="panel idea-card">
-      <div class="panel-head"><h3>${esc(idea.title)}</h3><div class="tool-actions">${button('编辑', 'idea-edit', idea.id)}${button('删除', 'idea-delete', idea.id, 'text-button danger-button')}</div></div>
+      <div class="panel-head"><div><span class="idea-category-label">${esc(ideaCategoryOf(idea))}</span><h3>${esc(idea.title)}</h3></div>
+        <div class="tool-actions">${button('编辑', 'idea-edit', idea.id)}${button('删除', 'idea-delete', idea.id, 'text-button danger-button')}</div></div>
       ${idea.body ? `<p class="long-text">${esc(idea.body)}</p>` : ''}
       ${linked ? button(esc(labels[linked.kind] + ' · ' + linked.title), 'detail', linked.id) : ''}
     </article>`;
@@ -539,15 +541,29 @@ function inspirationCards(ideas) {
 }
 function inspirationPage() {
   const rows = [...state.inspirations].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  return `<div class="page-heading"><div><h2>灵感</h2></div>${button('＋ 记录灵感', 'idea-new', '', 'pill')}</div>
-    ${inspirationCards(rows) || empty('还没有灵感记录。')}`;
+  const categories=['全部',...ideaCategories(state)];
+  const visible=ideaCategoryFilter==='全部'?rows:rows.filter(idea=>ideaCategoryOf(idea)===ideaCategoryFilter);
+  return `<div class="page-heading"><div><h2>灵感</h2><p>按生活、科研等分类整理想法，也可以创建自己的分类。</p></div>${button('＋ 记录灵感', 'idea-new', '', 'pill')}</div>
+    <div class="idea-category-filter" role="group" aria-label="按分类筛选灵感">
+      ${categories.map(category=>{
+        const total=category==='全部'?rows.length:rows.filter(idea=>ideaCategoryOf(idea)===category).length;
+        return `<button type="button" data-action="idea-filter" data-id="${esc(category)}"
+          aria-pressed="${category===ideaCategoryFilter}" class="idea-filter-pill ${category===ideaCategoryFilter?'selected':''}">${esc(category)} <span>${total}</span></button>`;
+      }).join('')}
+    </div>
+    ${inspirationCards(visible) || empty(rows.length?'这个分类还没有灵感记录。':'还没有灵感记录。')}`;
 }
 function inspirationForm(id = '', linkedId = '') {
   const idea = state.inspirations.find(row => row.id === id);
   const target = idea?.entityId ?? linkedId;
+  const category=idea?.category || (ideaCategoryFilter!=='全部'&&ideaCategoryFilter!=='未分类'?ideaCategoryFilter:'');
   openForm(idea ? '编辑灵感' : '记录灵感', `
     ${field('标题', 'title', idea?.title || '', 'text', true)}
     <label>灵感内容<textarea name="body" rows="6" maxlength="10000">${esc(idea?.body || '')}</textarea></label>
+    <label>分类（可直接输入新分类）<input name="category" list="idea-category-options" maxlength="24"
+      placeholder="例如：科研、生活" value="${esc(category)}">
+      <datalist id="idea-category-options">${ideaCategories(state).filter(x=>x!=='未分类').map(x=>`<option value="${esc(x)}"></option>`).join('')}</datalist>
+    </label>
     <label>关联事项（可选）<select name="entityId">
       ${option('', '独立灵感', target)}
       ${kinds.map(kind => `<optgroup label="${labels[kind]}">${state.entities.filter(item => item.kind === kind && (!item.archived || item.id === target))
@@ -601,7 +617,7 @@ function reviewForm(suggestion = null, kind = reviewKind, date = viewPeriod) {
 function searchPage() {
   const q=globalQuery.toLowerCase();
   const found=state.entities.filter(e=>(e.title+' '+e.notes).toLowerCase().includes(q));
-  const ideas = state.inspirations.filter(idea => (idea.title + ' ' + idea.body).toLowerCase().includes(q));
+  const ideas = state.inspirations.filter(idea => (idea.title + ' ' + idea.body + ' ' + ideaCategoryOf(idea)).toLowerCase().includes(q));
   const foundNotes=notes.filter(n=>!n.missing&&(n.title+' '+n.body).toLowerCase().includes(q));
   return `<div class="page-heading"><div><h2>全局搜索</h2><p>${esc(globalQuery)}</p></div></div><section class="panel"><h2>项目与规划 · ${found.length}</h2><div class="work-grid">${found.map(e => card(e)).join('')}</div></section><section class="panel"><h2>笔记 · ${foundNotes.length}</h2>${foundNotes.map(n=>button(esc(n.path),'note',n.id,'list-link')).join('')||empty('没有匹配笔记。')}</section><section class="panel"><h2>日程</h2>${eventRows(state.events.filter(e=>(e.title+' '+(e.notes||'')).toLowerCase().includes(q)))}</section><section class="panel"><h2>收集箱</h2>${state.inbox.filter(i=>(i.title+' '+i.notes).toLowerCase().includes(q)).map(i=>button(esc(i.title),'capture-edit',i.id,'list-link')).join('')||empty('没有匹配内容。')}</section>${ideas.length ? `<section class="panel"><h2>灵感 · ${ideas.length}</h2>${inspirationCards(ideas)}</section>` : ''}`;
 }
@@ -1301,6 +1317,7 @@ app.addEventListener('click', async event => {
     }, '恢复此版本');
     else if (action === 'desktop-toggle') await services.updateReminders(!services.desktop.enabled);
     else if (action === 'assistant-key-open') assistantKeyForm();
+    else if (action === 'idea-filter') { ideaCategoryFilter=id;render(); }
     else if (action === 'idea-new') inspirationForm('', id);
     else if (action === 'idea-edit') { save(recordVisit(state,'inspirations',id)); inspirationForm(id); }
     else if (action === 'idea-delete') {
