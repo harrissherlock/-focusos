@@ -2,6 +2,34 @@
 
 A local-first personal workspace for projects, monthly goals, weekly plans and daily tasks. Warm neutral cards, responsive navigation and shared task data connect planning with execution.
 
+## Personal workbench
+
+The Home page can be customized from **自定义首页**. The widgets for daily tasks, project progress, recent work, follow-ups, upcoming events, inspirations and notifications can be reordered or hidden. **跨项目看板** displays all board cards grouped by project or status. Cards remain connected to the original daily tasks. Saved views preserve the current search and project filters.
+
+Press **Ctrl+K** in FocusOS for a keyboard search across pages, tasks, projects, board cards, inspirations and indexed Obsidian notes.
+
+Tasks have optional **前置任务** references. Pending dependencies appear on board cards. Dependencies are checked for cycles. Batch operations for daily/weekly/monthly tasks can also adjust priority, associated project, planning parent or cycle. The original task records and histories are retained.
+
+The **通知中心** gathers pending task reminders, deadlines, waiting follow-ups and scheduled events. Notifications can be marked read or deferred until the next day. The Windows scheduled reminders continue to work independently.
+
+The **数据导入** page accepts CSV task files with columns such as `title,date,notes` and ICS calendar files. It shows each record before import and skips previously imported source entries. Existing Obsidian diary import is available on the same page.
+
+**设置与数据 → 本地关联检查** checks whether previously selected Windows project directories and Obsidian vaults remain authorized. It does not read project source files.
+
+**AI 助手 → 批量修改建议** lets the configured model propose changes to priority, project association, notes or paused status for eligible tasks. It displays every proposed operation and only applies it after confirmation. A local snapshot is created before applying the changes. Only the displayed task context is sent to the configured model service.
+
+## Windows desktop
+
+For a ZIP download or local repository checkout:
+
+1. Install Node.js 22 or newer.
+2. Double-click `Start-FocusOS.cmd` to launch the local server and open `http://localhost:3000`.
+3. Double-click `Update-FocusOS.cmd` to fetch the current development branch, save a local copy of the application and service data, run checks and restart FocusOS.
+
+Keep using the same `localhost:3000` origin and browser profile to preserve browser-local plans. The updater backs up the application code, server workspace revisions and server-side API keys to `%LOCALAPPDATA%\\FocusOS\\updates`. Browser localStorage is not accessible to this script; export JSON from FocusOS for an independent backup of your personal records.
+
+The update script downloads from GitHub. For a private repository, sign in through GitHub CLI (`gh auth login`) on Windows first, or use a repository copy with appropriate access. Updating requires an internet connection. Windows desktop reminders still require separate authorization in FocusOS settings.
+
 ## Run and verify
 
 Requires Node.js 22 or later. No runtime package dependencies.
