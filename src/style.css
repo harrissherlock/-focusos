@@ -251,3 +251,9 @@ dialog{border:1px solid #dfd1c5;border-radius:17px;width:min(540px,calc(100% - 3
 .idea-card .panel-head h3{margin-top:7px;overflow-wrap:anywhere}
 .idea-category-label{display:inline-flex;align-items:center;border-radius:6px;background:#f4ece8;color:#916a72;font-size:10px;font-weight:600;padding:3px 8px}
 @media(max-width:600px){.idea-category-filter{gap:6px}.idea-filter-pill{padding:7px 10px}}
+
+.task-phase-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 2px;border-bottom:1px solid var(--line)}
+.task-phase-row .inline-check{flex:1;min-width:0;overflow-wrap:anywhere;font-size:12px}
+.task-phase-row .tool-actions{flex:none}
+.task-phase-row .text-button{font-size:11px}
+@media(max-width:600px){.task-phase-row{align-items:flex-start;flex-wrap:wrap}.task-phase-row .tool-actions{margin-left:27px}}
