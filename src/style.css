@@ -140,3 +140,23 @@ dialog{border:1px solid #dfd1c5;border-radius:17px;width:min(540px,calc(100% - 3
 .wb-command #command-query{margin-top:12px}
 @media(max-width:900px){.wb-widget-grid{grid-template-columns:1fr}.wb-global-board>.daily-column{flex-basis:220px}}
 @media(max-width:520px){.wb-notification{display:block}.wb-notification button{margin-top:6px}.wb-widget-grid .work-grid{grid-template-columns:1fr}}
+
+.wb-widget-grid>.wb-widget-shell{min-width:0}
+.wb-widget-shell>.panel{height:100%;min-width:0;margin:0}
+.wb-widget-shell.wb-wide{grid-column:1/-1}
+.wb-widget-shell.wb-rearrange{cursor:grab}
+.wb-widget-shell.wb-rearrange:active{cursor:grabbing}
+.wb-dashboard-editor{margin:14px 0 20px}
+.wb-dashboard-editor .panel-head{gap:14px;flex-wrap:wrap}
+.wb-dashboard-editor .panel-head .tool-actions{margin-left:auto}
+.wb-display-limit{width:min(240px,100%);margin:12px 0 16px}
+.wb-config-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.wb-config-list .wb-config-item{display:flex;gap:9px;align-items:center;flex-wrap:wrap;border:1px solid var(--line);padding:10px 12px;border-radius:10px;background:var(--paper);cursor:grab;margin:0}
+.wb-config-item .wb-grip{font-size:21px;line-height:1;color:var(--muted);user-select:none}
+.wb-config-item .wb-module-title{flex:1 1 130px;font-size:13px;font-weight:600}
+.wb-config-item .wb-config-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.wb-config-actions button{border:1px solid var(--line);border-radius:6px;padding:6px 9px;background:#fffdf9}
+.wb-config-actions button:disabled{opacity:.4;cursor:default}
+.wb-widget-shell.wb-drop-over,.wb-config-item.wb-drop-over{outline:2px dashed var(--accent);outline-offset:2px;background:color-mix(in srgb,var(--paper) 80%,var(--accent) 20%)}
+@media(max-width:950px){.wb-config-list{grid-template-columns:1fr}}
+@media(max-width:900px){.wb-widget-shell.wb-wide{grid-column:span 1}}
