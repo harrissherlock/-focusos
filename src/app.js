@@ -1,4 +1,5 @@
 import { kinds, labels, uid, dateKey, validateEntity, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, dayTaskOverview, scheduleTaskReminder, dueTaskReminders, saveInspiration, ideaCategories, ideaCategoryOf, saveInbox, inboxConversionLink, validDate, planningOverview, finishPlanning, reviewOverview, reviewDraft, savePeriodReview, boardColumns, boardTaskContext, dueBoardFollowUps, saveBoardTask, moveBoardTask, moveToTrash, restoreRecord } from './domain.js';
+import { associationTrail, associationOptions, associationSelection, associationTarget, associationBreadcrumb } from './entity-associations.js';
 import { dashboardWidgets, defaultDashboard, dashboardConfig, updateDashboard, reorderDashboard, recordVisit, recentRecords, globalBoardItems, dependencies, setDependencies, blockedTasks, bulkChange, saveView, removeView, visibleNotifications, setNotificationStatus, applyAssistantOperations } from './workspace-enhancements.js';
 import { getAll, put, remove, permission, readMarkdownDirectory, reconcileNotes, obsidianUri, updateProjectHandles } from './local.js';
 import { escape as esc, markdown, safeUrl } from './markdown.js';
@@ -528,6 +529,28 @@ function calendarPage() {
     </div>
     <section class="panel"><h2>本月日程</h2>${simpleBulkTools(events, 'event')}${eventRows(events, bulkScope === 'event')}</section>`;
 }
+function associationPicker(trail,originalId='') {
+ const choices=associationOptions(state,trail,originalId);
+ const selected=associationTarget(trail);
+ const breadcrumb=associationBreadcrumb(state,selected);
+ return `<section class="association-picker" data-association-picker data-association-original="${esc(originalId)}">
+   <input type="hidden" name="entityId" value="${esc(selected)}">
+   <div class="association-heading"><strong>关联项目与具体事项（可选）</strong>
+    <p>先选择项目，再逐级细分到月度目标、每周计划或每日任务；也可以停留在任意一级。</p></div>
+   <div class="association-grid">
+     ${kinds.map(kind=>{
+       const entries=choices[kind];
+       return `<label>${labels[kind]}
+         <select data-association-level="${kind}" aria-label="关联${labels[kind]}"
+           ${kind!=='project'&&!entries.length&&!trail[kind]?'disabled':''}>
+           ${option('',kind==='project'?'无项目关联 / 查看独立事项':`不指定${labels[kind]}`,trail[kind])}
+           ${entries.map(e=>option(e.id,e.title+(e.period?` · ${e.period}`:''),trail[kind])).join('')}
+         </select></label>`;
+     }).join('')}
+   </div>
+   <p class="association-selection" data-association-summary>${breadcrumb.length?`已关联：${esc(breadcrumb.join(' / '))}`:'当前未关联事项'}</p>
+ </section>`;
+}
 function inspirationCards(ideas) {
   return ideas.map(idea => {
     const linked = entity(idea.entityId);
@@ -535,7 +558,7 @@ function inspirationCards(ideas) {
       <div class="panel-head"><div><span class="idea-category-label">${esc(ideaCategoryOf(idea))}</span><h3>${esc(idea.title)}</h3></div>
         <div class="tool-actions">${button('编辑', 'idea-edit', idea.id)}${button('删除', 'idea-delete', idea.id, 'text-button danger-button')}</div></div>
       ${idea.body ? `<p class="long-text">${esc(idea.body)}</p>` : ''}
-      ${linked ? button(esc(labels[linked.kind] + ' · ' + linked.title), 'detail', linked.id) : ''}
+      ${linked ? button(esc(associationBreadcrumb(state,linked.id).join(' / ')), 'detail', linked.id) : ''}
     </article>`;
   }).join('');
 }
@@ -564,16 +587,12 @@ function inspirationForm(id = '', linkedId = '') {
       placeholder="例如：科研、生活" value="${esc(category)}">
       <datalist id="idea-category-options">${ideaCategories(state).filter(x=>x!=='未分类').map(x=>`<option value="${esc(x)}"></option>`).join('')}</datalist>
     </label>
-    <label>关联事项（可选）<select name="entityId">
-      ${option('', '独立灵感', target)}
-      ${kinds.map(kind => `<optgroup label="${labels[kind]}">${state.entities.filter(item => item.kind === kind && (!item.archived || item.id === target))
-        .map(item => option(item.id, item.title + (item.period ? ' · ' + item.period : ''), target)).join('')}</optgroup>`).join('')}
-    </select></label>`, 'inspiration', id, '保存灵感');
+    ${associationPicker(associationTrail(state,target),target)}`, 'inspiration', id, '保存灵感');
 }
 function inboxPage() {
   return `<div class="page-heading"><div><h2>快速收集箱</h2><p>可以先保存想法，也可以直接关联现有项目或日、周、月计划。</p></div>${button('＋ 记录', 'capture', '', 'pill')}</div>${simpleBulkTools(state.inbox,'inbox')}${state.inbox.map(i => {
     const linked = entity(i.entityId);
-    return `<section class="panel inbox-row">${bulkScope === 'inbox' ? `<label class="inline-check"><input type="checkbox" data-other-id="inbox:${i.id}" aria-label="选择收集记录 ${esc(i.title)}" ${otherSelected.has('inbox:' + i.id) ? 'checked' : ''}>选择</label>` : ''}<div><h3>${esc(i.title)}</h3><p>${esc(i.notes || '')}</p>${linked ? `<div class="inbox-link">${button(esc(labels[linked.kind] + ' · ' + linked.title), 'detail', linked.id)}</div>` : ''}</div><div class="tool-actions">${button('整理为事项', 'inbox-convert', i.id)}${button('编辑', 'capture-edit', i.id)}${button('删除', 'inbox-delete', i.id)}</div></section>`;
+    return `<section class="panel inbox-row">${bulkScope === 'inbox' ? `<label class="inline-check"><input type="checkbox" data-other-id="inbox:${i.id}" aria-label="选择收集记录 ${esc(i.title)}" ${otherSelected.has('inbox:' + i.id) ? 'checked' : ''}>选择</label>` : ''}<div><h3>${esc(i.title)}</h3><p>${esc(i.notes || '')}</p>${linked ? `<div class="inbox-link">${button(esc(associationBreadcrumb(state,linked.id).join(' / ')), 'detail', linked.id)}</div>` : ''}</div><div class="tool-actions">${button('整理为事项', 'inbox-convert', i.id)}${button('编辑', 'capture-edit', i.id)}${button('删除', 'inbox-delete', i.id)}</div></section>`;
   }).join('') || empty('还没有待整理内容。')}`;
 }
 function notesPage() {
@@ -1228,11 +1247,7 @@ function milestoneForm(parent, milestoneId = '') {
 function capture(id = '') {
   const i = state.inbox.find(item => item.id === id) || {};
   const target = i.entityId || '';
-  const association = `<label>关联事项（可选）<select name="entityId">
-    ${option('', '暂不关联', target)}
-    ${kinds.map(kind => `<optgroup label="${labels[kind]}">${state.entities.filter(item => item.kind === kind && (!item.archived || item.id === target))
-      .map(item => option(item.id, item.title + (item.period ? ' · ' + item.period : ''), target)).join('')}</optgroup>`).join('')}
-  </select></label>`;
+  const association = associationPicker(associationTrail(state,target),target);
   openForm(id ? '编辑收集记录' : '快速记录',
     `${field('标题', 'title', i.title || '', 'text', true)}
      <label>内容<textarea name="notes" rows="5">${esc(i.notes || '')}</textarea></label>${association}`,
@@ -1549,6 +1564,19 @@ form.addEventListener('change', event => {
     form.elements.apiKey.value = '';
     form.querySelector('[data-action="assistant-key-remove"]').hidden =
       !assistant.configuration?.providers.some(item => item.id === input.value && item.savedLocally);
+  }
+  if ((mode === 'capture' || mode === 'inspiration') && input.dataset.associationLevel) {
+    const box = input.closest('[data-association-picker]');
+    const original = box?.dataset.associationOriginal || '';
+    const trail = Object.fromEntries(kinds.map(kind => [kind,box.querySelector('[data-association-level="'+kind+'"]').value]));
+    try {
+      const next = associationSelection(state,trail,input.dataset.associationLevel,input.value);
+      box.outerHTML = associationPicker(next,original);
+      form.querySelector('[data-association-level="'+input.dataset.associationLevel+'"]')?.focus();
+    } catch (error) {
+      form.querySelector('#form-error').textContent = error.message;
+    }
+    return;
   }
   if (mode === 'board-task' && input.name === 'stage') {
     const followUp = form.querySelector('#board-follow-up-fields');
