@@ -89,7 +89,8 @@ test('task deletion and recovery restore phase-specific links', () => {
 });
 test('phase links respect validation and do not discard old task records', () => {
   let s = fixture();
-  assert.throws(() => saveTaskStep(s, 'project', { title: '测试' }), /任务/);
+  const projectPhase = addPhase(s, 'project', '资料整理'); s = projectPhase.next;
+  assert.equal(taskStep(s, 'project', projectPhase.stepId).title, '资料整理');
   assert.throws(() => saveTaskStep(s, 'day', { title: '  ' }), /环节名称/);
   const added = addPhase(s, 'day', '准备数据'); s = added.next;
   s.entities.find(e => e.id === 'day').steps.push({ id: added.stepId, title: '重复', done: false });
@@ -142,4 +143,19 @@ test('nested phases from older backups remain readable without explicit parentId
   const invalid = structuredClone(b.next);
   invalid.entities.find(e => e.id === 'day').steps.find(step => step.id === a.stepId).parentId = b.stepId;
   assert.throws(() => validateState(invalid), /任务环节不能循环关联/);
+});
+
+test('project hierarchy can be organized with folder-like nested categories', () => {
+  let s = fixture();
+  const research = addPhase(s, 'project', '科研'); s = research.next;
+  const annotation = addPhase(s, 'project', '数据标注', research.stepId); s = annotation.next;
+  const prototype = addPhase(s, 'project', '标注软件制作', annotation.stepId); s = prototype.next;
+  const owner = s.entities.find(e => e.id === 'project');
+  assert.deepEqual(taskStepPath(s, owner.id, prototype.stepId), ['科研', '数据标注', '标注软件制作']);
+  s = saveInbox(s, { id: 'idea-source', title: '任务', entityId: 'project', stepId: prototype.stepId }, date);
+  assert.equal(s.inbox[0].stepId, prototype.stepId);
+  assert.equal(validateState(s).inbox[0].entityId, owner.id);
+  s = removeTaskStep(s, owner.id, annotation.stepId);
+  assert.equal(s.inbox[0].stepId, research.stepId);
+  assert.equal(taskStep(s, owner.id, prototype.stepId), null);
 });
