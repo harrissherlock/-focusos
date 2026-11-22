@@ -235,3 +235,8 @@ dialog{border:1px solid #dfd1c5;border-radius:17px;width:min(540px,calc(100% - 3
 }
 
 .wb-smart-grid.wb-single>.wb-widget-shell[data-dashboard-widget="today"]{max-width:900px}
+
+.wb-home{min-height:100vh;display:flex;flex-direction:column}
+.wb-home>.content{flex:1}
+.wb-home>footer{margin-top:28px;padding-top:12px}
+.wb-smart-grid.wb-single>.wb-start-panel{grid-column:1/-1;max-width:900px}
