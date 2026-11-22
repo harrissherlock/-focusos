@@ -1620,6 +1620,20 @@ app.addEventListener('click', async event => {
 });
 form.addEventListener('click', event => {
   const action = event.target.closest('[data-action]')?.dataset.action;
+  if (!pendingExternal && ['capture', 'inspiration'].includes(mode) && action === 'association-select') {
+    form.elements.stepId.value = event.target.closest('[data-action]').dataset.id;
+    renderAssociationExplorer();
+  }
+  if (!pendingExternal && ['capture', 'inspiration'].includes(mode) && action === 'association-add') {
+    try {
+      const ownerId = form.elements.entityId.value, parentId = form.elements.stepId.value;
+      const title = form.elements.newStep?.value.trim() || '';
+      associationDraft = saveTaskStep(associationDraft, ownerId, { title, parentId });
+      form.elements.stepId.value = associationDraft.entities.find(item => item.id === ownerId).steps.at(-1).id;
+      renderAssociationExplorer();
+      form.querySelector('#form-error').textContent = '';
+    } catch (error) { form.querySelector('#form-error').textContent = error.message; }
+  }
   if (action === 'close' && !formSaveInProgress()) dialog.close();
   if (action === 'assistant-key-remove' && !pendingExternal && mode === 'assistant-key') {
     const provider = form.elements.keyProvider.value;
@@ -1641,6 +1655,10 @@ form.addEventListener('click', event => {
 });
 form.addEventListener('change', event => {
   const input = event.target;
+  if (['capture', 'inspiration'].includes(mode) && input.name === 'entityId') {
+    form.elements.stepId.value = '';
+    renderAssociationExplorer();
+  }
   if (mode === 'assistant-key' && input.name === 'keyProvider') {
     form.elements.apiKey.value = '';
     form.querySelector('[data-action="assistant-key-remove"]').hidden =
