@@ -22,7 +22,8 @@ const systemPrompt = [
 ].join(' ');
 const formats = {
   review: '生成一份可编辑的周期复盘。用 JSON 对象返回，例如 {"summary":"完成情况","challenges":"问题与改进","nextSteps":"下一周期安排"}。各栏用简洁的中文叙述，可分行。数据缺失时如实说明。',
-  reminders: '从候选任务中挑选最多 5 项值得提醒的任务，优先考虑临近或已超过截止日、重要或多次顺延的任务。只引用候选编号，用 JSON 对象返回，例如 {"reminders":[{"number":1,"reason":"该任务临近截止"}]}。无需提醒时返回 {"reminders":[]}。不要生成提醒时间或声称已经设置提醒。'
+  reminders: '从候选任务中挑选最多 5 项值得提醒的任务，优先考虑临近或已超过截止日、重要或多次顺延的任务。只引用候选编号，用 JSON 对象返回，例如 {"reminders":[{"number":1,"reason":"该任务临近截止"}]}。无需提醒时返回 {"reminders":[]}。不要生成提醒时间或声称已经设置提醒。',
+  operations: '只针对 context.items 中明确列出的 ID 给出不超过 12 项修改建议。返回 JSON 例如 {"operations":[{"id":"给定的记录ID","action":"priority","value":"重要"}]}。action 仅支持 priority(重要/一般/随手)、project(填 context.projects 中已有项目ID 或空字符串)、notes(不超过3000字)、pause(不要value)。不允许删除、改变完成状态或虚构 ID。所有建议需要用户确认才会执行。'
 };
 
 function parseStructuredAnswer(answer, intent) {
@@ -32,6 +33,18 @@ function parseStructuredAnswer(answer, intent) {
     const fields = ['summary', 'challenges', 'nextSteps'];
     if (!fields.every(key => typeof value?.[key] === 'string' && value[key].trim() && value[key].length <= 5000)) return null;
     return { draft: Object.fromEntries(fields.map(key => [key, value[key].trim()])) };
+  }
+  if (intent === 'operations') {
+    if(!Array.isArray(value?.operations)||value.operations.length>12)return null;
+    const operations=[];
+    for(const row of value.operations){
+      if(typeof row?.id!=='string'||typeof row.action!=='string'||!['priority','project','notes','pause'].includes(row.action))return null;
+      if(row.action==='priority'&&!['重要','一般','随手'].includes(row.value))return null;
+      if(row.action==='project'&&typeof row.value!=='string')return null;
+      if(row.action==='notes'&&(typeof row.value!=='string'||row.value.length>3000))return null;
+      operations.push({id:row.id,action:row.action,...(row.action==='pause'?{}:{value:row.value})});
+    }
+    return {operations};
   }
   if (!Array.isArray(value?.reminders) || value.reminders.length > 5) return null;
   const suggestions = new Map();
@@ -149,6 +162,11 @@ export async function assistantRequest(request, {
     if (!answer) return fail(502, '模型未返回可显示的文字，请尝试缩短问题或选择其他模型。');
     if (format) {
       const result = choice.finish_reason === 'length' ? null : parseStructuredAnswer(answer, intent);
+      if(intent==='operations'&&result){
+        const ids=new Set(Array.isArray(context.items)?context.items.map(row=>row.id):[]);
+        const projects=new Set(Array.isArray(context.projects)?context.projects.map(row=>row.id):[]);
+        if(result.operations.some(op=>!ids.has(op.id)||op.action==='project'&&op.value!==''&&!projects.has(op.value)))return fail(502,'AI 返回了不在预览记录中的修改目标。');
+      }
       return result ? json({ ...result, model }) : fail(502, '模型未返回完整结果，请缩小范围或更换模型后重试。');
     }
     return json({ answer, model, truncated: choice.finish_reason === 'length' });
