@@ -12,8 +12,6 @@ Tasks have optional **前置任务** references. Pending dependencies appear on 
 
 The **通知中心** gathers pending task reminders, deadlines, waiting follow-ups and scheduled events. Notifications can be marked read or deferred until the next day. The Windows scheduled reminders continue to work independently.
 
-The **数据导入** page accepts CSV task files with columns such as `title,date,notes` and ICS calendar files. It shows each record before import and skips previously imported source entries. Existing Obsidian diary import is available on the same page.
-
 **设置与数据 → 本地关联检查** checks whether previously selected Windows project directories and Obsidian vaults remain authorized. It does not read project source files.
 
 **AI 助手 → 批量修改建议** lets the configured model propose changes to priority, project association, notes or paused status for eligible tasks. It displays every proposed operation and only applies it after confirmation. A local snapshot is created before applying the changes. Only the displayed task context is sent to the configured model service.
