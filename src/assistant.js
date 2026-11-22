@@ -10,10 +10,11 @@ export const assistantQuestions = {
   week: '根据这周的完成和顺延情况，给我一份复盘和下周建议。',
   month: '总结这个月的成果，列出下个月可以优先安排的事项。',
   projects: '哪些项目需要优先推进？请根据已有进度给出建议。',
-  reminders: '请从候选任务中找出最值得提醒的事项，并说明原因。'
+  reminders: '请从候选任务中找出最值得提醒的事项，并说明原因。',
+  operations: '请根据当前任务记录提出可执行的优先级、项目归属、说明或暂缓调整建议。'
 };
 
-export const assistantIntents = { query: '辅助查询', review: 'AI 复盘', reminders: '提醒建议' };
+export const assistantIntents = { query: '辅助查询', review: 'AI 复盘', reminders: '提醒建议', operations: '批量修改建议' };
 const statuses = { active: '进行中', done: '已完成', paused: '已暂缓' };
 
 function group(title, records, maximum = 12) {
@@ -30,6 +31,14 @@ export function reminderCandidates(state, today) {
 }
 
 export function assistantContext(state, scope, date, candidates) {
+  if (scope === 'operations') {
+    const projects=state.entities.filter(x=>x.kind==='project'&&!x.archived).slice(0,40).map(x=>({id:x.id,title:x.title}));
+    const items=state.entities.filter(x=>x.kind!=='project'&&!x.archived&&x.status==='active').slice(0,40)
+      .map(x=>({id:x.id,kind:x.kind,title:x.title,priority:x.priority,projectId:x.projectId||'',period:x.period,notes:String(x.notes||'').slice(0,500)}));
+    return {scope:'AI 修改候选',items,projects,groups:[
+      {title:'可修改的事项',total:items.length,records:items.map(x=>x.title+' · '+x.id)},
+      {title:'可选项目',total:projects.length,records:projects.map(x=>x.title+' · '+x.id)}]};
+  }
   if (scope === 'reminders') {
     const items = candidates ?? reminderCandidates(state, date);
     return {
@@ -87,6 +96,16 @@ export function assistantContext(state, scope, date, candidates) {
 }
 
 function assistantResult(state, result) {
+  if (result.operations) {
+    const names={priority:'修改优先级',project:'修改所属项目',notes:'修改说明',pause:'移入待办库'};
+    return '<h3>待确认的 AI 修改建议</h3>'+
+      (result.operations.map(op=>{
+        const target=state.entities.find(e=>e.id===op.id);
+        return '<p><strong>'+esc(target?.title||'记录已变更')+'</strong> · '+esc(names[op.action]||op.action)+
+          (op.value===undefined?'':'：'+esc(String(op.value).slice(0,200)))+'</p>';
+      }).join('')||'<p>当前没有需要修改的记录。</p>')+
+      (result.operations.length?'<button type="button" class="pill" data-action="assistant-apply-operations">确认并应用修改</button>':'');
+  }
   if (result.draft) {
     return `<p class="section-copy">${esc(result.start)} 至 ${esc(result.end)}</p>
       ${[['完成情况', 'summary'], ['问题与改进', 'challenges'], ['下一周期安排', 'nextSteps']].map(([label, key]) =>
@@ -120,7 +139,7 @@ function scheduledReminders(state) {
 export function assistantPage(state, assistant) {
   const { scope, date, provider, configuration, configError, busy, error, result, question, token, intent = 'query' } = assistant;
   const reminding = intent === 'reminders';
-  const context = assistantContext(state, reminding ? 'reminders' : scope, reminding ? dateKey() : date);
+  const context = assistantContext(state, reminding ? 'reminders' : intent === 'operations' ? 'operations' : scope, reminding ? dateKey() : date);
   const scopeOptions = intent === 'review' ? [['week', '周度复盘'], ['month', '月度复盘']] : Object.entries(assistantScopes);
   const choices = configuration?.providers || [];
   const available = choices.some(choice => choice.configured);
@@ -128,7 +147,7 @@ export function assistantPage(state, assistant) {
   const blocked = configuration?.locked && available;
   const disabled = busy || !ready ? 'disabled' : '';
   const noCandidates = reminding && !context.groups[0].total;
-  const submitLabel = { query: '发送给 AI', review: '生成 AI 复盘', reminders: '生成提醒建议' }[intent];
+  const submitLabel = { query: '发送给 AI', review: '生成 AI 复盘', reminders: '生成提醒建议', operations: '生成修改建议' }[intent];
   const option = (id, label, selected) => `<option value="${id}" ${id === selected ? 'selected' : ''}>${esc(label)}</option>`;
   const details = context.groups.map(({ title, total, records }) =>
     `<section><h3>${esc(title)} <span class="badge">${total}</span></h3>
