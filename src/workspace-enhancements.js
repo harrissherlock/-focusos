@@ -13,7 +13,7 @@ export function dashboardConfig(state) {
     .filter(id=>validWidgets.has(id));
   const hidden=Array.isArray(settings.hidden)?settings.hidden.filter(id=>validWidgets.has(id)):[];
   const widths=Object.fromEntries(Object.entries(settings.widths || {}).filter(([id,value])=>validWidgets.has(id)&&value==='wide'));
-  return {order:ordered,hidden,widths,limit:Number.isInteger(settings.limit)&&settings.limit>=2&&settings.limit<=20?settings.limit:5};
+  return {order:ordered,hidden,widths,showEmpty:settings.showEmpty===true,limit:Number.isInteger(settings.limit)&&settings.limit>=2&&settings.limit<=20?settings.limit:5};
 }
 export function updateDashboard(state,patch) {
   const previous=dashboardConfig(state);
@@ -23,6 +23,7 @@ export function updateDashboard(state,patch) {
   if(!next.widths || typeof next.widths!=='object' || Array.isArray(next.widths) ||
      Object.entries(next.widths).some(([id,width])=>!validWidgets.has(id)||width!=='wide'))
     throw Error('模块宽度无效');
+  if(typeof next.showEmpty!=='boolean')throw Error('空模块显示设置无效');
   if(!Number.isInteger(next.limit)||next.limit<2||next.limit>20)throw Error('展示数量必须介于 2 和 20');
   return {...state,settings:{...state.settings,dashboard:next}};
 }
