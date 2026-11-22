@@ -52,28 +52,76 @@ export function children(s, id) { return s.entities.filter(e => e.parentId === i
 export function taskStep(s, entityId, stepId) {
   return s.entities.find(item => item.id === entityId)?.steps?.find(step => step.id === stepId) || null;
 }
+export function taskStepRows(owner) {
+  const steps = owner?.steps || [];
+  const result = [], visited = new Set();
+  const walk = (parentId, depth) => {
+    for (const step of steps.filter(item => (item.parentId || '') === parentId)) {
+      if (visited.has(step.id)) continue;
+      visited.add(step.id);
+      result.push({ ...step, depth });
+      walk(step.id, depth + 1);
+    }
+  };
+  walk('', 0);
+  return result;
+}
+export function taskStepPath(s, entityId, stepId) {
+  const task = s.entities.find(item => item.id === entityId);
+  if (!task || !stepId) return [];
+  const result = [], visited = new Set();
+  let current = taskStep(s, entityId, stepId);
+  while (current && !visited.has(current.id)) {
+    visited.add(current.id);
+    result.unshift(current.title);
+    current = current.parentId ? taskStep(s, entityId, current.parentId) : null;
+  }
+  return result;
+}
 export function saveTaskStep(s, entityId, input) {
   const owner = s.entities.find(item => item.id === entityId && item.kind !== 'project');
   if (!owner || owner.archived) throw new Error('请选择可编辑的任务');
   const title = String(input.title ?? '').trim();
   if (!title || title.length > 200) throw new Error('环节名称应为 1 至 200 个字符');
-  const old = (owner.steps || []).find(step => step.id === input.id);
+  const steps = owner.steps || [];
+  const old = steps.find(step => step.id === input.id);
   if (input.id && !old) throw new Error('任务环节不存在');
-  const step = { id: old?.id || uid(), title, done: old?.done || false };
+  const id = old?.id || uid();
+  const parentId = input.parentId === undefined ? (old?.parentId || '') : input.parentId;
+  if (typeof parentId !== 'string' || parentId && !steps.some(step => step.id === parentId)) throw new Error('请选择有效的上级环节');
+  const visited = new Set([id]);
+  let next = parentId;
+  while (next) {
+    if (visited.has(next)) throw new Error('任务环节不能关联自身或其下级');
+    visited.add(next);
+    next = steps.find(step => step.id === next)?.parentId || '';
+  }
+  const step = { id, title, done: old?.done || false, parentId };
   return { ...s, entities: s.entities.map(item => item.id === entityId
-    ? { ...item, steps: old ? (item.steps || []).map(row => row.id === step.id ? step : row) : [...(item.steps || []), step] }
+    ? { ...item, steps: old ? steps.map(row => row.id === id ? step : row) : [...steps, step] }
     : item) };
 }
 export function removeTaskStep(s, entityId, stepId) {
-  if (!taskStep(s, entityId, stepId)) throw new Error('任务环节不存在');
+  const owner = s.entities.find(item => item.id === entityId);
+  const current = taskStep(s, entityId, stepId);
+  if (!current) throw new Error('任务环节不存在');
+  const removed = new Set([stepId]);
+  let count = -1;
+  while (removed.size !== count) {
+    count = removed.size;
+    for (const step of owner.steps || []) if (removed.has(step.parentId || '')) removed.add(step.id);
+  }
+  const fallback = current.parentId || '';
+  const adjust = (row, relationField, phaseField) =>
+    row[relationField] === entityId && removed.has(row[phaseField])
+      ? { ...row, [phaseField]: fallback } : row;
   return {
     ...s,
     entities: s.entities.map(item => item.id === entityId
-      ? { ...item, steps: item.steps.filter(step => step.id !== stepId) }
-      : item.sourceEntityId === entityId && item.sourceStepId === stepId
-        ? { ...item, sourceStepId: '' } : item),
-    inbox: s.inbox.map(row => row.entityId === entityId && row.stepId === stepId ? { ...row, stepId: '' } : row),
-    inspirations: s.inspirations.map(row => row.entityId === entityId && row.stepId === stepId ? { ...row, stepId: '' } : row)
+      ? { ...item, steps: (item.steps || []).filter(step => !removed.has(step.id)) }
+      : adjust(item, 'sourceEntityId', 'sourceStepId')),
+    inbox: s.inbox.map(row => adjust(row, 'entityId', 'stepId')),
+    inspirations: s.inspirations.map(row => adjust(row, 'entityId', 'stepId'))
   };
 }
 export function descendants(s, id) {
@@ -98,10 +146,23 @@ export function validateEntity(s, input, today = dateKey()) {
   }
   if (e.sourceEntityId && (e.sourceEntityId === e.id || !s.entities.some(item => item.id === e.sourceEntityId))) throw new Error('来源关联事项无效');
   if (e.sourceStepId && !taskStep(s, e.sourceEntityId, e.sourceStepId)) throw new Error('来源关联环节无效');
-  if (e.steps != null && (!Array.isArray(e.steps) || new Set(e.steps.map(step => step?.id)).size !== e.steps.length ||
-    e.steps.some(step => !step || typeof step.id !== 'string' || !/^[a-zA-Z0-9-]+$/.test(step.id) ||
-      typeof step.title !== 'string' || !step.title.trim() || step.title.length > 200 || typeof step.done !== 'boolean'))) {
-    throw new Error('任务环节无效');
+  if (e.steps != null) {
+    if (!Array.isArray(e.steps) || new Set(e.steps.map(step => step?.id)).size !== e.steps.length ||
+      e.steps.some(step => !step || typeof step.id !== 'string' || !/^[a-zA-Z0-9-]+$/.test(step.id) ||
+        typeof step.title !== 'string' || !step.title.trim() || step.title.length > 200 ||
+        typeof step.done !== 'boolean' || (step.parentId != null && typeof step.parentId !== 'string'))) {
+      throw new Error('任务环节无效');
+    }
+    const lookup = new Map(e.steps.map(step => [step.id, step]));
+    for (const step of e.steps) {
+      let cursor = step, seen = new Set();
+      while (cursor) {
+        if (seen.has(cursor.id)) throw new Error('任务环节不能循环关联');
+        seen.add(cursor.id);
+        cursor = cursor.parentId ? lookup.get(cursor.parentId) : null;
+        if (cursor === undefined) throw new Error('上级任务环节不存在');
+      }
+    }
   }
   if (e.projectId) {
     const project = s.entities.find(x => x.id === e.projectId && x.kind === 'project');
