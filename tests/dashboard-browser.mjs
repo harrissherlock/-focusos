@@ -184,7 +184,43 @@ try {
   assert.equal(converted.kind,'day');
   await send('Page.reload',{ignoreCache:true});
   await until(()=>evaluate("document.readyState==='complete'&&JSON.parse(localStorage.getItem('focusos.v2')).entities.some(x=>x.title==='尝试新的实验')"),'转换后关联未保留。');
-  console.log('Browser dashboard and inbox association verification passed.');
+  await evaluate("document.querySelector('[data-action=\\\"nav\\\"][data-id=\\\"inspiration\\\"]').click()");
+  assert.equal(await evaluate("document.querySelector('[data-action=\\\"idea-filter\\\"][data-id=\\\"科研\\\"]')!==null"),true);
+  assert.equal(await evaluate("document.querySelector('[data-action=\\\"idea-filter\\\"][data-id=\\\"生活\\\"]')!==null"),true);
+  await evaluate("document.querySelector('[data-action=\\\"idea-new\\\"]').click()");
+  await until(()=>evaluate("!!document.querySelector('#edit-form input[name=\\\"category\\\"]')"),'灵感分类输入不可用。');
+  assert.ok(await evaluate("document.querySelectorAll('#idea-category-options option').length")>=5);
+  await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='新实验灵感';document.querySelector('#edit-form textarea[name=\\\"body\\\"]').value='实验构想';document.querySelector('#edit-form input[name=\\\"category\\\"]').value='科研';document.querySelector('#edit-form select[name=\\\"entityId\\\"]').value="+JSON.stringify(projectId)+";document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("document.querySelector('.idea-card')?.textContent.includes('新实验灵感')"),'科研灵感未显示。');
+  assert.equal(await evaluate("document.querySelector('.idea-card .idea-category-label').textContent"),'科研');
+  await evaluate("document.querySelector('[data-action=\\\"idea-filter\\\"][data-id=\\\"生活\\\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.idea-card').length"),0);
+  await evaluate("document.querySelector('[data-action=\\\"idea-new\\\"]').click()");
+  assert.equal(await evaluate("document.querySelector('#edit-form input[name=\\\"category\\\"]').value"),'生活');
+  await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='居家整理';document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("document.querySelector('.idea-card')?.textContent.includes('居家整理')"),'生活灵感未显示。');
+  assert.equal(await evaluate("document.querySelectorAll('.idea-card').length"),1);
+  await evaluate("document.querySelector('[data-action=\\\"idea-filter\\\"][data-id=\\\"科研\\\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.idea-card').length"),1);
+  assert.equal(await evaluate("document.querySelector('.idea-card h3').textContent"),'新实验灵感');
+  await evaluate("document.querySelector('.idea-card [data-action=\\\"idea-edit\\\"]').click()");
+  assert.equal(await evaluate("document.querySelector('#edit-form input[name=\\\"category\\\"]').value"),'科研');
+  assert.equal(await evaluate("document.querySelector('#edit-form select[name=\\\"entityId\\\"]').value"),projectId);
+  await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='已整理的新实验';document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("document.querySelector('.idea-card')?.textContent.includes('已整理的新实验')"),'编辑后灵感未显示。');
+  await evaluate("document.querySelector('[data-action=\\\"idea-filter\\\"][data-id=\\\"全部\\\"]').click()");
+  await evaluate("document.querySelector('[data-action=\\\"idea-new\\\"]').click()");
+  await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='徒步路线';document.querySelector('#edit-form input[name=\\\"category\\\"]').value='旅行';document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("!!document.querySelector('[data-action=\\\"idea-filter\\\"][data-id=\\\"旅行\\\"]')"),'自定义分类未生成。');
+  await evaluate("document.querySelector('[data-action=\\\"idea-filter\\\"][data-id=\\\"旅行\\\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.idea-card').length"),1);
+  await send('Page.reload',{ignoreCache:true});
+  await until(()=>evaluate("document.readyState==='complete'&&!!document.querySelector('[data-action=\\\"nav\\\"][data-id=\\\"inspiration\\\"]')"),'刷新后页面未加载。');
+  await evaluate("document.querySelector('[data-action=\\\"nav\\\"][data-id=\\\"inspiration\\\"]').click()");
+  assert.equal(await evaluate("document.querySelector('[data-action=\\\"idea-filter\\\"][data-id=\\\"旅行\\\"]')!==null"),true);
+  assert.equal(await evaluate("document.querySelector('[data-action=\\\"idea-filter\\\"][data-id=\\\"科研\\\"] span').textContent.trim()"),'1');
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).inspirations.find(x=>x.title==='已整理的新实验')?.entityId"),projectId);
+  console.log('Browser verification passed: dashboard, inbox conversion, inspiration categories and persistence.');
 
 } finally {
   try{ws?.close();}catch{}
