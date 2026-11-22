@@ -566,9 +566,10 @@ async function confirmCreateProjectDirectory(data, existingId = '') {
     const existing = existingId ? entity(existingId) : null;
     if (existingId && !existing) throw new Error('项目不存在。');
     if (existing && handles.has('project-' + existing.id)) throw new Error('项目已经关联本地文件夹。');
+    const { projectStorageMode, progressMode, ...projectData } = data;
     const project = existing || validateEntity(state, {
-      ...data, id: uid(), kind: 'project', folderPath: '',
-      manualProgress: data.progressMode === 'manual' ? Number(data.manualProgress) : ''
+      ...projectData, id: uid(), kind: 'project', folderPath: '',
+      manualProgress: progressMode === 'manual' ? Number(data.manualProgress) : ''
     });
     const name = projectFolderName(project.title);
     const candidate = { ...project, folderName: name, folderPath: '' };
@@ -1160,7 +1161,8 @@ function editEntity(kind, id = '', parentId = '', inboxId = '') {
     sourceStepId: originalLink.sourceStepId || '', notes: incoming?.notes || '', period: period(kind, viewPeriod || dateKey()), priority: '一般' };
   const parentKind = kinds[kinds.indexOf(item.kind) - 1];
   const projects = state.entities.filter(e => e.kind === 'project' && (!e.archived || e.id === item.projectId));
-  openForm(`${old ? '编辑' : '新建'}${labels[item.kind]}`, `${field('标题', 'title', item.title, 'text', true)}<input type="hidden" name="kind" value="${item.kind}"><input type="hidden" name="inboxId" value="${inboxId}"><input type="hidden" name="sourceEntityId" value="${esc(item.sourceEntityId || '')}"><input type="hidden" name="sourceStepId" value="${esc(item.sourceStepId || '')}">${linked ? `<p class="section-copy">原收集记录关联：${esc(associationLabel(incoming))}。来源关联会保留，可根据需要调整下方规划归属。</p>` : ''}${item.kind !== 'project' ? `<label>关联项目（可选）<select name="projectId">${option('', '继承上级项目或暂不关联', item.projectId || '')}${projects.map(p => option(p.id, p.title, item.projectId || '')).join('')}</select></label>` : ''}${parentKind ? `<label>关联${labels[parentKind]}（可选）<select name="parentId">${option('', '独立事项', item.parentId)}${state.entities.filter(e => e.kind === parentKind && !e.archived).map(e => option(e.id, `${e.title}${e.status === 'paused' ? '（已暂缓）' : ''}`, item.parentId)).join('')}</select></label>` : ''}${item.kind === 'month' ? field('所属月份', 'month', item.period.slice(0, 7), 'month', true) : item.kind === 'week' ? field('所属周（选择该周任意日期）', 'period', item.period, 'date', true) : item.kind === 'day' ? field('任务日期', 'period', item.period, 'date', true) : ''}<label>规划与说明<textarea name="notes" rows="5">${esc(item.notes)}</textarea></label><div class="form-row"><label>优先级<select name="priority">${['重要', '一般', '随手'].map(v => option(v, v, item.priority)).join('')}</select></label>${field('截止日期（可选）', 'deadline', item.deadline || '', 'date')}</div>${field('提醒时间（可选）', 'remindAt', item.remindAt || '', 'datetime-local')}${item.kind === 'project' ? `${field('本地目录路径（用于复制，可选）', 'folderPath', item.folderPath || '')}<label>进度计算<select name="progressMode">${option('auto', '里程碑或下级事项', item.manualProgress !== '' && item.manualProgress != null ? 'manual' : 'auto')}${option('manual', '手动设置', item.manualProgress !== '' && item.manualProgress != null ? 'manual' : 'auto')}</select></label><label>手动进度（0–100）<input name="manualProgress" type="number" min="0" max="100" value="${item.manualProgress || 0}"></label>` : ''}`, 'entity', id);
+  newProjectDraft = item.kind === 'project' && !old ? { parent: null, choosing: false, saving: false } : null;
+  openForm(`${old ? '编辑' : '新建'}${labels[item.kind]}`, `${field('标题', 'title', item.title, 'text', true)}${item.kind === 'project' && !old ? projectCreationFields() : ''}<input type="hidden" name="kind" value="${item.kind}"><input type="hidden" name="inboxId" value="${inboxId}"><input type="hidden" name="sourceEntityId" value="${esc(item.sourceEntityId || '')}"><input type="hidden" name="sourceStepId" value="${esc(item.sourceStepId || '')}">${linked ? `<p class="section-copy">原收集记录关联：${esc(associationLabel(incoming))}。来源关联会保留，可根据需要调整下方规划归属。</p>` : ''}${item.kind !== 'project' ? `<label>关联项目（可选）<select name="projectId">${option('', '继承上级项目或暂不关联', item.projectId || '')}${projects.map(p => option(p.id, p.title, item.projectId || '')).join('')}</select></label>` : ''}${parentKind ? `<label>关联${labels[parentKind]}（可选）<select name="parentId">${option('', '独立事项', item.parentId)}${state.entities.filter(e => e.kind === parentKind && !e.archived).map(e => option(e.id, `${e.title}${e.status === 'paused' ? '（已暂缓）' : ''}`, item.parentId)).join('')}</select></label>` : ''}${item.kind === 'month' ? field('所属月份', 'month', item.period.slice(0, 7), 'month', true) : item.kind === 'week' ? field('所属周（选择该周任意日期）', 'period', item.period, 'date', true) : item.kind === 'day' ? field('任务日期', 'period', item.period, 'date', true) : ''}<label>规划与说明<textarea name="notes" rows="5">${esc(item.notes)}</textarea></label><div class="form-row"><label>优先级<select name="priority">${['重要', '一般', '随手'].map(v => option(v, v, item.priority)).join('')}</select></label>${field('截止日期（可选）', 'deadline', item.deadline || '', 'date')}</div>${field('提醒时间（可选）', 'remindAt', item.remindAt || '', 'datetime-local')}${item.kind === 'project' ? `${old ? field('本地目录路径（用于复制，可选）', 'folderPath', item.folderPath || '') : ''}<label>进度计算<select name="progressMode">${option('auto', '里程碑或下级事项', item.manualProgress !== '' && item.manualProgress != null ? 'manual' : 'auto')}${option('manual', '手动设置', item.manualProgress !== '' && item.manualProgress != null ? 'manual' : 'auto')}</select></label><label>手动进度（0–100）<input name="manualProgress" type="number" min="0" max="100" value="${item.manualProgress || 0}"></label>` : ''}`, 'entity', id);
 }
 function pauseForm(id) {
   const e = entity(id), list = descendants(state, id).filter(x => x.status === 'active' && !x.archived);
@@ -1665,6 +1667,8 @@ app.addEventListener('click', async event => {
     else if (action === 'profile') openForm('修改显示名称', '<label>显示名称<input name="name" required maxlength="40" value="' + esc(state.settings.name || 'weiwei') + '"></label>', 'profile');
     else if (action === 'obsidian-import') openTaskImport();
     else if (action === 'folder-project-new') newFolderProjectForm();
+    else if (action === 'project-directory-new') projectDirectoryForm(id);
+    else if (action === 'project-material-refresh') await refreshProjectMaterials(id);
     else if (action === 'folder-batch-open') openFolderBatch();
     else if (action === 'project-folder') showProjectFolder(id);
     else if (action === 'folder') await connectFolder(id);
@@ -1748,6 +1752,7 @@ form.addEventListener('click', event => {
       () => updateAssistantKey(provider, null), '移除密钥');
   }
   if (action === 'pick-new-project-folder' && !pendingExternal && !projectFolderDraft.saving) void pickNewProjectFolder();
+  if (action === 'pick-project-creation-parent' && !pendingExternal) void pickProjectCreationParent();
   if (action === 'pick-project-parent' && !pendingExternal) void chooseProjectParent();
   if (action === 'pick-diary' && !pendingExternal) {
     const error = form.querySelector('#form-error');
@@ -1761,6 +1766,7 @@ form.addEventListener('click', event => {
 });
 form.addEventListener('change', event => {
   const input = event.target;
+  if (mode === 'entity' && input.name === 'projectStorageMode') updateProjectCreationControls();
   if (['capture', 'inspiration'].includes(mode) && input.name === 'entityId') {
     form.elements.stepId.value = '';
     renderAssociationExplorer();
@@ -1832,6 +1838,7 @@ form.addEventListener('submit', async event => {
     }
     if (mode === 'folder-batch') { await importFolderBatch(data, values); return; }
     if (mode === 'folder-project') { await createFolderProject(data); return; }
+    if (mode === 'project-directory') { await confirmCreateProjectDirectory(data, editing); return; }
     if (mode === 'obsidian-source') { await loadTaskPreview(); return; }
     if (mode === 'obsidian-preview') { saveImportedTasks(values); return; }
     if (mode === 'workspace-connect') {
@@ -1851,8 +1858,13 @@ form.addEventListener('submit', async event => {
     } else if (mode === 'folder-path') {
       entity(editing).folderPath = data.folderPath.trim();
     } else if (mode === 'entity') {
+      if (data.kind === 'project' && !editing && data.projectStorageMode === 'create') {
+        await confirmCreateProjectDirectory(data);
+        return;
+      }
       const old = entity(editing);
-      const item = upsert(state, { ...old, ...data, id: editing || uid(), period: data.month ? data.month + '-01' : data.period, manualProgress: data.progressMode === 'manual' ? Number(data.manualProgress) : '' });
+      const { projectStorageMode, progressMode, ...record } = data;
+      const item = upsert(state, { ...old, ...record, id: editing || uid(), period: data.month ? data.month + '-01' : data.period, manualProgress: progressMode === 'manual' ? Number(data.manualProgress) : '' });
       if (data.inboxId) state.inbox = state.inbox.filter(i => i.id !== data.inboxId);
       if (item.kind !== 'day') log(state, item.id, `${old ? '更新' : '创建'}${labels[item.kind]}：${item.title}`, 'plan');
     } else if (mode === 'task-step') {
