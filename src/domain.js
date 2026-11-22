@@ -444,13 +444,22 @@ export function inboxConversionLink(state, inboxId, kind) {
   }
   return result;
 }
-export function saveInspiration(state, { id = uid(), title, body = '', entityId = '' }, now = new Date().toISOString()) {
+export const defaultIdeaCategories = ['生活', '科研', '工作', '学习', '其他'];
+export const ideaCategoryOf = idea => String(idea?.category || '').trim() || '未分类';
+export function ideaCategories(state) {
+  const existing = new Set((state.inspirations || []).map(idea => ideaCategoryOf(idea)));
+  const predefined = defaultIdeaCategories.filter(category => !existing.has(category));
+  return [...defaultIdeaCategories, ...[...existing].filter(category => !defaultIdeaCategories.includes(category)).sort((a,b)=>a.localeCompare(b,'zh-CN'))];
+}
+export function saveInspiration(state, { id = uid(), title, body = '', entityId = '', category }, now = new Date().toISOString()) {
   const clean = String(title ?? '').trim();
   if (!clean || clean.length > 200 || typeof body !== 'string' || body.length > 10000) throw new Error('请填写灵感标题，正文最多 10000 字。');
   if (entityId && !state.entities.some(item => item.id === entityId)) throw new Error('关联事项不存在。');
   const list = state.inspirations || [];
   const previous = list.find(idea => idea.id === id);
-  const idea = { id, title: clean, body: body.trim(), entityId, createdAt: previous?.createdAt || now, updatedAt: now };
+  const normalized = category === undefined ? (previous?.category || '') : String(category).trim();
+  if (typeof normalized !== 'string' || normalized.length > 24 || /[\\u0000-\\u001f]/.test(normalized)) throw new Error('灵感分类不能超过 24 个字符');
+  const idea = { id, title: clean, body: body.trim(), entityId, category: normalized, createdAt: previous?.createdAt || now, updatedAt: now };
   return { ...state, inspirations: previous ? list.map(row => row.id === id ? idea : row) : [...list, idea] };
 }
 export function validateState(value) {
@@ -489,6 +498,7 @@ export function validateState(value) {
     if (!idea || !validId(idea.id) || inspirationIds.has(idea.id) || typeof idea.title !== 'string' ||
         !idea.title.trim() || idea.title.length > 200 || typeof idea.body !== 'string' || idea.body.length > 10000 ||
         typeof idea.entityId !== 'string' || idea.entityId && !ids.has(idea.entityId) ||
+        (idea.category != null && (typeof idea.category !== 'string' || idea.category.length > 24 || /[\\u0000-\\u001f]/.test(idea.category))) ||
         !Number.isFinite(Date.parse(idea.createdAt)) || !Number.isFinite(Date.parse(idea.updatedAt))) throw new Error('灵感记录无效');
     inspirationIds.add(idea.id);
   }
