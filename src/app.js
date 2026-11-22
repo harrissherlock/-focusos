@@ -200,7 +200,7 @@ function importCenterPage(){
  const oldKeys=new Set([...state.entities,...state.events].map(r=>r.importKey).filter(Boolean));
  return `<div class="page-heading"><div><h2>数据导入中心</h2><p>CSV 每日任务、ICS 日程及 Obsidian 历史任务</p></div>${button('从 Obsidian 导入','obsidian-import')}</div><section class="panel"><label>选择 CSV 或 ICS 文件<input type="file" id="external-file" accept=".csv,.ics,text/csv,text/calendar"></label><p>预览后逐项确认，重复来源不会重复创建。</p></section>${externalImport?`<section class="panel"><h2>导入预览：${esc(externalImport.filename)}</h2>${externalImport.rows.map(r=>`<label class="wb-import-row"><input type="checkbox" data-import-key="${esc(r.key)}" ${externalImport.selected.has(r.key)&&!oldKeys.has(r.key)?'checked':''} ${oldKeys.has(r.key)?'disabled':''}><span>${esc(r.title)} · ${esc(r.date)} ${oldKeys.has(r.key)?'（已导入）':''}</span></label>`).join('')}${button('导入选中记录','import-commit','','pill')}</section>`:''}`;
 }
-function planPage(kind) {
+function boardTaskMatches(task) {
   if (task.period !== viewPeriod || (statusFilter !== 'all' && task.stage !== statusFilter)) return false;
   if (priorityFilter !== 'all' && task.priority !== priorityFilter) return false;
   const context = boardTaskContext(state, task.dailyTaskId);
