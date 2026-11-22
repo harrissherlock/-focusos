@@ -36,7 +36,7 @@ export function assistantContext(state, scope, date, candidates) {
     const items=state.entities.filter(x=>x.kind!=='project'&&!x.archived&&x.status==='active').slice(0,40)
       .map(x=>({id:x.id,kind:x.kind,title:x.title,priority:x.priority,projectId:x.projectId||'',period:x.period,notes:String(x.notes||'').slice(0,500)}));
     return {scope:'AI 修改候选',items,projects,groups:[
-      {title:'可修改的事项',total:items.length,records:items.map(x=>x.title+' · '+x.id)},
+      {title:'可修改的事项',total:items.length,records:items.map(x=>x.title+' · '+x.id+(x.notes?' · 当前说明：'+x.notes:''))},
       {title:'可选项目',total:projects.length,records:projects.map(x=>x.title+' · '+x.id)}]};
   }
   if (scope === 'reminders') {
