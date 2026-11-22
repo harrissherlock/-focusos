@@ -149,7 +149,43 @@ try {
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.wb-smart-grid')).gridTemplateColumns.split(' ').length"),1);
   assert.ok(await evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth")<=3,'移动端首页出现水平溢出。');
   await capture('dashboard-with-tasks-mobile');
-  console.log('Browser dashboard verification passed: concise empty state, task creation, customization, persistence, drag reorder and responsive view.');
+  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  await evaluate("document.querySelector('[data-action=\\\"nav\\\"][data-id=\\\"project\\\"]').click()");
+  await evaluate("document.querySelector('[data-action=\\\"new\\\"][data-id=\\\"project\\\"]').click()");
+  await until(()=>evaluate("!!document.querySelector('#edit-form input[name=\\\"title\\\"]')"),'项目窗口未打开。');
+  await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='科研项目';document.querySelector('#edit-form').requestSubmit()");
+  const projectId=await until(async()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.kind==='project'&&x.title==='科研项目')?.id"),'项目未保存。');
+  const dailyId=await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.kind==='day')?.id");
+  await evaluate("document.querySelector('[data-action=\\\"nav\\\"][data-id=\\\"inbox\\\"]').click()");
+  await evaluate("document.querySelector('[data-action=\\\"capture\\\"]').click()");
+  await until(()=>evaluate("!!document.querySelector('#edit-form select[name=\\\"entityId\\\"]')"),'收集箱关联选择不可用。');
+  assert.equal(await evaluate("document.querySelectorAll('#edit-form select[name=\\\"entityId\\\"] optgroup').length"),4);
+  await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='尝试新的实验';document.querySelector('#edit-form textarea[name=\\\"notes\\\"]').value='需要进一步整理';document.querySelector('#edit-form select[name=\\\"entityId\\\"]').value="+JSON.stringify(projectId)+";document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("document.querySelector('.inbox-link')?.textContent.includes('科研项目')"),'收集箱未显示项目关联。');
+  const inboxId=await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).inbox[0]?.id");
+  await evaluate("document.querySelector('[data-action=\\\"capture-edit\\\"]').click()");
+  assert.equal(await evaluate("document.querySelector('#edit-form select[name=\\\"entityId\\\"]').value"),projectId);
+  await evaluate("document.querySelector('#edit-form select[name=\\\"entityId\\\"]').value="+JSON.stringify(dailyId)+";document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("document.querySelector('.inbox-link')?.textContent.includes('每日任务')"),'编辑关联后未更新显示。');
+  await evaluate("document.querySelector('[data-action=\\\"capture-edit\\\"]').click()");
+  await evaluate("document.querySelector('#edit-form select[name=\\\"entityId\\\"]').value="+JSON.stringify(projectId)+";document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("document.querySelector('.inbox-link')?.textContent.includes('科研项目')"),'修改关联后未返回项目。');
+  await evaluate("document.querySelector('[data-action=\\\"inbox-convert\\\"]').click()");
+  await until(()=>evaluate("!!document.querySelector('#edit-form select[name=\\\"kind\\\"]')"),'转换类型窗口未打开。');
+  await evaluate("document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("!!document.querySelector('#edit-form input[name=\\\"inboxId\\\"]')"),'未进入每日任务编辑。');
+  assert.equal(await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value"),'尝试新的实验');
+  assert.equal(await evaluate("document.querySelector('#edit-form select[name=\\\"projectId\\\"]').value"),projectId);
+  await evaluate("document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).inbox.length===0"),'收集记录转换后仍在收集箱。');
+  const converted=await evaluate("(()=>{const s=JSON.parse(localStorage.getItem('focusos.v2'));return s.entities.find(e=>e.title==='尝试新的实验');})()");
+  assert.equal(converted.projectId,projectId);
+  assert.equal(converted.sourceEntityId,projectId);
+  assert.equal(converted.kind,'day');
+  await send('Page.reload',{ignoreCache:true});
+  await until(()=>evaluate("document.readyState==='complete'&&JSON.parse(localStorage.getItem('focusos.v2')).entities.some(x=>x.title==='尝试新的实验')"),'转换后关联未保留。');
+  console.log('Browser dashboard and inbox association verification passed.');
+
 } finally {
   try{ws?.close();}catch{}
   chromeProcess?.kill();
