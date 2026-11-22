@@ -41,6 +41,7 @@ test('choosing a project filters monthly, weekly and daily items by hierarchy',(
  assert.deepEqual(top.day.map(x=>x.id),['direct-day']);
  path=associationSelection(s,path,'month','am');
  assert.deepEqual(associationOptions(s,path).week.map(x=>x.id),['aw']);
+ assert.equal(associationOptions(s,path).day.length,0);
  path=associationSelection(s,path,'week','aw');
  assert.deepEqual(associationOptions(s,path).day.map(x=>x.id),['ad']);
  path=associationSelection(s,path,'day','ad');
