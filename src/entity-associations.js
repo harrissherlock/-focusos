@@ -3,7 +3,7 @@ import {kinds,labels,projectOf} from './domain.js';
 const steps=['project','month','week','day'];
 const blank=()=>({project:'',month:'',week:'',day:''});
 const byId=(state,id)=>state.entities.find(item=>item.id===id);
-const visible=(item,currentId)=>!item.archived||item.id===currentId;
+const visible=(item,currentTrail)=>!item.archived||Object.values(currentTrail).includes(item.id);
 
 export function associationTrail(state,id=''){
  const trail=blank();
@@ -25,15 +25,16 @@ export function associationTrail(state,id=''){
 
 export function associationOptions(state,selection=blank(),currentId=''){
  const projectId=selection.project||'';
+ const currentTrail=associationTrail(state,currentId);
  const assigned=item=>(projectOf(state,item)?.id||'')===projectId;
  const parentIs=(item,kind)=>byId(state,item.parentId)?.kind===kind;
  const options={
-  project:state.entities.filter(e=>e.kind==='project'&&visible(e,currentId)),
-  month:state.entities.filter(e=>e.kind==='month'&&visible(e,currentId)&&assigned(e)),
-  week:state.entities.filter(e=>e.kind==='week'&&visible(e,currentId)&&assigned(e)&&
+  project:state.entities.filter(e=>e.kind==='project'&&visible(e,currentTrail)),
+  month:state.entities.filter(e=>e.kind==='month'&&visible(e,currentTrail)&&assigned(e)),
+  week:state.entities.filter(e=>e.kind==='week'&&visible(e,currentTrail)&&assigned(e)&&
    (selection.month?e.parentId===selection.month:!parentIs(e,'month'))),
-  day:state.entities.filter(e=>e.kind==='day'&&visible(e,currentId)&&assigned(e)&&
-   (selection.week?e.parentId===selection.week:!parentIs(e,'week')))
+  day:state.entities.filter(e=>e.kind==='day'&&visible(e,currentTrail)&&assigned(e)&&
+   (selection.week?e.parentId===selection.week:!selection.month&&!parentIs(e,'week')))
  };
  for(const kind of steps)options[kind].sort((a,b)=>(a.title||'').localeCompare(b.title||'','zh-CN'));
  return options;
