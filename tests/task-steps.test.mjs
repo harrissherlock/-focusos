@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   emptyState, upsert, saveTaskStep, removeTaskStep, taskStep, progress,
-  saveInbox, saveInspiration, inboxConversionLink, moveToTrash,
+  saveInbox, saveInspiration, inboxConversionLink, taskStepRows, taskStepPath, moveToTrash,
   restoreRecord, validateState
 } from '../src/domain.js';
 
@@ -15,8 +15,8 @@ function fixture() {
   upsert(s, { id: 'day', kind: 'day', title: '试用标注软件', parentId: 'week' }, date);
   return s;
 }
-function addPhase(s, entityId, title) {
-  const next = saveTaskStep(s, entityId, { title });
+function addPhase(s, entityId, title, parentId = '') {
+  const next = saveTaskStep(s, entityId, { title, parentId });
   const phases = next.entities.find(e => e.id === entityId).steps;
   return { next, stepId: phases.at(-1).id };
 }
@@ -96,4 +96,50 @@ test('phase links respect validation and do not discard old task records', () =>
   assert.throws(() => validateState(s), /任务环节无效/);
   s.entities.find(e => e.id === 'day').steps.pop();
   assert.equal(validateState(s).entities.find(e => e.id === 'day').steps[0].title, '准备数据');
+});
+
+test('nested task explorer supports multiple levels, ordered traversal and breadcrumb paths', () => {
+  let s = fixture();
+  const a = addPhase(s, 'month', '数据标注调研'); s = a.next;
+  const b = addPhase(s, 'month', '软件产品比较', a.stepId); s = b.next;
+  const c = addPhase(s, 'month', '评估现有标注工具', b.stepId); s = c.next;
+  const d = addPhase(s, 'month', '数据标注软件制作'); s = d.next;
+  assert.equal(taskStep(s, 'month', b.stepId).parentId, a.stepId);
+  assert.deepEqual(taskStepPath(s, 'month', c.stepId), ['数据标注调研', '软件产品比较', '评估现有标注工具']);
+  assert.deepEqual(taskStepRows(s.entities.find(e => e.id === 'month')).map(row => row.depth), [0, 1, 2, 0]);
+  assert.throws(() => saveTaskStep(s, 'month', { id: a.stepId, title: '调研', parentId: c.stepId }), /不能关联自身或其下级/);
+  assert.throws(() => saveTaskStep(s, 'month', { title: '无效关联', parentId: 'unknown' }), /上级环节/);
+  s = saveTaskStep(s, 'month', { id: d.stepId, title: '标注系统研发', parentId: b.stepId });
+  assert.deepEqual(taskStepPath(s, 'month', d.stepId), ['数据标注调研', '软件产品比较', '标注系统研发']);
+  assert.equal(validateState(s).entities.length, 4);
+});
+test('subtree removal safely retains the closest surviving parent for all linked records', () => {
+  let s = fixture();
+  const a = addPhase(s, 'month', '调研'); s = a.next;
+  const b = addPhase(s, 'month', '调研已有工具', a.stepId); s = b.next;
+  const c = addPhase(s, 'month', '评估界面', b.stepId); s = c.next;
+  const d = addPhase(s, 'month', '独立实验'); s = d.next;
+  s = saveInbox(s, { id: 'inbox-linked', title: '素材', entityId: 'month', stepId: c.stepId }, date);
+  s = saveInspiration(s, { id: 'idea-linked', title: '改进方案', entityId: 'month', stepId: b.stepId });
+  upsert(s, { id: 'converted', kind: 'day', title: '执行计划', sourceEntityId: 'month', sourceStepId: c.stepId }, date);
+  s = removeTaskStep(s, 'month', b.stepId);
+  assert.equal(taskStep(s, 'month', c.stepId), null);
+  assert.equal(taskStep(s, 'month', a.stepId).title, '调研');
+  assert.equal(taskStep(s, 'month', d.stepId).title, '独立实验');
+  assert.equal(s.inbox[0].stepId, a.stepId);
+  assert.equal(s.inspirations[0].stepId, a.stepId);
+  assert.equal(s.entities.find(e => e.id === 'converted').sourceStepId, a.stepId);
+  assert.equal(validateState(s).inbox[0].stepId, a.stepId);
+});
+test('nested phases from older backups remain readable without explicit parentId', () => {
+  let s = fixture();
+  const a = addPhase(s, 'day', '旧步骤'); s = a.next;
+  delete s.entities.find(e => e.id === 'day').steps[0].parentId;
+  const restored = validateState(JSON.parse(JSON.stringify(s)));
+  assert.equal(taskStepRows(restored.entities.find(e => e.id === 'day'))[0].depth, 0);
+  const b = addPhase(restored, 'day', '新增下级步骤', a.stepId);
+  assert.equal(taskStepPath(b.next, 'day', b.stepId).join(' / '), '旧步骤 / 新增下级步骤');
+  const invalid = structuredClone(b.next);
+  invalid.entities.find(e => e.id === 'day').steps.find(step => step.id === a.stepId).parentId = b.stepId;
+  assert.throws(() => validateState(invalid), /任务环节不能循环关联/);
 });
