@@ -4,11 +4,19 @@ A local-first personal workspace for projects, monthly goals, weekly plans and d
 
 ## Personal workbench
 
-The Home dashboard presents a concise activity summary, today's tasks and the most relevant active modules. Empty secondary modules are collapsed into one short notice so a newly created workspace stays clear. To customize, use **总览 → 自定义首页**. Reorder modules by dragging or using the 上移/下移 buttons, show or hide them, choose standard or wide width, and adjust how many records each displays. The **始终显示空模块** setting shows every enabled module regardless of content. Changes save immediately and persist after refresh; **恢复默认布局** restores the starting arrangement. **跨项目看板** displays all board cards grouped by project or status. Cards remain connected to the original daily tasks. Saved views preserve the current search and project filters.
+The Home dashboard presents a concise activity summary, today's tasks and the most relevant active modules. Empty secondary modules are collapsed into one short notice so a newly created workspace stays clear. To customize, use **总览 → 自定义首页**. Reorder modules by dragging or using the 上移/下移 buttons, show or hide them, choose standard or wide width, and adjust how many records each displays. The **始终显示空模块** setting shows every enabled module regardless of content. Changes save immediately and persist after refresh; **恢复默认布局** restores the starting arrangement. **跨项目看板** displays board cards grouped by project, status or shared category. Cards remain connected to original daily tasks. Saved views preserve the current search, project and category filters.
 
 Press **Ctrl+K** in FocusOS for a keyboard search across pages, tasks, projects, board cards, inspirations and indexed Obsidian notes.
 
-The **灵感** page organizes notes by category. Built-in suggestions include **生活**, **科研**, **工作**, **学习**, and **其他**. Select an existing category or type a new category while creating or editing a note; the new category immediately becomes available as a filter. Uncategorized notes imported from older versions remain available under **未分类**. Category names are stored with each inspiration and follow the existing backup, synchronization and recovery workflows. Project and planning-item associations are unchanged.
+## Shared categories and daily task grouping
+
+FocusOS provides one shared hierarchical category system for **项目、月度目标、每周计划、每日任务、看板任务、灵感、收集箱**. Built-in top-level categories are **生活、科研、工作、学习、其他**. Use **设置与数据 → 分类管理 → 添加分类** to create additional top-level or nested categories. Existing records remain unchanged. Enter a classification path with `/`, for example `科研/论文研究` or `科研/数据标注`, in any project, task, idea or inbox editor.
+
+A task with an empty category field automatically inherits its linked project's category or the next categorized parent task. Ideas, inbox entries and linked board tasks also inherit their associated record's category. An explicit category overrides inheritance; select **未分类** to intentionally leave a record outside the inherited category. Changing the project category immediately updates all records that inherit it, while their titles and task hierarchy remain unchanged.
+
+On the **每日任务** page, select the **每日任务** list view, then choose **按分类分组** (default) or **普通列表**. The grouped view shows top-level sections such as 生活 and 科研, nested subcategories and their task counts. Tasks without a category appear in 未分类. The preference persists after refreshing. Category filters support hierarchical matching: choosing 科研 includes tasks under 科研/论文研究, 科研/数据标注, and other research subcategories. Project, monthly, weekly and daily lists share the category filter. The **跨项目看板** supports classification filters and grouping; **收集箱** and **灵感** can also be filtered by category.
+
+Categories and explicit assignments are included in local backups, JSON exports, browser storage and optional workspace synchronization. Previous inspiration classifications and project-task associations remain compatible.
 
 The **收集箱** supports an optional association with one existing project, monthly goal, weekly plan or daily task. Creating and editing a collection entry uses the same association selector; the collection list shows its linked item. When turning an entry into a formal task, the originating association is retained, and a compatible project or immediate parent is preselected. The conversion form allows adjusting planning fields. Collection associations are retained in backups and multi-device synchronization, including record recovery.
 
@@ -60,7 +68,7 @@ The production output is `dist/`. Vercel deploys the static interface together w
 - Waiting board cards can include a reason and a follow-up date. The overview lists cards due today or overdue across projects and opens the original card for editing.
 - Automatic carry-forward for active unfinished day/week/month items; stable IDs and original-cycle history.
 - Backlog with larger-cycle review dates, grouped suspension, retained child subtrees and selective restoration.
-- Project plans, weighted milestones, manual progress, editable progress logs and archive/restore.
+- Project plans, shared hierarchical categories, weighted milestones, manual progress, editable progress logs and archive/restore.
 - Daily tasks and board cards have separate creation screens. A board card can link to a daily task and show its current weekly plan, monthly goal and project. Board cards support drag-and-drop, and unfinished cards keep their column when carried forward. Daily tasks support step checklists.
 - Global search across planning records, inbox, schedules and locally indexed Markdown.
 - Calendar, events, optional reminders and a quick inbox that converts into planning records.
