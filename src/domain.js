@@ -1,3 +1,82 @@
+
+export const defaultCategories = ['生活', '科研', '工作', '学习', '其他'];
+export const unclassifiedCategory = '未分类';
+
+export function normalizeCategory(value = '') {
+  if (typeof value !== 'string') throw new Error('分类名称无效');
+  const category = value.trim();
+  if (!category) return '';
+  const parts = category.split('/').map(part => part.trim());
+  if (category.length > 120 || parts.length > 6 ||
+      parts.some(part => !part || part.length > 24 || /[\\\u0000-\u001f]/u.test(part) ||
+        part === '.' || part === '..')) {
+    throw new Error('分类最多支持六级，每级名称为 1 至 24 个字符，使用 / 分隔。');
+  }
+  return parts.join('/');
+}
+export function registerCategory(state, raw) {
+  const category = normalizeCategory(raw);
+  if (!category || category === unclassifiedCategory) return state;
+  state.settings ||= {};
+  state.settings.categories ||= [];
+  const parts = category.split('/');
+  for (let i = 1; i <= parts.length; i++) {
+    const path = parts.slice(0, i).join('/');
+    if (!defaultCategories.includes(path) && !state.settings.categories.includes(path)) state.settings.categories.push(path);
+  }
+  return state;
+}
+export function categoryOf(state, record, visited = new Set()) {
+  if (!record) return unclassifiedCategory;
+  if (record.category?.trim()) return record.category.trim();
+  if (visited.has(record.id)) return unclassifiedCategory;
+  visited.add(record.id);
+  const entities = state?.entities || [];
+  const linked = record.entityId || record.dailyTaskId || record.projectId || record.parentId;
+  const parent = linked && entities.find(item => item.id === linked);
+  if (parent) return categoryOf(state, parent, visited);
+  return unclassifiedCategory;
+}
+export function categoryPaths(state) {
+  const known = new Set(defaultCategories);
+  for (const path of state?.settings?.categories || []) {
+    if (typeof path === 'string' && path.trim()) known.add(path.trim());
+  }
+  for (const collection of ['entities', 'inbox', 'inspirations']) {
+    for (const record of state?.[collection] || []) {
+      if (record.category?.trim()) known.add(record.category.trim());
+    }
+  }
+  for (const path of [...known]) {
+    const parts = path.split('/');
+    for (let i = 1; i < parts.length; i++) known.add(parts.slice(0, i).join('/'));
+  }
+  return [
+    ...defaultCategories.flatMap(root => [...known].filter(path => path === root || path.startsWith(root + '/')).sort((a, b) => a.length - b.length || a.localeCompare(b, 'zh-CN'))),
+    ...[...known].filter(path => !defaultCategories.some(root => path === root || path.startsWith(root + '/')) && path !== unclassifiedCategory)
+      .sort((a, b) => a.localeCompare(b, 'zh-CN')),
+    unclassifiedCategory
+  ];
+}
+export function categoryMatches(category, selected = '') {
+  return !selected || category === selected || category.startsWith(selected + '/');
+}
+export function categoryGroups(state, records) {
+  const map = new Map();
+  for (const record of records) {
+    const path = categoryOf(state, record), root = path.split('/')[0];
+    if (!map.has(root)) map.set(root, new Map());
+    const group = map.get(root);
+    if (!group.has(path)) group.set(path, []);
+    group.get(path).push(record);
+  }
+  const order = [...defaultCategories, ...[...map.keys()].filter(x => !defaultCategories.includes(x) && x !== unclassifiedCategory).sort((a,b)=>a.localeCompare(b,'zh-CN')), unclassifiedCategory];
+  return order.filter(root => map.has(root)).map(root => ({
+    root, count: [...map.get(root).values()].reduce((sum, list) => sum + list.length, 0),
+    sections: [...map.get(root)].sort(([a], [b]) => a.localeCompare(b, 'zh-CN')).map(([path, items]) => ({ path, items }))
+  }));
+}
+
 export const kinds = ['project', 'month', 'week', 'day'];
 export const labels = { project: '项目', month: '月度目标', week: '每周计划', day: '每日任务' };
 export const boardColumns = [
@@ -33,7 +112,7 @@ export function periodDistance(kind, from, to) {
 }
 export const reviewDate = (kind, today = dateKey()) => shiftPeriod(kind === 'day' ? 'week' : 'month', period(kind === 'day' ? 'week' : 'month', today));
 export function emptyState() {
-  return { version: 2, entities: [], boardTasks: [], events: [], inbox: [], inspirations: [], trash: [], logs: [], vaults: [], links: [], periodReviews: [], planningSessions: [], settings: { name: 'weiwei' }, legacy: null };
+  return { version: 2, entities: [], boardTasks: [], events: [], inbox: [], inspirations: [], trash: [], logs: [], vaults: [], links: [], periodReviews: [], planningSessions: [], settings: { name: 'weiwei', categories: [] }, legacy: null };
 }
 export function migrate(old, today = dateKey()) {
   if (old?.version === 2) return validateState(old);
@@ -139,6 +218,7 @@ export function validateEntity(s, input, today = dateKey()) {
   const e = { priority: '一般', notes: '', parentId: '', status: 'active', archived: false, noteIds: [], milestones: [], history: [], rollovers: 0, createdAt: today, ...input };
   e.title = String(e.title || '').trim();
   if(typeof e.notes!=='string')throw new Error('说明内容无效');
+  e.category = normalizeCategory(e.category || '');
   if (!e.title || e.title.length > 200 || !kinds.includes(e.kind)) throw new Error('请填写标题并选择有效类型');
   if (!['active', 'paused', 'done'].includes(e.status)) throw new Error('状态无效');
   if (e.dayStage != null && (e.kind !== 'day' || !workingDailyColumns.includes(e.dayStage))) {
@@ -182,6 +262,7 @@ export function upsert(s, input, today = dateKey()) {
   const e = validateEntity(s, { ...input, id: input.id || uid() }, today);
   const index = s.entities.findIndex(x => x.id === e.id);
   if (index < 0) s.entities.push(e); else s.entities[index] = e;
+  registerCategory(s, e.category);
   return e;
 }
 export function log(s, entityId, text, type = 'manual', at = new Date().toISOString()) {
@@ -540,16 +621,18 @@ export function dueTaskReminders(s, now = new Date()) {
   return s.entities.filter(item => !item.archived && item.status === 'active' && item.remindAt && new Date(item.remindAt) <= now)
     .map(item => ({ id: item.id, title: item.title, time: item.remindAt }));
 }
-export function saveInbox(state, {id = uid(),title,notes = '',entityId = '',stepId = ''}, today = dateKey()) {
+export function saveInbox(state, {id = uid(),title,notes = '',entityId = '',stepId = '',category = ''}, today = dateKey()) {
   const clean = String(title ?? '').trim();
   if (!clean || clean.length > 200 || typeof notes !== 'string') throw new Error('请填写有效的收集记录标题和内容');
   if (typeof entityId !== 'string' || entityId && !state.entities.some(item => item.id === entityId)) throw new Error('关联事项不存在');
   if (typeof stepId !== 'string' || stepId && !taskStep(state, entityId, stepId)) throw new Error('关联任务环节不存在');
   const previous = state.inbox.find(item => item.id === id);
-  const record = {id,title:clean,notes,entityId,stepId,createdAt:previous?.createdAt || today};
-  return {...state,inbox:previous
+  const record = {id,title:clean,notes,entityId,stepId,category:normalizeCategory(category),createdAt:previous?.createdAt || today};
+  const next = {...state,inbox:previous
     ? state.inbox.map(item => item.id === id ? record : item)
     : [...state.inbox,record]};
+  registerCategory(next, record.category);
+  return next;
 }
 export function inboxConversionLink(state, inboxId, kind) {
   if (!kinds.includes(kind)) throw new Error('请选择有效的规划类型');
@@ -557,7 +640,7 @@ export function inboxConversionLink(state, inboxId, kind) {
   if (!incoming) throw new Error('收集记录不存在');
   const linked = state.entities.find(e => e.id === incoming.entityId);
   if (!linked) return {};
-  const result = {sourceEntityId:linked.id, ...(incoming.stepId ? { sourceStepId: incoming.stepId } : {})};
+  const result = {sourceEntityId:linked.id, ...(incoming.stepId ? { sourceStepId: incoming.stepId } : {}), ...(incoming.category ? { category: incoming.category } : {})};
   if (linked.kind === 'project' && kind !== 'project') result.projectId = linked.id;
   else if (kinds.indexOf(kind) === kinds.indexOf(linked.kind) + 1) result.parentId = linked.id;
   if (kind !== 'project' && !result.projectId && !result.parentId) {
@@ -566,12 +649,9 @@ export function inboxConversionLink(state, inboxId, kind) {
   }
   return result;
 }
-export const defaultIdeaCategories = ['生活', '科研', '工作', '学习', '其他'];
-export const ideaCategoryOf = idea => String(idea?.category || '').trim() || '未分类';
-export function ideaCategories(state) {
-  const existing = new Set((state.inspirations || []).map(idea => ideaCategoryOf(idea)));
-  return [...defaultIdeaCategories, ...[...existing].filter(category => !defaultIdeaCategories.includes(category)).sort((a,b)=>a.localeCompare(b,'zh-CN'))];
-}
+export const defaultIdeaCategories = defaultCategories;
+export const ideaCategoryOf = (idea, state) => state ? categoryOf(state, idea) : String(idea?.category || '').trim() || unclassifiedCategory;
+export const ideaCategories = categoryPaths;
 export function saveInspiration(state, { id = uid(), title, body = '', entityId = '', stepId = '', category }, now = new Date().toISOString()) {
   const clean = String(title ?? '').trim();
   if (!clean || clean.length > 200 || typeof body !== 'string' || body.length > 10000) throw new Error('请填写灵感标题，正文最多 10000 字。');
@@ -580,10 +660,11 @@ export function saveInspiration(state, { id = uid(), title, body = '', entityId 
   const list = state.inspirations || [];
   const previous = list.find(idea => idea.id === id);
   if (category !== undefined && typeof category !== 'string') throw new Error('灵感分类无效');
-  const normalized = category === undefined ? (previous?.category || '') : String(category).trim();
-  if (typeof normalized !== 'string' || normalized.length > 24 || /[\u0000-\u001f]/.test(normalized)) throw new Error('灵感分类不能超过 24 个字符');
+  const normalized = normalizeCategory(category === undefined ? (previous?.category || '') : category);
   const idea = { id, title: clean, body: body.trim(), entityId, stepId, category: normalized, createdAt: previous?.createdAt || now, updatedAt: now };
-  return { ...state, inspirations: previous ? list.map(row => row.id === id ? idea : row) : [...list, idea] };
+  const next = { ...state, inspirations: previous ? list.map(row => row.id === id ? idea : row) : [...list, idea] };
+  registerCategory(next, normalized);
+  return next;
 }
 export function validateState(value) {
   if (value?.version !== 2 || !Array.isArray(value.entities)) throw new Error('请选择 FocusOS 备份');
@@ -622,7 +703,7 @@ export function validateState(value) {
         !idea.title.trim() || idea.title.length > 200 || typeof idea.body !== 'string' || idea.body.length > 10000 ||
         typeof idea.entityId !== 'string' || idea.entityId && !ids.has(idea.entityId) ||
         (idea.stepId != null && (typeof idea.stepId !== 'string' || idea.stepId && !taskStep(s, idea.entityId, idea.stepId))) ||
-        (idea.category != null && (typeof idea.category !== 'string' || idea.category.length > 24 || /[\u0000-\u001f]/.test(idea.category))) ||
+        (idea.category != null && (() => { try { return normalizeCategory(idea.category) !== idea.category; } catch { return true; } })()) ||
         !Number.isFinite(Date.parse(idea.createdAt)) || !Number.isFinite(Date.parse(idea.updatedAt))) throw new Error('灵感记录无效');
     inspirationIds.add(idea.id);
   }
@@ -630,7 +711,8 @@ export function validateState(value) {
   for(const i of s.inbox) {
     if(typeof i.title!=='string'||typeof i.notes!=='string' ||
       i.entityId!=null && (typeof i.entityId!=='string'||i.entityId&&!ids.has(i.entityId)) ||
-      i.stepId!=null && (typeof i.stepId!=='string'||i.stepId&&!taskStep(s,i.entityId,i.stepId)))
+      i.stepId!=null && (typeof i.stepId!=='string'||i.stepId&&!taskStep(s,i.entityId,i.stepId)) ||
+      i.category!=null && (() => { try { return normalizeCategory(i.category) !== i.category; } catch { return true; } })())
       throw new Error('收集记录无效');
   }
   for(const v of s.vaults)if(typeof v.name!=='string')throw new Error('笔记库信息无效');
@@ -662,7 +744,11 @@ export function validateState(value) {
   });
   s.trash ??= [];
   validateTrash(s);
-  s.settings ||= { name: 'weiwei' }; return s;
+  s.settings ||= { name: 'weiwei' };
+  if (!Array.isArray(s.settings.categories)) s.settings.categories = [];
+  if (s.settings.categories.some(path => typeof path !== 'string' || !path || normalizeCategory(path) !== path) ||
+      new Set(s.settings.categories).size !== s.settings.categories.length) throw new Error('自定义分类无效');
+  return s;
 }
 export function report(s, start, end) {
   const completed = s.entities.filter(e => e.kind === 'day' && e.status === 'done' && e.completedAt >= start && e.completedAt <= end);
