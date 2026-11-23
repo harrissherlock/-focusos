@@ -347,8 +347,8 @@ function dashboardPage(){
         const visible=!hidden&&(config.showEmpty||config.pinned.includes(id)||(id==='today'&&hasContent)||count>0);
         const cols=config.widths[id]||6;
         const height=config.heights[id]||0;
-        return `<div class="wb-config-item" draggable="true" data-dashboard-drag="${esc(id)}" data-dashboard-drop="${esc(id)}">
-          <span class="wb-grip" aria-hidden="true">⠿</span>
+        return `<div class="wb-config-item" data-dashboard-drag="${esc(id)}" data-dashboard-drop="${esc(id)}">
+          <span class="wb-grip" draggable="true" data-dashboard-drag="${esc(id)}" aria-label="拖动${esc(label)}调整顺序" title="拖动调整模块顺序">⠿</span>
           <div class="wb-module-meta"><strong class="wb-module-title">${esc(label)}</strong><small>${hidden?'已隐藏':config.pinned.includes(id)&&!count?'固定显示':count?count+' 条内容':'暂无内容 · 可手动显示'}</small></div>
           <div class="wb-config-actions">
             ${button(visible?'隐藏':'显示','dashboard-toggle',id)}
@@ -384,7 +384,7 @@ function dashboardPage(){
    ${button('自定义布局','dashboard-config','','wb-settings-trigger')}
   </div>
   ${summary}${reviewBanner()}
-  <div class="wb-widget-grid wb-smart-grid ${available.length===1?'wb-single':''}">
+  <div class="wb-widget-grid wb-smart-grid">
     ${available.map(widget).join('')}${start}
   </div>
   ${settings}
