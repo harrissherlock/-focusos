@@ -1,4 +1,4 @@
-import { kinds, labels, uid, dateKey, validateEntity, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, dayTaskOverview, scheduleTaskReminder, dueTaskReminders, saveInspiration, ideaCategories, ideaCategoryOf, saveInbox, inboxConversionLink, taskStep, taskStepRows, taskStepPath, saveTaskStep, removeTaskStep, validDate, planningOverview, finishPlanning, reviewOverview, reviewDraft, savePeriodReview, boardColumns, boardTaskContext, dueBoardFollowUps, saveBoardTask, moveBoardTask, moveToTrash, restoreRecord } from './domain.js';
+import { kinds, labels, uid, dateKey, validateEntity, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, dayTaskOverview, scheduleTaskReminder, dueTaskReminders, saveInspiration, ideaCategories, ideaCategoryOf, categoryOf, categoryPaths, categoryMatches, categoryGroups, registerCategory, normalizeCategory, unclassifiedCategory, saveInbox, inboxConversionLink, taskStep, taskStepRows, taskStepPath, saveTaskStep, removeTaskStep, validDate, planningOverview, finishPlanning, reviewOverview, reviewDraft, savePeriodReview, boardColumns, boardTaskContext, dueBoardFollowUps, saveBoardTask, moveBoardTask, moveToTrash, restoreRecord } from './domain.js';
 import { dashboardWidgets, defaultDashboard, dashboardConfig, updateDashboard, reorderDashboard, recordVisit, recentRecords, globalBoardItems, dependencies, setDependencies, blockedTasks, bulkChange, saveView, removeView, visibleNotifications, setNotificationStatus, applyAssistantOperations } from './workspace-enhancements.js';
 import { getAll, put, remove, permission, readMarkdownDirectory, reconcileNotes, obsidianUri, updateProjectHandles } from './local.js';
 import { escape as esc, markdown, safeUrl } from './markdown.js';
@@ -12,11 +12,11 @@ let state = emptyState(), loadError = '', storageError = '', lastSaved = '';
 try { const raw = localStorage.getItem(KEY); state = raw ? validateState(JSON.parse(raw)) : migrate(JSON.parse(localStorage.getItem('focusos.v1') || 'null')); }
 catch { loadError = '本地数据暂时无法加载。请先导出原始数据，再恢复备份。'; }
 let page = 'home', viewPeriod = dateKey(), selectedProject = '', selectedEntity = '', query = '', statusFilter = 'all', parentFilter = '', archiveView = false;
-let priorityFilter = 'all', bulkScope = '', bulkSelected = new Set(), boardSelected = new Set(), otherSelected = new Set(), pendingExternal = null, draggedTask = '', dropColumn = null;
+let priorityFilter = 'all', categoryFilter = '', bulkScope = '', bulkSelected = new Set(), boardSelected = new Set(), otherSelected = new Set(), pendingExternal = null, draggedTask = '', dropColumn = null;
 let noteQuery = '', selectedNote = '', notes = [], handles = new Map(), backups = [], localWarning = '', busy = false;
 let globalQuery = '', guideKind = '', guidePeriod = '', guideStep = 0, reviewKind = 'month';
 let ideaCategoryFilter = '全部';
-let globalBoardGrouping = 'project', globalBoardSearch = '', globalBoardProject = '', commandQuery = '', connectionReport = [], editingDependencies = '', dashboardEditing = false, dashboardDragged = '';
+let globalBoardGrouping = 'project', globalBoardSearch = '', globalBoardProject = '', globalBoardCategory = '', commandQuery = '', connectionReport = [], editingDependencies = '', dashboardEditing = false, dashboardDragged = '';
 let mode = '', editing = '', confirmAction = null, taskImport = null, projectFolderDraft = null, folderBatchDraft = null, newProjectDraft = null;
 const assistant = { intent: 'query', scope: 'day', date: dateKey(), provider: '', question: '', token: '', configuration: null, configError: '', busy: false, error: '', result: null };
 const app = document.querySelector('#app'), dialog = document.querySelector('#editor'), form = document.querySelector('#edit-form');
@@ -181,6 +181,37 @@ function toolbar(kind) {
     : button('＋ 新建', 'new', kind, 'pill');
   return `<div class="page-heading"><div><h2>${labels[kind]}</h2><p>${kind === 'project' ? '集中管理规划、里程碑与项目资料' : archiveView ? '已归档的事项' : `${titlePeriod(kind, viewPeriod)} · 周期内自由安排工作内容`}</p></div><div class="tool-actions">${kind !== 'project' && !archiveView ? button('‹ 上期', 'prev') + button('本期', 'current') + button('下期 ›', 'next') : ''}${!board ? button(archiveView ? '返回当前列表' : '查看归档', 'archive-view') : ''}${kind === 'project' && !archiveView ? button('从文件夹新建', 'folder-project-new') + button('批量导入文件夹', 'folder-batch-open') : ''}${kind === 'day' && !archiveView ? `<input class="day-date" id="day-date" type="date" aria-label="查看日期" value="${esc(viewPeriod)}">${board ? '' : button('从 Obsidian 导入', 'obsidian-import')}` : ''}${add}</div></div>`;
 }
+
+function categoryEditorFields(category = '', listId = 'shared-category-options') {
+  return `<label>分类（可以输入新分类）<input name="category" list="${listId}" maxlength="120" value="${esc(category)}" placeholder="例如：科研/论文研究">
+    <datalist id="${listId}">${categoryPaths(state).filter(path => path !== unclassifiedCategory).map(path => `<option value="${esc(path)}"></option>`).join('')}</datalist>
+    <small>使用 / 创建下级分类。留空时自动继承关联项目或上级任务的分类；填写“未分类”可取消继承。</small>
+  </label>`;
+}
+function dailyCategorizedCards(list, selecting) {
+  return `<div class="category-daily-groups" aria-label="按分类分组的每日任务">${categoryGroups(state, list).map(group => `<section class="daily-category-section" data-daily-category="${esc(group.root)}">
+    <header class="daily-category-header"><h3>${esc(group.root)}</h3><span>${group.count} 项</span></header>
+    ${group.sections.map(section => `<div class="daily-category-subsection" data-category-path="${esc(section.path)}">
+      ${section.path !== group.root ? `<h4>${esc(section.path.split('/').slice(1).join(' / '))} <span>${section.items.length} 项</span></h4>` : ''}
+      <div class="work-grid">${section.items.map(item => card(item, selecting)).join('')}</div>
+    </div>`).join('')}
+  </section>`).join('')}</div>`;
+}
+function categoryManagement() {
+  const custom = (state.settings?.categories || []).filter(path => !['生活','科研','工作','学习','其他'].includes(path));
+  const existing = categoryPaths(state);
+  return `<section class="panel"><div class="panel-head"><h2>分类管理</h2>${button('＋ 添加分类', 'category-add', '', 'pill')}</div>
+    <p class="section-copy">分类在项目、规划任务、灵感与收集箱中共用。下级分类以“/”分隔，关联项目的任务可自动继承分类。</p>
+    <div class="category-chip-list">${existing.filter(path => path !== unclassifiedCategory).map(path =>
+      `<span class="category-manage-chip">${esc(path)}${custom.includes(path) ? button('×', 'category-remove', path) : ''}</span>`).join('')}</div>
+  </section>`;
+}
+function categoryAddForm() {
+  openForm('添加工作分类', `<label>上级分类（可选）<select name="parentCategory">${option('', '一级分类', '')}${categoryPaths(state).filter(path => path !== unclassifiedCategory).map(path => option(path, path, '')).join('')}</select></label>
+    ${field('分类名称', 'name', '', 'text', true)}
+    <p class="section-copy">例如在“科研”下添加“论文研究”，保存后可以从所有项目、任务和记录中选择。</p>`, 'category-add', '', '保存分类');
+}
+
 function filters(kind) {
   const statuses = boardView(kind)
     ? [['all', '全部'], ...boardColumns]
