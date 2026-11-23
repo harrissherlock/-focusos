@@ -204,6 +204,7 @@ try {
   assert.equal(await evaluate("document.querySelector('.wb-smart-grid>.wb-widget-shell').dataset.dashboardWidget"),'projects');
   await evaluate("(()=>{const e=document.querySelector('[data-dashboard-width=\"today\"]');e.value='6';e.dispatchEvent(new Event('change',{bubbles:true}))})()");
   const widthBefore=await evaluate("document.querySelector('[data-dashboard-widget=\"today\"]').getBoundingClientRect().width");
+  const heightBefore=await evaluate("document.querySelector('[data-dashboard-widget=\"today\"]').getBoundingClientRect().height");
   const handle=await evaluate("(()=>{const r=document.querySelector('[data-dashboard-resize=\"today\"]').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()");
   await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:handle.x,y:handle.y});
   await send('Input.dispatchMouseEvent',{type:'mousePressed',x:handle.x,y:handle.y,button:'left',clickCount:1});
@@ -212,12 +213,15 @@ try {
   await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.widths.today>6&&JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.heights.today>=180"),'拖动模块右下角未保存新尺寸。');
   const widthAfter=await evaluate("document.querySelector('[data-dashboard-widget=\"today\"]').getBoundingClientRect().width");
   assert.ok(widthAfter>widthBefore+25,'调整宽度后没有改变实际卡片宽度。');
+  const heightAfter=await evaluate("document.querySelector('[data-dashboard-widget=\"today\"]').getBoundingClientRect().height");
+  assert.ok(heightAfter>heightBefore+40,'调整高度后没有改变实际卡片高度。');
   await capture('dashboard-layout-customized');
   await evaluate("document.querySelector('.wb-editor-header [data-action=\"dashboard-config\"]').click()");
   await send('Page.reload',{ignoreCache:true});
   await until(()=>evaluate("document.readyState==='complete'&&document.querySelectorAll('.wb-smart-grid>.wb-widget-shell').length===2"),'布局调整后刷新没有保留模块。');
   assert.ok(await evaluate("document.querySelector('[data-dashboard-widget=\"today\"]').getBoundingClientRect().width>document.querySelector('.wb-smart-grid').getBoundingClientRect().width*.5"),'模块宽度刷新后未保留。');
   assert.equal(await evaluate("document.querySelector('.wb-smart-grid>.wb-widget-shell').dataset.dashboardWidget"),'projects');
+  assert.ok(await evaluate("document.querySelector('[data-dashboard-widget=\"today\"]').getBoundingClientRect().height>=JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.heights.today"),'模块高度刷新后未保留。');
 
 
 
@@ -410,7 +414,7 @@ try {
   await evaluate("document.querySelector('[data-action=\"inbox-filter\"][data-id=\"科研\"]').click()");
   assert.equal(await evaluate("document.querySelectorAll('.inbox-row').length")>=1,true);
 
-  console.log('Browser verification passed: shared category management, inheritance and daily category groups.');
+  console.log('Browser verification passed: dashboard drag, resize, responsive layout, saved preferences, categories and project files.');
 
 } finally {
   try{ws?.close();}catch{}
