@@ -290,63 +290,96 @@ function dashboardWidget(id,limit=5){
 }
 function dashboardPage(){
  const config=dashboardConfig(state);
- const buttons=config.order.map((id,index)=>{
-  const label=dashboardWidgets.find(x=>x[0]===id)?.[1]||id;
-  const hidden=config.hidden.includes(id),wide=config.widths[id]==='wide';
-  return `<div class="wb-config-item" draggable="true" data-dashboard-drag="${esc(id)}" data-dashboard-drop="${esc(id)}">
-   <span class="wb-grip" aria-hidden="true">⠿</span><strong class="wb-module-title">${esc(label)}</strong>
-   <div class="wb-config-actions">
-    ${button(hidden?'显示':'隐藏','dashboard-toggle',id)}
-    ${button(wide?'标准宽度':'加宽','dashboard-width',id)}
-    <button type="button" data-action="dashboard-move" data-id="${esc(id)}|-1" ${index===0?'disabled':''}>上移</button>
-    <button type="button" data-action="dashboard-move" data-id="${esc(id)}|1" ${index===config.order.length-1?'disabled':''}>下移</button>
-   </div></div>`;
- }).join('');
  const today=dateKey();
- const active=state.entities.filter(e=>!e.archived&&e.status==='active');
- const tasks=dashboardWidgetData('today',today);
- const projects=dashboardWidgetData('projects',today);
+ const allWidgets=dashboardWidgets.map(([id])=>id);
+ const hasContent=allWidgets.some(id=>dashboardWidgetData(id,today).length>0);
+ const shown=config.order.filter(id=>!config.hidden.includes(id)&&
+   (config.showEmpty||(id==='today'&&hasContent)||dashboardWidgetData(id,today).length>0));
+ const available=shown.map((id,index)=>({id,index,wide:config.widths[id]==='wide'}));
+ const widget=({id,index,wide})=>`<div class="wb-widget-shell ${wide?'wb-wide':''} ${dashboardEditing?'wb-rearrange':''}" style="--wb-order:${index}" data-dashboard-widget="${esc(id)}" ${dashboardEditing?`draggable="true" data-dashboard-drag="${esc(id)}" data-dashboard-drop="${esc(id)}"`:''}>${dashboardWidget(id,config.limit)}</div>`;
+ const blocks=[];
+ let current=[];
+ const addColumns=()=>{
+   if(!current.length)return;
+   const left=current.filter((_,i)=>i%2===0).map(widget).join('');
+   const right=current.filter((_,i)=>i%2===1).map(widget).join('');
+   blocks.push(`<div class="wb-dashboard-pair"><div class="wb-dashboard-column">${left}</div><div class="wb-dashboard-column">${right}</div></div>`);
+   current=[];
+ };
+ for(const item of available){
+   if(item.wide){addColumns();blocks.push(widget(item));}
+   else current.push(item);
+ }
+ addColumns();
+ const tasks=dashboardWidgetData('today',today).filter(item=>item.status!=='done');
  const followups=dashboardWidgetData('followups',today);
+ const projects=dashboardWidgetData('projects',today);
  const plan=dashboardWidgetData('week',today);
- const summary=`<div class="wb-status-line">
-   <span><b>${tasks.filter(e=>e.status!=='done').length}</b> 今日待办</span>
-   <span><b>${followups.length}</b> 等待跟进</span>
-   <span><b>${plan.length}</b> 本周事项</span>
-   <span><b>${projects.length}</b> 进行中项目</span>
-  </div>`;
- const editor=dashboardEditing?`<section class="panel wb-dashboard-editor" aria-label="工作台布局设置">
-   <div class="panel-head"><div><h2>自定义首页</h2><p class="section-copy">调整模块顺序、宽度及显示方式，设置会自动保存。</p></div>
-     <div class="tool-actions">${button('恢复默认布局','dashboard-reset')}${button('完成设置','dashboard-config','','pill')}</div>
+ const summary=hasContent?`<div class="wb-overview-strip" aria-label="今日工作概况">
+   <div><strong>${tasks.length}</strong><span>今日待办</span></div>
+   <div><strong>${plan.length}</strong><span>本周计划</span></div>
+   <div><strong>${projects.length}</strong><span>进行中项目</span></div>
+   <div><strong>${followups.length}</strong><span>等待跟进</span></div>
+  </div>`:'';
+ const settings=dashboardEditing?`<div class="wb-dashboard-overlay">
+   <div class="wb-dashboard-backdrop" data-action="dashboard-config" aria-hidden="true"></div>
+   <aside class="wb-dashboard-editor" role="dialog" aria-modal="true" aria-label="自定义首页布局">
+    <header class="wb-editor-header">
+      <div><h2>自定义首页</h2><p>仅显示需要关注的信息</p></div>
+      ${button('完成设置','dashboard-config','','pill')}
+    </header>
+    <div class="wb-editor-content">
+      <div class="wb-editor-settings">
+        <label class="wb-display-limit">模块显示条数
+          <input type="number" id="dashboard-limit" min="2" max="20" step="1" value="${config.limit}" aria-label="每个模块最多显示的记录数">
+        </label>
+        <label class="wb-editor-check"><input type="checkbox" id="dashboard-show-empty" ${config.showEmpty?'checked':''}>显示没有内容的模块</label>
+      </div>
+      <div class="wb-editor-section-title"><h3>模块管理</h3><p>拖动以排序，也可以使用上下移动按钮。</p></div>
+      <div class="wb-config-list">
+      ${config.order.map((id,index)=>{
+        const label=dashboardWidgets.find(row=>row[0]===id)?.[1]||id;
+        const hidden=config.hidden.includes(id);
+        const wide=config.widths[id]==='wide';
+        const count=dashboardWidgetData(id,today).length;
+        return `<div class="wb-config-item" draggable="true" data-dashboard-drag="${esc(id)}" data-dashboard-drop="${esc(id)}">
+          <span class="wb-grip" aria-hidden="true">⠿</span>
+          <div class="wb-module-meta"><strong class="wb-module-title">${esc(label)}</strong><small>${count?count+' 条内容':'暂无内容'}</small></div>
+          <div class="wb-config-actions">
+            ${button(hidden?'显示':'隐藏','dashboard-toggle',id)}
+            ${button(wide?'标准宽度':'加宽','dashboard-width',id)}
+            <button type="button" data-action="dashboard-move" data-id="${esc(id)}|-1" aria-label="上移 ${esc(label)}" ${index===0?'disabled':''}>↑</button>
+            <button type="button" data-action="dashboard-move" data-id="${esc(id)}|1" aria-label="下移 ${esc(label)}" ${index===config.order.length-1?'disabled':''}>↓</button>
+          </div>
+        </div>`;
+      }).join('')}
+      </div>
+      <div class="wb-editor-footer">${button('恢复默认布局','dashboard-reset')}${button('完成设置','dashboard-config','','pill')}</div>
+    </div>
+   </aside>
+  </div>`:'';
+ const start=!hasContent&&!config.showEmpty?`<section class="panel wb-welcome-panel">
+   <div class="wb-welcome-icon" aria-hidden="true">✓</div>
+   <div class="wb-welcome-copy">
+     <span class="wb-welcome-label">开始使用</span>
+     <h3>先安排今天要完成的一项任务</h3>
+     <p>记录当前最重要的工作，其他模块会在有内容后自动出现。</p>
+     <div class="wb-welcome-actions">
+       ${button('＋ 新建每日任务','new','day','pill')}
+       ${button('创建项目','new','project')}
+       ${button('记录灵感','idea-new','')}
+     </div>
    </div>
-   <div class="wb-editor-settings">
-    <label class="wb-display-limit">每个模块显示条数
-      <input type="number" id="dashboard-limit" min="2" max="20" step="1" value="${config.limit}" aria-label="每个模块最多显示的记录数">
-    </label>
-    <label class="wb-editor-check"><input type="checkbox" id="dashboard-show-empty" ${config.showEmpty?'checked':''}>始终显示空模块</label>
-   </div>
-   <p class="wb-editor-tip">拖动下面的模块可调整排列顺序，也可以使用上移和下移按钮。</p>
-   <div class="wb-config-list">${buttons}</div>
   </section>`:'';
- const enabled=config.order.filter(id=>!config.hidden.includes(id));
- const rendered=enabled.filter(id=>dashboardEditing||config.showEmpty||id==='today'||dashboardWidgetData(id,today).length>0);
- const collapsed=enabled.filter(id=>!rendered.includes(id));
- const hasContent=rendered.some(id=>dashboardWidgetData(id,today).length>0);
- const quickstart=!dashboardEditing&&!config.showEmpty&&!hasContent?`<section class="panel wb-start-panel">
-  <div class="wb-start-kicker">快速开始</div>
-  <h2>从这里开始整理工作</h2><p>你可以先建立一个项目，再将本周目标拆分为每天的行动。</p>
-  <div class="wb-start-links">
-   ${button('创建项目','new','project')}${button('制定本周计划','new','week')}${button('记录一个灵感','idea-new','')}
+ return `<div class="wb-overview-heading">
+   <div><h2>工作概览</h2><p>集中查看今天需要关注的事项</p></div>
+   ${button('自定义布局','dashboard-config','','wb-settings-trigger')}
   </div>
- </section>`:'';
- const shells=rendered.map(id=>`<div class="wb-widget-shell ${config.widths[id]==='wide'?'wb-wide':''} ${dashboardEditing?'wb-rearrange':''}" data-dashboard-widget="${esc(id)}" ${dashboardEditing?`draggable="true" data-dashboard-drag="${esc(id)}" data-dashboard-drop="${esc(id)}"`:''}>${dashboardWidget(id,config.limit)}</div>`).join('');
- const collapsedNote=collapsed.length&&!dashboardEditing?`<p class="wb-empty-note">另外 ${collapsed.length} 个模块暂无内容，产生相关记录后会自动显示。${button('调整显示','dashboard-config')}</p>`:'';
- return `<div class="page-heading wb-page-heading"><div><h2>个人工作台</h2><p>今日重点与工作进展，一眼看清</p></div>
-   ${button(dashboardEditing?'完成设置':'自定义首页','dashboard-config','','pill')}</div>
-   ${summary}${reviewBanner()}${editor}
-   <div class="wb-widget-grid wb-smart-grid ${rendered.length+(quickstart?1:0)===1?'wb-single':''}">
-     ${shells}${quickstart}
-   </div>
-   ${collapsedNote}
+  ${summary}${reviewBanner()}
+  <div class="wb-widget-grid wb-smart-grid ${available.length===1?'wb-single':''}">
+    ${blocks.join('')}${start}
+  </div>
+  ${settings}
  `;
 }
 function overview() {
@@ -1685,7 +1718,7 @@ app.addEventListener('click', async event => {
     else if (action === 'inbox-filter') { inboxCategoryFilter=id; render(); }
     else if (action === 'inbox-delete') confirm('删除收集记录', '将这条收集记录移入回收站？', () => deleteRecords('inbox', [id]), '确认删除');
     else if (action === 'inbox-convert') openForm('整理为规划事项', `<input type="hidden" name="inboxId" value="${id}"><label>放入<select name="kind">${kinds.map(k => option(k, labels[k], 'day')).join('')}</select></label>`, 'convert');
-    else if (action === 'dashboard-config') { dashboardEditing = !dashboardEditing; render(); }
+    else if (action === 'dashboard-config') { dashboardEditing = !dashboardEditing; render(); if(dashboardEditing)app.querySelector('.wb-editor-header [data-action="dashboard-config"]')?.focus(); else app.querySelector('.wb-settings-trigger')?.focus(); }
     else if (action === 'dashboard-toggle') { const cfg=dashboardConfig(state); const hidden=cfg.hidden.includes(id)?cfg.hidden.filter(x=>x!==id):[...cfg.hidden,id]; if(!save(updateDashboard(state,{hidden})))throw Error(storageError); render(); }
     else if (action === 'dashboard-width') { const cfg=dashboardConfig(state); const widths={...cfg.widths};if(widths[id]==='wide')delete widths[id];else widths[id]='wide';if(!save(updateDashboard(state,{widths})))throw Error(storageError);render(); }
     else if (action === 'dashboard-reset') { if(!save(updateDashboard(state,{order:[...defaultDashboard],hidden:[],widths:{},showEmpty:false,limit:5})))throw Error(storageError);render(); }
