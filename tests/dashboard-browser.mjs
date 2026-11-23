@@ -193,6 +193,32 @@ try {
   assert.equal(await evaluate("document.querySelectorAll('.wb-compact-empty').length"),0);
   await capture('dashboard-with-tasks-and-projects');
 
+  // Place and resize modules directly on the dashboard while its settings panel is open.
+  await clickAt('.wb-settings-trigger');
+  assert.equal(await evaluate("document.querySelector('.wb-dashboard-editor')!==null"),true);
+  assert.ok(await evaluate("(()=>{const r=document.querySelector('.wb-widget-grip[data-dashboard-drag=\"projects\"]').getBoundingClientRect();return document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)?.closest('[data-dashboard-drag]')?.dataset.dashboardDrag==='projects'})()"),'工作台模块的拖动手柄被遮挡。');
+  await evaluate("(()=>{const source=document.querySelector('.wb-widget-grip[data-dashboard-drag=\"projects\"]');const target=document.querySelector('[data-dashboard-widget=\"today\"]');const transfer=new DataTransfer();source.dispatchEvent(new DragEvent('dragstart',{bubbles:true,cancelable:true,dataTransfer:transfer}));const rect=target.getBoundingClientRect();target.dispatchEvent(new DragEvent('dragover',{bubbles:true,cancelable:true,dataTransfer:transfer,clientY:rect.top+2}));target.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer,clientY:rect.top+2}));})()");
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.order.indexOf('projects')<JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.order.indexOf('today')"),true);
+  assert.equal(await evaluate("document.querySelector('.wb-smart-grid>.wb-widget-shell').dataset.dashboardWidget"),'projects');
+  await evaluate("(()=>{const e=document.querySelector('[data-dashboard-width=\"today\"]');e.value='6';e.dispatchEvent(new Event('change',{bubbles:true}))})()");
+  const widthBefore=await evaluate("document.querySelector('[data-dashboard-widget=\"today\"]').getBoundingClientRect().width");
+  const handle=await evaluate("(()=>{const r=document.querySelector('[data-dashboard-resize=\"today\"]').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()");
+  await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:handle.x,y:handle.y});
+  await send('Input.dispatchMouseEvent',{type:'mousePressed',x:handle.x,y:handle.y,button:'left',clickCount:1});
+  await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:handle.x+135,y:handle.y+90,button:'left',buttons:1});
+  await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:handle.x+135,y:handle.y+90,button:'left',clickCount:1});
+  await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.widths.today>6&&JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.heights.today>=180"),'拖动模块右下角未保存新尺寸。');
+  const widthAfter=await evaluate("document.querySelector('[data-dashboard-widget=\"today\"]').getBoundingClientRect().width");
+  assert.ok(widthAfter>widthBefore+25,'调整宽度后没有改变实际卡片宽度。');
+  await capture('dashboard-layout-customized');
+  await evaluate("document.querySelector('.wb-editor-header [data-action=\"dashboard-config\"]').click()");
+  await send('Page.reload',{ignoreCache:true});
+  await until(()=>evaluate("document.readyState==='complete'&&document.querySelectorAll('.wb-smart-grid>.wb-widget-shell').length===2"),'布局调整后刷新没有保留模块。');
+  assert.ok(await evaluate("document.querySelector('[data-dashboard-widget=\"today\"]').getBoundingClientRect().width>document.querySelector('.wb-smart-grid').getBoundingClientRect().width*.5"),'模块宽度刷新后未保留。');
+  assert.equal(await evaluate("document.querySelector('.wb-smart-grid>.wb-widget-shell').dataset.dashboardWidget"),'projects');
+
+
+
   await evaluate("document.querySelector('[data-action=\\\"nav\\\"][data-id=\\\"inbox\\\"]').click()");
   await evaluate("document.querySelector('[data-action=\\\"capture\\\"]').click()");
   await until(()=>evaluate("!!document.querySelector('#edit-form select[name=\\\"entityId\\\"]')"),'收集箱关联选择不可用。');
