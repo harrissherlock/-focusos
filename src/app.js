@@ -252,10 +252,15 @@ function dashboardWidget(id,limit=5){
   const remaining=all.filter(e=>e.status!=='done').length;
   return `<section class="panel wb-panel wb-panel-focus">
    ${heading('今日任务',all.length?`还有 ${remaining} 项待完成`:'从一项明确的行动开始',action('查看全部','nav','day'))}
-   ${all.length?`<div class="wb-task-list">${entries.map(e=>{
-     const project=projectOf(state,e);
-     return `<div class="wb-task-row"><input type="checkbox" data-done="${esc(e.id)}" aria-label="完成 ${esc(e.title)}" ${e.status==='done'?'checked':''}><div class="wb-task-text">${button(esc(e.title),'detail',e.id,'wb-task-title')}${project?`<small>${esc(project.title)}</small>`:''}</div>${e.priority==='重要'?'<span class="wb-priority">重要</span>':''}</div>`;
-   }).join('')}</div>`:`<div class="wb-primary-empty"><div class="wb-empty-mark">✓</div><strong>今天还没有安排任务</strong><p>添加一项准备完成的工作，开始你的今日计划。</p><div class="wb-start-actions">${button('＋ 新建每日任务','new','day','pill')}${action('查看每周规划','nav','week')}</div></div>`}
+   ${all.length?`<div class="wb-task-list">${categoryGroups(state,entries).map(group=>`
+     <div class="wb-task-category">${esc(group.root)}<span>${group.count} 项</span></div>
+     ${group.sections.flatMap(section=>section.items.map(e=>{
+       const project=projectOf(state,e);
+       const subdivision=section.path===group.root?'':section.path.slice(group.root.length+1).replaceAll('/',' / ');
+       const context=[subdivision,project?.title].filter(Boolean).join(' · ');
+       return `<div class="wb-task-row"><input type="checkbox" data-done="${esc(e.id)}" aria-label="完成 ${esc(e.title)}" ${e.status==='done'?'checked':''}><div class="wb-task-text">${button(esc(e.title),'detail',e.id,'wb-task-title')}${context?`<small>${esc(context)}</small>`:''}</div>${e.priority==='重要'?'<span class="wb-priority">重要</span>':''}</div>`;
+     })).join('')}
+   `).join('')}</div>`:`<div class="wb-primary-empty"><div class="wb-empty-mark">✓</div><strong>今天还没有安排任务</strong><p>添加一项准备完成的工作，开始你的今日计划。</p><div class="wb-start-actions">${button('＋ 新建每日任务','new','day','pill')}${action('查看每周规划','nav','week')}</div></div>`}
    </section>`;
  }
  if(id==='followups'){
@@ -1104,7 +1109,15 @@ function renderCommandResults(){
 }
 document.addEventListener('keydown',e=>{
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();showCommand();}
- if(e.key==='Escape')document.querySelector('#command-dialog')?.close();
+ if(e.key==='Escape'){
+  const command=document.querySelector('#command-dialog');
+  if(command?.open){command.close();return;}
+  if(dashboardEditing && page==='home' && !dialog.open){
+    dashboardEditing=false;
+    render();
+    app.querySelector('.wb-settings-trigger')?.focus();
+  }
+ }
 });
 async function checkConnections(){
  const results=[];
