@@ -92,6 +92,8 @@ try {
   assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),0);
   assert.equal(await evaluate("!!document.querySelector('.wb-welcome-panel')"),true);
   assert.equal(await evaluate("document.querySelectorAll('.wb-welcome-panel').length"),1);
+  assert.ok(await evaluate("(()=>{const grid=document.querySelector('.wb-smart-grid').getBoundingClientRect(),card=document.querySelector('.wb-welcome-panel').getBoundingClientRect();return card.width>=Math.min(600,grid.width*.7)&&card.right<=grid.right+2&&card.left>=grid.left-2})()"),'空白总览的欢迎卡片宽度不足或超出网格。');
+  assert.ok(await evaluate("document.querySelector('.wb-welcome-copy h3').getBoundingClientRect().height<90"),'欢迎卡片标题发生异常纵向换行。');
   assert.equal(await evaluate("!!document.querySelector('.wb-overview-strip')"),false);
   assert.ok(await evaluate("document.querySelector('.wb-smart-grid').getBoundingClientRect().top-document.querySelector('.wb-overview-heading').getBoundingClientRect().bottom<90"),'工作台顶部存在过大的空白。');
   await capture('dashboard-empty-desktop');
