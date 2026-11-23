@@ -42,7 +42,7 @@ export function categoryPaths(state) {
   for (const path of state?.settings?.categories || []) {
     if (typeof path === 'string' && path.trim()) known.add(path.trim());
   }
-  for (const collection of ['entities', 'inbox', 'inspirations']) {
+  for (const collection of ['entities', 'inbox', 'inspirations', 'boardTasks']) {
     for (const record of state?.[collection] || []) {
       if (record.category?.trim()) known.add(record.category.trim());
     }
@@ -305,6 +305,7 @@ export function validateBoardTask(state, input) {
   const task = { notes: '', priority: '一般', dailyTaskId: '', stage: 'todo', completedAt: '', ...input };
   task.title = typeof task.title === 'string' ? task.title.trim() : '';
   if (!task.title || task.title.length > 200 || typeof task.notes !== 'string') throw new Error('请填写有效的任务标题和说明。');
+  task.category = normalizeCategory(task.category || '');
   if (!validDate(task.period)) throw new Error('请选择有效的看板日期。');
   if (!boardColumns.some(([id]) => id === task.stage)) throw new Error('看板状态无效。');
   if (task.stage === 'done' ? !validDate(task.completedAt) : task.completedAt !== '') throw new Error('看板任务完成日期无效。');
@@ -324,7 +325,9 @@ export function saveBoardTask(state, input, today = dateKey()) {
   const task = validateBoardTask(state, { period: today, ...existing, ...input, id: input.id || uid() });
   if (task.stage !== 'done' && task.period < today) task.period = today;
   const tasks = existing ? state.boardTasks.map(row => row.id === task.id ? task : row) : [...state.boardTasks, task];
-  return { ...state, boardTasks: tasks };
+  const next = { ...state, boardTasks: tasks };
+  registerCategory(next, task.category);
+  return next;
 }
 
 export function moveBoardTask(state, id, stage, today = dateKey()) {
