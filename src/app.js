@@ -409,14 +409,14 @@ function planPage(kind) {
     ${kind === 'day' && state.settings.dailyGroupByCategory !== false && !archiveView ? dailyCategorizedCards(list, selecting) : `<div class="work-grid">${list.map(e => card(e, selecting)).join('')}</div>`}${emptyList}`;
 }
 function globalBoardPage(){
- const list=globalBoardItems(state,{projectId:globalBoardProject,search:globalBoardSearch});
+ const list=globalBoardItems(state,{projectId:globalBoardProject,search:globalBoardSearch}).filter(task => categoryMatches(categoryOf(state, task), globalBoardCategory));
  const ready=list.filter(t=>t.stage==='todo'&&dependencies(state,t.id).every(x=>x.task.status==='done'||x.task.stage==='done'));
- const groups=globalBoardGrouping==='status'?[...new Map(boardColumns.map(([id,name])=>[id,name]))]:state.entities.filter(e=>e.kind==='project').map(e=>[e.id,e.title]).concat([['','未关联项目']]);
+ const groups=globalBoardGrouping==='category'?categoryGroups(state, list).map(group => [group.root, group.root]):globalBoardGrouping==='status'?[...new Map(boardColumns.map(([id,name])=>[id,name]))]:state.entities.filter(e=>e.kind==='project').map(e=>[e.id,e.title]).concat([['','未关联项目']]);
  return `<div class="page-heading"><div><h2>跨项目总看板</h2><p>查看全部项目的看板任务，点击卡片修改原记录</p></div>${button('新建看板任务','board-new')}</div>
- <form id="global-board-filters" class="filter-bar"><label>查询<input name="search" value="${esc(globalBoardSearch)}"></label><label>项目<select name="project">${option('','全部项目',globalBoardProject)}${state.entities.filter(x=>x.kind==='project').map(e=>option(e.id,e.title,globalBoardProject)).join('')}</select></label><button class="pill">筛选</button></form>
- <div class="tool-actions">${button('按项目分组','global-group','project',globalBoardGrouping==='project'?'pill':'text-button')}${button('按状态分组','global-group','status',globalBoardGrouping==='status'?'pill':'text-button')}${button('保存此筛选','view-save')}</div>${savedViewsBar()}
+ <form id="global-board-filters" class="filter-bar"><label>查询<input name="search" value="${esc(globalBoardSearch)}"></label><label>项目<select name="project">${option('','全部项目',globalBoardProject)}${state.entities.filter(x=>x.kind==='project').map(e=>option(e.id,e.title,globalBoardProject)).join('')}</select></label><label>分类<select name="category">${option('', '全部分类', globalBoardCategory)}${categoryPaths(state).map(path=>option(path, path.replaceAll('/', ' / '), globalBoardCategory)).join('')}</select></label><button class="pill">筛选</button></form>
+ <div class="tool-actions">${button('按项目分组','global-group','project',globalBoardGrouping==='project'?'pill':'text-button')}${button('按状态分组','global-group','status',globalBoardGrouping==='status'?'pill':'text-button')}${button('按分类分组','global-group','category',globalBoardGrouping==='category'?'pill':'text-button')}${button('保存此筛选','view-save')}</div>${savedViewsBar()}
  <section class="panel"><h2>当前可以开始 · ${ready.length}</h2><div class="tool-actions">${ready.slice(0,8).map(t=>button(esc(t.title),'board-edit',t.id)).join('')||'<span>当前没有待开始且已满足前置条件的看板任务。</span>'}</div></section>
- <div class="daily-board wb-global-board">${groups.map(([id,label])=>{const rows=list.filter(x=>(globalBoardGrouping==='status'?x.stage:x.projectId)===id);return `<section class="daily-column"><h3>${esc(label)} · ${rows.length}</h3>${rows.map(t=>`<div class="daily-card">${button(esc(t.title),'board-edit',t.id,'daily-card-title')}${button('前置任务','task-dependencies',t.id)}${dependencyBadge(t)}<small>${esc(t.projectTitle)} · ${esc(t.dailyTitle)} · ${esc(t.stage)}</small></div>`).join('')||'<p class="section-copy">暂无任务</p>'}</section>`}).join('')}</div>`;
+ <div class="daily-board wb-global-board">${groups.map(([id,label])=>{const rows=list.filter(x=>(globalBoardGrouping==='category'?categoryOf(state,x).split('/')[0]:globalBoardGrouping==='status'?x.stage:x.projectId)===id);return `<section class="daily-column"><h3>${esc(label)} · ${rows.length}</h3>${rows.map(t=>`<div class="daily-card">${button(esc(t.title),'board-edit',t.id,'daily-card-title')}${button('前置任务','task-dependencies',t.id)}${dependencyBadge(t)}<small>${esc(t.projectTitle)} · ${esc(t.dailyTitle)} · ${esc(t.stage)}</small></div>`).join('')||'<p class="section-copy">暂无任务</p>'}</section>`}).join('')}</div>`;
 }
 function notificationsPage(){
  const rows=visibleNotifications(state),all=Object.keys(state.settings?.notificationSnoozes||{}).length;
@@ -1018,7 +1018,8 @@ function openSavedView(id) {
  if(!view)return;
  page=view.page;selectedEntity='';resetBulkSelection();
  ({project:parentFilter,status:statusFilter,priority:priorityFilter,query}=view.filters);
- if(view.page==='global-board'){globalBoardProject=view.filters.project;globalBoardSearch=view.filters.query;}
+ if(view.page==='global-board'){globalBoardProject=view.filters.project || '';globalBoardSearch=view.filters.query || '';globalBoardCategory=view.filters.category || '';}
+ else categoryFilter=view.filters.category || '';
  render();
 }
 function bulkChangeForm() {
@@ -1609,7 +1610,7 @@ app.addEventListener('click', async event => {
     else if (action === 'review-period') { const [kind, selected] = id.split('|'); reviewKind = kind; viewPeriod = selected; page = 'review'; selectedEntity = ''; render(); }
     else if (action === 'review-edit') reviewForm();
     else if (action === 'archive-view') { archiveView = !archiveView; resetBulkSelection(); statusFilter = 'all'; render(); }
-    else if (action === 'reset-filter') { resetBulkSelection(); query = ''; statusFilter = 'all'; priorityFilter = 'all'; parentFilter = ''; render(); }
+    else if (action === 'reset-filter') { resetBulkSelection(); query = ''; statusFilter = 'all'; priorityFilter = 'all'; parentFilter = ''; categoryFilter = ''; render(); }
     else if (action === 'pause') pauseForm(id);
     else if (action === 'resume') resumeForm(id);
     else if (action === 'defer') { deferReview(state, id); commit('下个规划周期再提醒'); }
@@ -1690,6 +1691,7 @@ app.addEventListener('click', async event => {
     else if (action === 'dashboard-reset') { if(!save(updateDashboard(state,{order:[...defaultDashboard],hidden:[],widths:{},showEmpty:false,limit:5})))throw Error(storageError);render(); }
     else if (action === 'dashboard-move') { const [wid,delta]=id.split('|'); const cfg=dashboardConfig(state),order=[...cfg.order],at=order.indexOf(wid),next=at+Number(delta);if(at>=0&&next>=0&&next<order.length){[order[at],order[next]]=[order[next],order[at]];if(!save(updateDashboard(state,{order})))throw Error(storageError);render();} }
     else if (action === 'global-group') {globalBoardGrouping=id;render();}
+    else if (action === 'daily-group') {if(!save({...state,settings:{...state.settings,dailyGroupByCategory:id==='category'}}))throw Error(storageError);render();}
     else if (action === 'notify-read'||action === 'notify-snooze') {commitNotification(id,action==='notify-read'?'read':'snooze');}
     else if (action === 'view-save') openForm('保存当前视图',field('视图名称','name','', 'text',true),'save-view');
     else if (action === 'view-open') openSavedView(id);
@@ -1839,7 +1841,7 @@ form.addEventListener('submit', async event => {
   if(pendingExternal){document.querySelector('#form-error').textContent='另一个页面已更新数据。请先取消并重新打开编辑，以使用最新内容。';return;}
   try {
     if (mode === 'confirm') { await confirmAction?.(); dialog.close(); return; }
-    if (mode === 'save-view') {const filters={project:page==='global-board'?globalBoardProject:parentFilter,status:statusFilter,priority:priorityFilter,query:page==='global-board'?globalBoardSearch:query};if(!save(saveView(state,{name:data.name,page,filters})))throw Error(storageError);dialog.close();render();return;}
+    if (mode === 'save-view') {const filters={project:page==='global-board'?globalBoardProject:parentFilter,status:statusFilter,priority:priorityFilter,category:page==='global-board'?globalBoardCategory:categoryFilter,query:page==='global-board'?globalBoardSearch:query};if(!save(saveView(state,{name:data.name,page,filters})))throw Error(storageError);dialog.close();render();return;}
     if (mode === 'bulk-change') {const ids=visibleSelection('bulkId',true); const field=data.field;const value=data[field]; if(!save(bulkChange(state,ids,{field,value})))throw Error(storageError);resetBulkSelection();dialog.close();render();return;}
     if (mode === 'task-dependencies') {if(!save(setDependencies(state,editing,values.getAll('dependsOn'))))throw Error(storageError);dialog.close();render();return;}
     if (mode === 'assistant-key') {
@@ -1967,9 +1969,9 @@ form.addEventListener('submit', async event => {
 });
 app.addEventListener('submit', event => {
   if (event.target.id === 'assistant-form') { event.preventDefault(); void askAssistant(event.target); }
-  else if(event.target.id==='global-board-filters'){event.preventDefault();const values=new FormData(event.target);globalBoardSearch=String(values.get('search')||'');globalBoardProject=String(values.get('project')||'');render();}
+  else if(event.target.id==='global-board-filters'){event.preventDefault();const values=new FormData(event.target);globalBoardSearch=String(values.get('search')||'');globalBoardProject=String(values.get('project')||'');globalBoardCategory=String(values.get('category')||'');render();}
   else if(event.target.id==='global-search'){event.preventDefault();resetBulkSelection();globalQuery=String(new FormData(event.target).get('query')).trim();page='search';selectedEntity='';render();}
-  else if (event.target.id === 'filters') { event.preventDefault(); resetBulkSelection(); const data = new FormData(event.target); query = String(data.get('query')); statusFilter = String(data.get('status')); priorityFilter=String(data.get('priority')); parentFilter = String(data.get('project')); render(); }
+  else if (event.target.id === 'filters') { event.preventDefault(); resetBulkSelection(); const data = new FormData(event.target); query = String(data.get('query')); statusFilter = String(data.get('status')); priorityFilter=String(data.get('priority')); parentFilter = String(data.get('project')); categoryFilter=String(data.get('categoryFilter')||''); render(); }
   else if (event.target.id === 'note-search') { event.preventDefault(); noteQuery = String(new FormData(event.target).get('query')); render(); }
 });
 const selectionFields = { bulkId: 'data-bulk-id', boardBulkId: 'data-board-bulk-id', otherId: 'data-other-id' };
