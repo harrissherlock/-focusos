@@ -93,6 +93,7 @@ try {
   assert.equal(await evaluate("!!document.querySelector('.wb-welcome-panel')"),true);
   assert.equal(await evaluate("document.querySelectorAll('.wb-welcome-panel').length"),1);
   assert.equal(await evaluate("!!document.querySelector('.wb-overview-strip')"),false);
+  assert.ok(await evaluate("document.querySelector('.wb-smart-grid').getBoundingClientRect().top-document.querySelector('.wb-overview-heading').getBoundingClientRect().bottom<90"),'工作台顶部存在过大的空白。');
   await capture('dashboard-empty-desktop');
 
   // The editor remains separate from the overview and retains the original controls.
@@ -169,6 +170,7 @@ try {
   await until(()=>evaluate("document.querySelector('.wb-task-row')?.textContent.includes('整理论文实验数据')"),'新建任务未出现在工作台首页。');
   assert.equal(await evaluate("!!document.querySelector('.wb-welcome-panel')"),false);
   assert.equal(await evaluate("!!document.querySelector('.wb-overview-strip')"),true);
+  assert.ok(await evaluate("document.querySelector('.wb-smart-grid').getBoundingClientRect().top-document.querySelector('.wb-overview-strip').getBoundingClientRect().bottom<90"),'工作台概况和任务之间存在过大的空白。');
   assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),1);
   assert.ok(await evaluate("document.querySelector('.wb-widget-shell').getBoundingClientRect().width > document.querySelector('.wb-smart-grid').getBoundingClientRect().width * .45"),'模块宽度明显小于设置值。');
   assert.equal(await evaluate("document.querySelector('.wb-task-category')?.textContent.includes('未分类')"),true);
