@@ -81,25 +81,33 @@ try {
     await writeFile(join(root,'tests','artifacts',name+'.png'),Buffer.from(image.data,'base64'));
   };
   assert.equal(await evaluate("document.querySelectorAll('.summary-card').length"),0);
-  assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),1);
-  assert.equal(await evaluate("!!document.querySelector('.wb-start-panel')"),true);
-  assert.equal(await evaluate("!!document.querySelector('.wb-empty-note')"),true);
+  assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),0);
+  assert.equal(await evaluate("!!document.querySelector('.wb-welcome-panel')"),true);
+  assert.equal(await evaluate("document.querySelectorAll('.wb-welcome-panel').length"),1);
+  assert.equal(await evaluate("!!document.querySelector('.wb-overview-strip')"),false);
   await capture('dashboard-empty-desktop');
+
+  // The editor remains separate from the overview and retains the original controls.
   assert.equal(await evaluate("!!document.querySelector('.wb-dashboard-editor')"),false);
   await evaluate("document.querySelector('[data-action=\"dashboard-config\"]').click()");
   assert.equal(await evaluate("!!document.querySelector('.wb-dashboard-editor')"),true);
   assert.equal(await evaluate("document.querySelectorAll('.wb-config-item').length"),8);
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('.wb-dashboard-overlay')).position"),'fixed');
+  assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),0);
+  await capture('dashboard-settings-drawer');
+  await evaluate("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
+  assert.equal(await evaluate("!!document.querySelector('.wb-dashboard-editor')"),false);
+  await evaluate("document.querySelector('[data-action=\"dashboard-config\"]').click()");
 
   await evaluate("document.querySelector('[data-action=\"dashboard-toggle\"][data-id=\"today\"]').click()");
-  assert.equal(await evaluate("!!document.querySelector('.wb-widget-shell[data-dashboard-drag=\"today\"]')"),false);
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.hidden.includes('today')"),true);
   assert.equal(await evaluate("document.querySelector('.wb-config-item[data-dashboard-drag=\"today\"] button[data-action=\"dashboard-toggle\"]').textContent.trim()"),'显示');
 
   const moved=await evaluate("document.querySelectorAll('.wb-config-item')[1].dataset.dashboardDrag");
   await evaluate("document.querySelector('.wb-config-item[data-dashboard-drag=\"'+document.querySelectorAll('.wb-config-item')[1].dataset.dashboardDrag+'\"] button[data-action=\"dashboard-move\"][data-id$=\"|-1\"]').click()");
   assert.equal(await evaluate("document.querySelector('.wb-config-item').dataset.dashboardDrag"),moved);
-
   await evaluate("document.querySelector('[data-action=\"dashboard-width\"][data-id=\"projects\"]').click()");
-  assert.equal(await evaluate("document.querySelector('.wb-widget-shell[data-dashboard-drag=\"projects\"]').classList.contains('wb-wide')"),true);
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.widths.projects"),'wide');
   await evaluate("const input=document.querySelector('#dashboard-limit');input.value='7';input.dispatchEvent(new Event('change',{bubbles:true}));");
   assert.equal(await evaluate("document.querySelector('#dashboard-limit').value"),'7');
 
@@ -108,15 +116,15 @@ try {
   await send('Page.reload',{ignoreCache:true});
   await until(()=>evaluate("document.readyState==='complete'&&!!document.querySelector('[data-action=\"dashboard-config\"]')"),'刷新后未正常加载首页。');
   assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),0);
-  assert.equal(await evaluate("!!document.querySelector('.wb-start-panel')"),true);
+  assert.equal(await evaluate("!!document.querySelector('.wb-welcome-panel')"),true);
   await evaluate("document.querySelector('[data-action=\"dashboard-config\"]').click()");
-  assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),7);
-  assert.equal(await evaluate("document.querySelector('.wb-widget-shell.wb-wide>.panel')!==null"),true);
+  assert.equal(await evaluate("document.querySelectorAll('.wb-config-item').length"),8);
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.widths.projects"),'wide');
   assert.equal(await evaluate("document.querySelector('#dashboard-limit').value"),'7');
   assert.equal(await evaluate("document.querySelector('.wb-config-item').dataset.dashboardDrag"),moved);
   await evaluate("document.querySelector('[data-action=\"dashboard-reset\"]').click()");
-  assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),8);
-  assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell.wb-wide').length"),0);
+  assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),0);
+  assert.equal(await evaluate("Object.keys(JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.widths).length"),0);
   assert.equal(await evaluate("document.querySelector('#dashboard-limit').value"),'5');
   const dragged=await evaluate("document.querySelectorAll('.wb-config-item')[3].dataset.dashboardDrag");
   await evaluate("const rows=[...document.querySelectorAll('.wb-config-item')];const transfer=new DataTransfer();rows[3].dispatchEvent(new DragEvent('dragstart',{bubbles:true,cancelable:true,dataTransfer:transfer}));const bounds=rows[0].getBoundingClientRect();rows[0].dispatchEvent(new DragEvent('dragover',{bubbles:true,cancelable:true,dataTransfer:transfer,clientY:bounds.top+2}));rows[0].dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer,clientY:bounds.top+2}));");
@@ -125,6 +133,7 @@ try {
   assert.equal(await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"obsidian\"]')!==null"),true);
   await evaluate("document.querySelector('#dashboard-show-empty').click()");
   assert.equal(await evaluate("document.querySelector('#dashboard-show-empty').checked"),true);
+  assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),8);
   await evaluate("document.querySelector('[data-action=\"dashboard-config\"]').click()");
   assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),8);
   await send('Page.reload',{ignoreCache:true});
@@ -134,14 +143,17 @@ try {
   await evaluate("document.querySelector('#dashboard-show-empty').click()");
   await evaluate("document.querySelector('[data-action=\"dashboard-reset\"]').click()");
   await evaluate("document.querySelector('[data-action=\"dashboard-config\"]').click()");
-  assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),1);
-  assert.equal(await evaluate("!!document.querySelector('.wb-start-panel')"),true);
-  await evaluate("document.querySelector('.wb-primary-empty [data-action=\"new\"][data-id=\"day\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),0);
+  assert.equal(await evaluate("!!document.querySelector('.wb-welcome-panel')"),true);
+  await evaluate("document.querySelector('.wb-welcome-actions [data-action=\"new\"][data-id=\"day\"]').click()");
   await until(()=>evaluate("!!document.querySelector('#edit-form input[name=\"title\"]')"),'新建每日任务窗口未打开。');
   await evaluate("document.querySelector('#edit-form input[name=\"title\"]').value='整理论文实验数据';document.querySelector('#edit-form').requestSubmit()");
   await until(()=>evaluate("document.querySelector('.wb-task-row')?.textContent.includes('整理论文实验数据')"),'新建任务未出现在工作台首页。');
-  assert.equal(await evaluate("!!document.querySelector('.wb-start-panel')"),false);
+  assert.equal(await evaluate("!!document.querySelector('.wb-welcome-panel')"),false);
+  assert.equal(await evaluate("!!document.querySelector('.wb-overview-strip')"),true);
   assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),1);
+  assert.equal(await evaluate("!!document.querySelector('.wb-single-pair')"),true);
+  assert.equal(await evaluate("document.querySelector('.wb-task-category')?.textContent.includes('未分类')"),true);
   await new Promise(resolve=>setTimeout(resolve,1700));
   await capture('dashboard-with-tasks-desktop');
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
