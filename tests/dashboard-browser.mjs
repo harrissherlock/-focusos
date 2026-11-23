@@ -69,6 +69,14 @@ try {
     if(result.exceptionDetails)throw Error(result.exceptionDetails.text);
     return result.result.value;
   }
+  async function clickAt(selector){
+    const bounds=await evaluate(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});if(!el)return null;el.scrollIntoView({block:'nearest'});const r=el.getBoundingClientRect();const x=r.left+r.width/2,y=r.top+r.height/2;return {x,y,visible:r.width>0&&r.height>0&&x>=0&&x<innerWidth&&y>=0&&y<innerHeight,hit:document.elementFromPoint(x,y)?.closest(${JSON.stringify(selector)})===el};})()`);
+    assert.ok(bounds?.visible,`控件没有出现在可视区域：${selector}`);
+    assert.ok(bounds.hit,`控件被其他页面元素遮挡：${selector}`);
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:bounds.x,y:bounds.y});
+    await send('Input.dispatchMouseEvent',{type:'mousePressed',x:bounds.x,y:bounds.y,button:'left',clickCount:1});
+    await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:bounds.x,y:bounds.y,button:'left',clickCount:1});
+  }
   await send('Page.enable');
   await send('Runtime.enable');
   await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
@@ -89,19 +97,26 @@ try {
 
   // The editor remains separate from the overview and retains the original controls.
   assert.equal(await evaluate("!!document.querySelector('.wb-dashboard-editor')"),false);
-  await evaluate("document.querySelector('[data-action=\"dashboard-config\"]').click()");
+  await clickAt('.wb-settings-trigger');
   assert.equal(await evaluate("!!document.querySelector('.wb-dashboard-editor')"),true);
   assert.equal(await evaluate("document.querySelectorAll('.wb-config-item').length"),8);
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.wb-dashboard-overlay')).position"),'fixed');
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('.wb-dashboard-editor')).color"),'rgb(85, 71, 67)');
+  assert.equal(await evaluate("document.querySelector('.wb-dashboard-editor').tagName"),'SECTION');
   assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),0);
   await capture('dashboard-settings-drawer');
   await evaluate("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
   assert.equal(await evaluate("!!document.querySelector('.wb-dashboard-editor')"),false);
   await evaluate("document.querySelector('[data-action=\"dashboard-config\"]').click()");
 
-  await evaluate("document.querySelector('[data-action=\"dashboard-toggle\"][data-id=\"today\"]').click()");
+  await clickAt('.wb-config-item[data-dashboard-drag="today"] [data-action="dashboard-toggle"]');
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.pinned.includes('today')"),true);
+  assert.equal(await evaluate("!!document.querySelector('[data-dashboard-widget=\"today\"]')"),true);
+  assert.equal(await evaluate("!!document.querySelector('.wb-welcome-panel')"),false);
+  await clickAt('.wb-config-item[data-dashboard-drag="today"] [data-action="dashboard-toggle"]');
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.hidden.includes('today')"),true);
   assert.equal(await evaluate("document.querySelector('.wb-config-item[data-dashboard-drag=\"today\"] button[data-action=\"dashboard-toggle\"]').textContent.trim()"),'显示');
+  assert.equal(await evaluate("!!document.querySelector('[data-dashboard-widget=\"today\"]')"),false);
 
   const moved=await evaluate("document.querySelectorAll('.wb-config-item')[1].dataset.dashboardDrag");
   await evaluate("document.querySelector('.wb-config-item[data-dashboard-drag=\"'+document.querySelectorAll('.wb-config-item')[1].dataset.dashboardDrag+'\"] button[data-action=\"dashboard-move\"][data-id$=\"|-1\"]').click()");
