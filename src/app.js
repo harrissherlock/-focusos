@@ -350,7 +350,7 @@ function dashboardPage(){
         const wide=config.widths[id]==='wide';
         return `<div class="wb-config-item" draggable="true" data-dashboard-drag="${esc(id)}" data-dashboard-drop="${esc(id)}">
           <span class="wb-grip" aria-hidden="true">⠿</span>
-          <div class="wb-module-meta"><strong class="wb-module-title">${esc(label)}</strong><small>${count?count+' 条内容':'暂无内容'}</small></div>
+          <div class="wb-module-meta"><strong class="wb-module-title">${esc(label)}</strong><small>${hidden?'已隐藏':config.pinned.includes(id)&&!count?'固定显示':count?count+' 条内容':'暂无内容 · 可手动显示'}</small></div>
           <div class="wb-config-actions">
             ${button(visible?'隐藏':'显示','dashboard-toggle',id)}
             ${button(wide?'标准宽度':'加宽','dashboard-width',id)}
