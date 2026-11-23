@@ -109,6 +109,20 @@ test('dashboard controls persist order, visibility, width and row count',()=>{
   assert.throws(()=>reorderDashboard(original,'invalid','today'),/模块不存在/);
 });
 
+test('a manually displayed empty module stays visible after reload and can be hidden again',()=>{
+ const base=fixture();
+ assert.deepEqual(dashboardConfig(base).pinned,[]);
+ const visible=updateDashboard(base,{pinned:['projects']});
+ assert.deepEqual(dashboardConfig(JSON.parse(JSON.stringify(visible))).pinned,['projects']);
+ assert.deepEqual(dashboardConfig(base).pinned,[]);
+ const hidden=updateDashboard(visible,{pinned:[],hidden:['projects']});
+ assert.deepEqual(dashboardConfig(hidden).pinned,[]);
+ assert.deepEqual(dashboardConfig(hidden).hidden,['projects']);
+ assert.throws(()=>updateDashboard(base,{pinned:['unknown']}),/固定显示模块/);
+ assert.throws(()=>updateDashboard(base,{pinned:['projects'],hidden:['projects']}),/固定显示模块/);
+ assert.throws(()=>updateDashboard(base,{pinned:['projects','projects']}),/固定显示模块/);
+});
+
 test('dashboard customization has visible and reachable controls',async()=>{
   const app=await readFile(new URL('../src/app.js',import.meta.url),'utf8');
   assert.match(app,/function dashboardPage\(\)/);
