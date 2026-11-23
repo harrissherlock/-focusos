@@ -112,7 +112,10 @@ test('dashboard controls persist order, visibility, width and row count',()=>{
 test('dashboard customization has visible and reachable controls',async()=>{
   const app=await readFile(new URL('../src/app.js',import.meta.url),'utf8');
   assert.match(app,/function dashboardPage\(\)/);
-  assert.match(app,/\$\{editor\}/);
+  assert.match(app,/\$\{settings\}/);
+  assert.match(app,/wb-dashboard-overlay/);
+  assert.match(app,/wb-dashboard-pair/);
+  assert.match(app,/wb-welcome-panel/);
   assert.match(app,/data-dashboard-drag/);
   assert.match(app,/data-dashboard-drop/);
   assert.match(app,/action === 'dashboard-toggle'/);
