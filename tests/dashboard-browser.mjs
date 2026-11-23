@@ -168,6 +168,13 @@ try {
   await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='科研项目';document.querySelector('#edit-form select[name=\\\"projectStorageMode\\\"]').value='record';document.querySelector('#edit-form').requestSubmit()");
   const projectId=await until(async()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.kind==='project'&&x.title==='科研项目')?.id"),'项目未保存。');
   const dailyId=await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.kind==='day')?.id");
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"home\"]').click()");
+  await until(()=>evaluate("document.querySelectorAll('.wb-widget-shell').length===2"),'工作台没有展示每日任务与项目进度。');
+  assert.equal(await evaluate("document.querySelectorAll('.wb-dashboard-pair>.wb-dashboard-column').length"),2);
+  assert.equal(await evaluate("document.querySelectorAll('.wb-dashboard-pair>.wb-dashboard-column .wb-widget-shell').length"),2);
+  assert.equal(await evaluate("document.querySelectorAll('.wb-compact-empty').length"),0);
+  await capture('dashboard-with-tasks-and-projects');
+
   await evaluate("document.querySelector('[data-action=\\\"nav\\\"][data-id=\\\"inbox\\\"]').click()");
   await evaluate("document.querySelector('[data-action=\\\"capture\\\"]').click()");
   await until(()=>evaluate("!!document.querySelector('#edit-form select[name=\\\"entityId\\\"]')"),'收集箱关联选择不可用。');
