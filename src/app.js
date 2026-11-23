@@ -148,7 +148,7 @@ function resetBulkSelection() {
   boardSelected.clear();
   otherSelected.clear();
 }
-function navigate(target) { resetBulkSelection(); history.replaceState(null,'',location.pathname); page = target; selectedEntity = ''; archiveView = false; viewPeriod = period(kinds.includes(page) ? page : 'day'); query = ''; statusFilter = 'all'; priorityFilter = 'all'; parentFilter = ''; render(); if (target === 'assistant') void loadAssistantConfiguration(); }
+function navigate(target) { resetBulkSelection(); history.replaceState(null,'',location.pathname); page = target; selectedEntity = ''; archiveView = false; viewPeriod = period(kinds.includes(page) ? page : 'day'); query = ''; statusFilter = 'all'; priorityFilter = 'all'; parentFilter = ''; categoryFilter = ''; render(); if (target === 'assistant') void loadAssistantConfiguration(); }
 async function saveSnapshot(id = uid()) {
   await put('backups', { id, at: new Date().toISOString(), state: structuredClone(state) });
   backups = (await getAll('backups')).sort((a, b) => b.at.localeCompare(a.at));
@@ -216,7 +216,7 @@ function filters(kind) {
   const statuses = boardView(kind)
     ? [['all', '全部'], ...boardColumns]
     : [['all', '全部'], ['active', '进行中'], ['paused', '已暂缓'], ['done', '已完成']];
-  return `<form id="filters" class="filter-bar"><label>搜索<input name="query" placeholder="标题或备注" value="${esc(query)}"></label><label>状态<select name="status">${statuses.map(([v, t]) => option(v, t, statusFilter)).join('')}</select></label><label>优先级<select name="priority">${option('all','全部',priorityFilter)}${['重要','一般','随手'].map(p=>option(p,p,priorityFilter)).join('')}</select></label><label>项目<select name="project">${option('', '全部项目', parentFilter)}${state.entities.filter(e => e.kind === 'project').map(e => option(e.id, e.title, parentFilter)).join('')}</select></label><button class="pill" type="submit">筛选</button>${button('重置', 'reset-filter')}</form>`;
+  return `<form id="filters" class="filter-bar"><label>搜索<input name="query" placeholder="标题或备注" value="${esc(query)}"></label><label>状态<select name="status">${statuses.map(([v, t]) => option(v, t, statusFilter)).join('')}</select></label><label>优先级<select name="priority">${option('all','全部',priorityFilter)}${['重要','一般','随手'].map(p=>option(p,p,priorityFilter)).join('')}</select></label><label>项目<select name="project">${option('', '全部项目', parentFilter)}${state.entities.filter(e => e.kind === 'project').map(e => option(e.id, e.title, parentFilter)).join('')}</select></label><label>分类<select name="categoryFilter">${option('', '全部分类', categoryFilter)}${categoryPaths(state).map(cat => option(cat, cat.replaceAll('/', ' / '), categoryFilter)).join('')}</select></label><button class="pill" type="submit">筛选</button>${button('重置', 'reset-filter')}</form>`;
 }
 function stageLabel(stage) {
   return boardColumns.find(([value]) => value === stage)?.[1] || '';
@@ -228,7 +228,7 @@ function card(e, selecting = false) {
   const p = progress(state, e), parent = entity(e.parentId), project = projectOf(state, e);
   return `<article class="work-card ${e.status === 'done' ? 'done' : ''}"><div class="work-card-head ${e.kind}">${selecting
     ? `<input class="check" type="checkbox" data-bulk-id="${e.id}" aria-label="选择 ${esc(e.title)}" ${bulkSelected.has(e.id) ? 'checked' : ''}>`
-    : `<input class="check" type="checkbox" data-done="${e.id}" aria-label="完成 ${esc(e.title)}" title="${e.status === 'done' ? '取消完成' : '标记完成'}" ${e.status === 'done' ? 'checked' : ''} ${e.archived || e.status === 'paused' ? 'disabled' : ''}>`}<button class="task-title" data-action="detail" data-id="${e.id}">${esc(e.title)}</button><span class="status">${e.archived ? '已归档' : itemStatus(e)}</span></div><div class="work-body">${parent ? `<div class="breadcrumbs">${esc(labels[parent.kind])}：${esc(parent.title)}${parent.status === 'paused' ? '（已暂缓）' : ''}</div>` : ''}${e.notes ? `<p class="task-note">${esc(e.notes).slice(0, 350)}</p>` : ''}<div class="card-tags"><span>${esc(e.priority || '一般')}</span>${e.kind !== 'project' ? `<span>${esc(titlePeriod(e.kind, e.period))}</span>` : ''}${e.rollovers ? `<span class="carry">已顺延 ${e.rollovers} 个周期</span>` : ''}${e.deadline ? `<span>${e.deadline<dateKey()&&e.status!=='done'?'已逾期 · ':''}截止 ${esc(e.deadline)}</span>` : ''}</div>${e.kind !== 'day' ? `<div class="progress-info"><span>${p.label} · ${p.completed}/${p.total}${p.paused ? ` · 暂缓 ${p.paused}` : ''}</span><b>${p.percent}%</b></div><progress max="100" value="${p.percent}"></progress>` : ''}<div class="card-actions">${button('详情', 'detail', e.id)}${button(e.kind === 'project' ? '删除项目' : '删除任务', 'delete-entity', e.id, 'text-button danger-button')}${!e.archived ? button('编辑', 'edit', e.id) : ''}${e.status === 'active' && !e.archived ? button('暂缓', 'pause', e.id) : ''}${e.status === 'paused' && !e.archived ? button('重新安排', 'resume', e.id) : ''}${e.kind === 'project' ? button(e.folderName || e.folderPath ? '项目文件夹' : '关联项目文件夹', 'project-folder', e.id) + button(e.archived ? '恢复项目' : '归档', 'archive', e.id) : ''}</div>${project && e.kind !== 'project' ? `<small class="project-name">${esc(project.title)}</small>` : ''}</div></article>`;
+    : `<input class="check" type="checkbox" data-done="${e.id}" aria-label="完成 ${esc(e.title)}" title="${e.status === 'done' ? '取消完成' : '标记完成'}" ${e.status === 'done' ? 'checked' : ''} ${e.archived || e.status === 'paused' ? 'disabled' : ''}>`}<button class="task-title" data-action="detail" data-id="${e.id}">${esc(e.title)}</button><span class="status">${e.archived ? '已归档' : itemStatus(e)}</span></div><div class="work-body">${parent ? `<div class="breadcrumbs">${esc(labels[parent.kind])}：${esc(parent.title)}${parent.status === 'paused' ? '（已暂缓）' : ''}</div>` : ''}${e.notes ? `<p class="task-note">${esc(e.notes).slice(0, 350)}</p>` : ''}<div class="card-tags"><span>${esc(e.priority || '一般')}</span>${e.kind !== 'project' ? `<span>${esc(titlePeriod(e.kind, e.period))}</span>` : ''}${categoryOf(state, e) !== unclassifiedCategory ? `<span class="category-tag">${esc(categoryOf(state, e).replaceAll('/', ' / '))}</span>` : ''}${e.rollovers ? `<span class="carry">已顺延 ${e.rollovers} 个周期</span>` : ''}${e.deadline ? `<span>${e.deadline<dateKey()&&e.status!=='done'?'已逾期 · ':''}截止 ${esc(e.deadline)}</span>` : ''}</div>${e.kind !== 'day' ? `<div class="progress-info"><span>${p.label} · ${p.completed}/${p.total}${p.paused ? ` · 暂缓 ${p.paused}` : ''}</span><b>${p.percent}%</b></div><progress max="100" value="${p.percent}"></progress>` : ''}<div class="card-actions">${button('详情', 'detail', e.id)}${button(e.kind === 'project' ? '删除项目' : '删除任务', 'delete-entity', e.id, 'text-button danger-button')}${!e.archived ? button('编辑', 'edit', e.id) : ''}${e.status === 'active' && !e.archived ? button('暂缓', 'pause', e.id) : ''}${e.status === 'paused' && !e.archived ? button('重新安排', 'resume', e.id) : ''}${e.kind === 'project' ? button(e.folderName || e.folderPath ? '项目文件夹' : '关联项目文件夹', 'project-folder', e.id) + button(e.archived ? '恢复项目' : '归档', 'archive', e.id) : ''}</div>${project && e.kind !== 'project' ? `<small class="project-name">${esc(project.title)}</small>` : ''}</div></article>`;
 }
 function dashboardWidgetData(id,today=dateKey()){
   const active=state.entities.filter(e=>!e.archived&&e.status==='active');
@@ -396,7 +396,7 @@ function savedViewsBar(){
  return `<div class="wb-saved-views">${button('保存此筛选','view-save')}${views.map(v=>button(esc(v.name),'view-open',v.id)+button('×','view-remove',v.id)).join('')}</div>`;
 }
 function planPage(kind) {
-  const list = state.entities.filter(e => e.kind === kind && !!e.archived === archiveView && (kind === 'project' || archiveView || wasInPeriod(e, viewPeriod)) && (!query || (e.title + e.notes).toLowerCase().includes(query.toLowerCase())) && (statusFilter === 'all' || e.status === statusFilter) && (priorityFilter === 'all' || e.priority === priorityFilter) && (!parentFilter || projectOf(state, e)?.id === parentFilter));
+  const list = state.entities.filter(e => e.kind === kind && !!e.archived === archiveView && (kind === 'project' || archiveView || wasInPeriod(e, viewPeriod)) && (!query || (e.title + e.notes).toLowerCase().includes(query.toLowerCase())) && (statusFilter === 'all' || e.status === statusFilter) && (priorityFilter === 'all' || e.priority === priorityFilter) && (!parentFilter || projectOf(state, e)?.id === parentFilter) && categoryMatches(categoryOf(state, e), categoryFilter));
   const current = kind !== 'project' && viewPeriod === period(kind);
   if (boardView(kind)) {
     const items = state.boardTasks.filter(boardTaskMatches);
@@ -406,7 +406,7 @@ function planPage(kind) {
   const planning = !archiveView ? `${current ? reviewBanner() : ''}${planningPanel(kind)}${current && kind !== 'day' ? '<div class="planning-hint"><strong>本期规划</strong><span>检查顺延事项，处理暂缓提醒，再补充本期重点。月度和每周事项无须分配执行日期。</span></div>' : ''}` : '';
   const emptyList = list.length ? '' : archiveView ? empty('当前范围没有已归档的事项。') : empty('当前范围没有事项。', 'new-' + kind);
   return `${toolbar(kind)}${planning}${kind === 'day' && !archiveView ? dailyViewBar(current) : ''}${filters(kind)}${savedViewsBar()}${bulkTools(list, kind)}
-    <div class="work-grid">${list.map(e => card(e, selecting)).join('')}</div>${emptyList}`;
+    ${kind === 'day' && state.settings.dailyGroupByCategory !== false && !archiveView ? dailyCategorizedCards(list, selecting) : `<div class="work-grid">${list.map(e => card(e, selecting)).join('')}</div>`}${emptyList}`;
 }
 function globalBoardPage(){
  const list=globalBoardItems(state,{projectId:globalBoardProject,search:globalBoardSearch});
@@ -427,6 +427,7 @@ function boardTaskMatches(task) {
   if (priorityFilter !== 'all' && task.priority !== priorityFilter) return false;
   const context = boardTaskContext(state, task.dailyTaskId);
   if (parentFilter && context.project?.id !== parentFilter) return false;
+  if (!categoryMatches(categoryOf(state, task), categoryFilter)) return false;
   const terms = [task.title, task.notes, task.stage === 'waiting' ? task.waitingReason : '', ...Object.values(context).map(item => item?.title)].join(' ').toLowerCase();
   return !query || terms.includes(query.toLowerCase());
 }
@@ -440,6 +441,7 @@ function dailyViewBar(isToday) {
       ${[['board', '看板任务'], ['list', '每日任务']].map(([id, label]) => `
         <button type="button" data-action="daily-layout" data-id="${id}" aria-pressed="${selected === id}">${label}</button>`).join('')}
     </div>
+    ${selected === 'list' ? `<div class="daily-category-switch" role="group" aria-label="每日任务分类展示">${button('按分类分组', 'daily-group', 'category', state.settings.dailyGroupByCategory !== false ? 'pill' : 'text-button')}${button('普通列表', 'daily-group', 'flat', state.settings.dailyGroupByCategory === false ? 'pill' : 'text-button')}</div>` : ''}
     ${selected === 'board' ? `<p class="section-copy">${isToday ? '拖动卡片或用状态菜单更新进度。' : '正在查看所选日期的看板任务。'}</p>` : ''}
   </div>`;
 }
@@ -458,6 +460,7 @@ function dailyBoardCard(task, canMove, selecting = false) {
       ${week ? `<span>周计划：${esc(week.title)}</span>` : ''}
       ${month ? `<span>月度目标：${esc(month.title)}</span>` : ''}
       ${project ? `<span>项目：${esc(project.title)}</span>` : ''}
+      <span>分类：${esc(categoryOf(state, task).replaceAll('/', ' / '))}</span>
       <span>${esc(task.priority)}</span>
       ${task.stage === 'waiting' && task.followUpDate ? `<span>跟进日期 <time datetime="${esc(task.followUpDate)}">${esc(task.followUpDate)}</time></span>` : ''}
       ${task.stage === 'waiting' && task.waitingReason ? `<span>${esc(task.waitingReason)}</span>` : ''}
