@@ -32,9 +32,12 @@ export function categoryOf(state, record, visited = new Set()) {
   if (visited.has(record.id)) return unclassifiedCategory;
   visited.add(record.id);
   const entities = state?.entities || [];
-  const linked = record.entityId || record.dailyTaskId || record.projectId || record.parentId;
-  const parent = linked && entities.find(item => item.id === linked);
-  if (parent) return categoryOf(state, parent, visited);
+  for (const linked of [record.entityId, record.dailyTaskId, record.projectId, record.parentId].filter(Boolean)) {
+    const parent = entities.find(item => item.id === linked);
+    if (!parent) continue;
+    const inherited = categoryOf(state, parent, new Set(visited));
+    if (inherited !== unclassifiedCategory) return inherited;
+  }
   return unclassifiedCategory;
 }
 export function categoryPaths(state) {
