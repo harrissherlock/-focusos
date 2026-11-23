@@ -299,7 +299,7 @@ function dashboardPage(){
  const allWidgets=dashboardWidgets.map(([id])=>id);
  const hasContent=allWidgets.some(id=>dashboardWidgetData(id,today).length>0);
  const shown=config.order.filter(id=>!config.hidden.includes(id)&&
-   (config.showEmpty||(id==='today'&&hasContent)||dashboardWidgetData(id,today).length>0));
+   (config.showEmpty||config.pinned.includes(id)||(id==='today'&&hasContent)||dashboardWidgetData(id,today).length>0));
  const available=shown.map((id,index)=>({id,index,wide:config.widths[id]==='wide'}));
  const widget=({id,index,wide})=>`<div class="wb-widget-shell ${wide?'wb-wide':''} ${dashboardEditing?'wb-rearrange':''}" style="--wb-order:${index}" data-dashboard-widget="${esc(id)}" ${dashboardEditing?`draggable="true" data-dashboard-drag="${esc(id)}" data-dashboard-drop="${esc(id)}"`:''}>${dashboardWidget(id,config.limit)}</div>`;
  const blocks=[];
@@ -344,14 +344,15 @@ function dashboardPage(){
       <div class="wb-config-list">
       ${config.order.map((id,index)=>{
         const label=dashboardWidgets.find(row=>row[0]===id)?.[1]||id;
-        const hidden=config.hidden.includes(id);
-        const wide=config.widths[id]==='wide';
         const count=dashboardWidgetData(id,today).length;
+        const hidden=config.hidden.includes(id);
+        const visible=!hidden&&(config.showEmpty||config.pinned.includes(id)||(id==='today'&&hasContent)||count>0);
+        const wide=config.widths[id]==='wide';
         return `<div class="wb-config-item" draggable="true" data-dashboard-drag="${esc(id)}" data-dashboard-drop="${esc(id)}">
           <span class="wb-grip" aria-hidden="true">⠿</span>
           <div class="wb-module-meta"><strong class="wb-module-title">${esc(label)}</strong><small>${count?count+' 条内容':'暂无内容'}</small></div>
           <div class="wb-config-actions">
-            ${button(hidden?'显示':'隐藏','dashboard-toggle',id)}
+            ${button(visible?'隐藏':'显示','dashboard-toggle',id)}
             ${button(wide?'标准宽度':'加宽','dashboard-width',id)}
             <button type="button" data-action="dashboard-move" data-id="${esc(id)}|-1" aria-label="上移 ${esc(label)}" ${index===0?'disabled':''}>↑</button>
             <button type="button" data-action="dashboard-move" data-id="${esc(id)}|1" aria-label="下移 ${esc(label)}" ${index===config.order.length-1?'disabled':''}>↓</button>
@@ -363,7 +364,7 @@ function dashboardPage(){
     </div>
    </section>
   </div>`:'';
- const start=!hasContent&&!config.showEmpty?`<section class="panel wb-welcome-panel">
+ const start=!hasContent&&!config.showEmpty&&!shown.length?`<section class="panel wb-welcome-panel">
    <div class="wb-welcome-icon" aria-hidden="true">✓</div>
    <div class="wb-welcome-copy">
      <span class="wb-welcome-label">开始使用</span>
@@ -1732,9 +1733,18 @@ app.addEventListener('click', async event => {
     else if (action === 'inbox-delete') confirm('删除收集记录', '将这条收集记录移入回收站？', () => deleteRecords('inbox', [id]), '确认删除');
     else if (action === 'inbox-convert') openForm('整理为规划事项', `<input type="hidden" name="inboxId" value="${id}"><label>放入<select name="kind">${kinds.map(k => option(k, labels[k], 'day')).join('')}</select></label>`, 'convert');
     else if (action === 'dashboard-config') { dashboardEditing = !dashboardEditing; render(); if(dashboardEditing)app.querySelector('.wb-editor-header [data-action="dashboard-config"]')?.focus(); else app.querySelector('.wb-settings-trigger')?.focus(); }
-    else if (action === 'dashboard-toggle') { const cfg=dashboardConfig(state); const hidden=cfg.hidden.includes(id)?cfg.hidden.filter(x=>x!==id):[...cfg.hidden,id]; if(!save(updateDashboard(state,{hidden})))throw Error(storageError); render(); }
+    else if (action === 'dashboard-toggle') {
+      const cfg=dashboardConfig(state);
+      if(!cfg.order.includes(id))throw Error('所选模块不存在');
+      const hasContent=dashboardWidgets.some(([wid])=>dashboardWidgetData(wid).length>0);
+      const visible=!cfg.hidden.includes(id)&&(cfg.showEmpty||cfg.pinned.includes(id)||(id==='today'&&hasContent)||dashboardWidgetData(id).length>0);
+      const hidden=visible?[...cfg.hidden,id]:cfg.hidden.filter(item=>item!==id);
+      const pinned=visible?cfg.pinned.filter(item=>item!==id):[...new Set([...cfg.pinned,id])];
+      if(!save(updateDashboard(state,{hidden,pinned})))throw Error(storageError);
+      render();
+    }
     else if (action === 'dashboard-width') { const cfg=dashboardConfig(state); const widths={...cfg.widths};if(widths[id]==='wide')delete widths[id];else widths[id]='wide';if(!save(updateDashboard(state,{widths})))throw Error(storageError);render(); }
-    else if (action === 'dashboard-reset') { if(!save(updateDashboard(state,{order:[...defaultDashboard],hidden:[],widths:{},showEmpty:false,limit:5})))throw Error(storageError);render(); }
+    else if (action === 'dashboard-reset') { if(!save(updateDashboard(state,{order:[...defaultDashboard],hidden:[],pinned:[],widths:{},showEmpty:false,limit:5})))throw Error(storageError);render(); }
     else if (action === 'dashboard-move') { const [wid,delta]=id.split('|'); const cfg=dashboardConfig(state),order=[...cfg.order],at=order.indexOf(wid),next=at+Number(delta);if(at>=0&&next>=0&&next<order.length){[order[at],order[next]]=[order[next],order[at]];if(!save(updateDashboard(state,{order})))throw Error(storageError);render();} }
     else if (action === 'global-group') {globalBoardGrouping=id;render();}
     else if (action === 'daily-group') {if(!save({...state,settings:{...state.settings,dailyGroupByCategory:id==='category'}}))throw Error(storageError);render();}
