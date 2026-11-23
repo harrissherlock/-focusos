@@ -308,7 +308,7 @@ function dashboardPage(){
    if(!current.length)return;
    const left=current.filter((_,i)=>i%2===0).map(widget).join('');
    const right=current.filter((_,i)=>i%2===1).map(widget).join('');
-   blocks.push(`<div class="wb-dashboard-pair"><div class="wb-dashboard-column">${left}</div><div class="wb-dashboard-column">${right}</div></div>`);
+   blocks.push(`<div class="wb-dashboard-pair ${current.length===1?'wb-single-pair':''}"><div class="wb-dashboard-column">${left}</div><div class="wb-dashboard-column">${right}</div></div>`);
    current=[];
  };
  for(const item of available){
