@@ -11,15 +11,17 @@ export function dashboardConfig(state) {
   const settings=state.settings?.dashboard || {};
   const ordered=[...new Set([...(Array.isArray(settings.order)?settings.order:[]),...defaultDashboard])]
     .filter(id=>validWidgets.has(id));
-  const hidden=Array.isArray(settings.hidden)?settings.hidden.filter(id=>validWidgets.has(id)):[];
+  const hidden=Array.isArray(settings.hidden)?[...new Set(settings.hidden.filter(id=>validWidgets.has(id)))]:[];
+  const pinned=Array.isArray(settings.pinned)?[...new Set(settings.pinned.filter(id=>validWidgets.has(id)&&!hidden.includes(id)))]:[];
   const widths=Object.fromEntries(Object.entries(settings.widths || {}).filter(([id,value])=>validWidgets.has(id)&&value==='wide'));
-  return {order:ordered,hidden,widths,showEmpty:settings.showEmpty===true,limit:Number.isInteger(settings.limit)&&settings.limit>=2&&settings.limit<=20?settings.limit:5};
+  return {order:ordered,hidden,pinned,widths,showEmpty:settings.showEmpty===true,limit:Number.isInteger(settings.limit)&&settings.limit>=2&&settings.limit<=20?settings.limit:5};
 }
 export function updateDashboard(state,patch) {
   const previous=dashboardConfig(state);
   const next={...previous,...patch};
   if(!Array.isArray(next.order)||new Set(next.order).size!==next.order.length||next.order.some(id=>!validWidgets.has(id)))throw Error('模块顺序无效');
-  if(!Array.isArray(next.hidden)||next.hidden.some(id=>!validWidgets.has(id)))throw Error('隐藏模块无效');
+  if(!Array.isArray(next.hidden)||new Set(next.hidden).size!==next.hidden.length||next.hidden.some(id=>!validWidgets.has(id)))throw Error('隐藏模块无效');
+  if(!Array.isArray(next.pinned)||new Set(next.pinned).size!==next.pinned.length||next.pinned.some(id=>!validWidgets.has(id)||next.hidden.includes(id)))throw Error('固定显示模块无效');
   if(!next.widths || typeof next.widths!=='object' || Array.isArray(next.widths) ||
      Object.entries(next.widths).some(([id,width])=>!validWidgets.has(id)||width!=='wide'))
     throw Error('模块宽度无效');
