@@ -13,8 +13,14 @@ export function dashboardConfig(state) {
     .filter(id=>validWidgets.has(id));
   const hidden=Array.isArray(settings.hidden)?[...new Set(settings.hidden.filter(id=>validWidgets.has(id)))]:[];
   const pinned=Array.isArray(settings.pinned)?[...new Set(settings.pinned.filter(id=>validWidgets.has(id)&&!hidden.includes(id)))]:[];
-  const widths=Object.fromEntries(Object.entries(settings.widths || {}).filter(([id,value])=>validWidgets.has(id)&&value==='wide'));
-  return {order:ordered,hidden,pinned,widths,showEmpty:settings.showEmpty===true,limit:Number.isInteger(settings.limit)&&settings.limit>=2&&settings.limit<=20?settings.limit:5};
+  const widths=Object.fromEntries(Object.entries(settings.widths || {}).flatMap(([id,value])=>{
+    if(!validWidgets.has(id))return [];
+    const cols=value==='wide'?12:value;
+    return Number.isInteger(cols)&&cols>=3&&cols<=12?[[id,cols]]:[];
+  }));
+  const heights=Object.fromEntries(Object.entries(settings.heights || {}).filter(([id,value])=>
+    validWidgets.has(id)&&Number.isInteger(value)&&value>=140&&value<=900));
+  return {order:ordered,hidden,pinned,widths,heights,showEmpty:settings.showEmpty===true,limit:Number.isInteger(settings.limit)&&settings.limit>=2&&settings.limit<=20?settings.limit:5};
 }
 export function updateDashboard(state,patch) {
   const previous=dashboardConfig(state);
@@ -23,8 +29,11 @@ export function updateDashboard(state,patch) {
   if(!Array.isArray(next.hidden)||new Set(next.hidden).size!==next.hidden.length||next.hidden.some(id=>!validWidgets.has(id)))throw Error('隐藏模块无效');
   if(!Array.isArray(next.pinned)||new Set(next.pinned).size!==next.pinned.length||next.pinned.some(id=>!validWidgets.has(id)||next.hidden.includes(id)))throw Error('固定显示模块无效');
   if(!next.widths || typeof next.widths!=='object' || Array.isArray(next.widths) ||
-     Object.entries(next.widths).some(([id,width])=>!validWidgets.has(id)||width!=='wide'))
+     Object.entries(next.widths).some(([id,width])=>!validWidgets.has(id)||!(width==='wide'||Number.isInteger(width)&&width>=3&&width<=12)))
     throw Error('模块宽度无效');
+  if(!next.heights || typeof next.heights!=='object' || Array.isArray(next.heights) ||
+     Object.entries(next.heights).some(([id,height])=>!validWidgets.has(id)||!Number.isInteger(height)||height<140||height>900))
+    throw Error('模块高度无效');
   if(typeof next.showEmpty!=='boolean')throw Error('空模块显示设置无效');
   if(!Number.isInteger(next.limit)||next.limit<2||next.limit>20)throw Error('展示数量必须介于 2 和 20');
   return {...state,settings:{...state.settings,dashboard:next}};
