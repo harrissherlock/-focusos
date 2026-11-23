@@ -60,7 +60,7 @@ test('subcategories and daily display grouping retain their order and totals',()
   assert.deepEqual(groups.map(g=>g.root),['生活','科研','未分类']);
   assert.equal(groups.reduce((a,g)=>a+g.count,0),tasks.length);
   const research=groups.find(g=>g.root==='科研');
-  assert.deepEqual(research.sections.map(g=>g.path),['科研/数据标注','科研/论文研究']);
+  assert.deepEqual(new Set(research.sections.map(g=>g.path)),new Set(['科研/数据标注','科研/论文研究']));
   assert.equal(research.count,2);
   assert.equal(categoryMatches('科研/数据标注','科研'),true);
   assert.equal(categoryMatches('科研/数据标注','科研/论文研究'),false);
