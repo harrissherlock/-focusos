@@ -76,9 +76,13 @@ try {
         Start-Sleep -Seconds 1
         $task = Get-ScheduledTask -TaskName $taskName
         $info = Get-ScheduledTaskInfo -TaskName $taskName
-        if ($info.LastRunTime -ge $start.LocalDateTime.AddSeconds(-1) -and $task.State -ne 'Running') { break }
+        if ($info.LastRunTime -ge $start.LocalDateTime.AddSeconds(-1) -and
+            $task.State -ne 'Running' -and $info.LastTaskResult -eq 0 -and
+            (Test-Path -LiteralPath $delivered)) { break }
     } while ([DateTimeOffset]::UtcNow -lt $deadline)
-    if ($info.LastRunTime -lt $start.LocalDateTime.AddSeconds(-1) -or $info.LastTaskResult -ne 0) {
+    if ($info.LastRunTime -lt $start.LocalDateTime.AddSeconds(-1) -or
+        $task.State -eq 'Running' -or $info.LastTaskResult -ne 0 -or
+        !(Test-Path -LiteralPath $delivered)) {
         throw ('The scheduled notifier did not run successfully after the server stopped. Last result: ' + $info.LastTaskResult)
     }
     $seen = @(Get-Content -LiteralPath $delivered -Raw -Encoding UTF8 | ConvertFrom-Json)
