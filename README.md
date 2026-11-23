@@ -4,7 +4,11 @@ A local-first personal workspace for projects, monthly goals, weekly plans and d
 
 ## Personal workbench
 
-The Home dashboard presents a concise activity summary, today's tasks and the most relevant active modules. Empty secondary modules are collapsed into one short notice so a newly created workspace stays clear. To customize, use **总览 → 自定义首页**. Reorder modules by dragging or using the 上移/下移 buttons, show or hide them, choose standard or wide width, and adjust how many records each displays. The **始终显示空模块** setting shows every enabled module regardless of content. Changes save immediately and persist after refresh; **恢复默认布局** restores the starting arrangement. **跨项目看板** displays board cards grouped by project, status or shared category. Cards remain connected to original daily tasks. Saved views preserve the current search, project and category filters.
+The **总览** page keeps attention on today's actionable tasks and current project progress. A new or empty workspace shows one clear set of starting actions; modules without records remain hidden until relevant content exists. When several modules have content, they use two independently stacked columns on desktop to avoid uneven empty space. Today's tasks are organized by shared work categories.
+
+Choose **总览 → 自定义布局** to open the compact settings panel on the right. Drag a module to reorder it, use the up/down buttons, show or hide individual modules, change widths, and set the number of records to display. Enable **显示没有内容的模块** when you want to see every configured module. Changes are saved immediately and persist after refresh. The panel can be closed with **完成设置**, Escape, or by clicking outside it. **恢复默认布局** restores the initial settings. On narrow screens, modules are shown in the configured order in one column.
+
+The **跨项目看板** displays board cards grouped by project, status or shared category. Cards remain connected to original daily tasks. Saved views preserve the current search, project and category filters.
 
 Press **Ctrl+K** in FocusOS for a keyboard search across pages, tasks, projects, board cards, inspirations and indexed Obsidian notes.
 
