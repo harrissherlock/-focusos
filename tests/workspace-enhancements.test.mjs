@@ -94,16 +94,24 @@ test('standalone data import interface is absent and Obsidian import remains ava
 
 test('dashboard controls persist order, visibility, width and row count',()=>{
   const original=fixture();
-  let modified=updateDashboard(original,{order:[...defaultDashboard].reverse(),hidden:['today'],widths:{projects:'wide'},limit:9});
+  let modified=updateDashboard(original,{order:[...defaultDashboard].reverse(),hidden:['today'],widths:{projects:8},heights:{projects:320},limit:9});
   const stored=JSON.parse(JSON.stringify(modified));
   const prefs=dashboardConfig(stored);
   assert.equal(prefs.order[0],defaultDashboard.at(-1));
   assert.ok(prefs.hidden.includes('today'));
-  assert.equal(prefs.widths.projects,'wide');
+  assert.equal(prefs.widths.projects,8);
+  assert.equal(prefs.heights.projects,320);
   assert.equal(prefs.limit,9);
   assert.deepEqual(dashboardConfig(original).hidden,[]);
   assert.throws(()=>updateDashboard(original,{widths:{home:'wide'}}),/模块宽度/);
   assert.throws(()=>updateDashboard(original,{widths:{projects:'invalid'}}),/模块宽度/);
+  assert.throws(()=>updateDashboard(original,{widths:{projects:2}}),/模块宽度/);
+  assert.throws(()=>updateDashboard(original,{widths:{projects:13}}),/模块宽度/);
+  assert.throws(()=>updateDashboard(original,{heights:{projects:100}}),/模块高度/);
+  assert.throws(()=>updateDashboard(original,{heights:{projects:1000}}),/模块高度/);
+  const legacy=JSON.parse(JSON.stringify(original));
+  legacy.settings.dashboard={widths:{projects:'wide'}};
+  assert.equal(dashboardConfig(legacy).widths.projects,12);
   modified=reorderDashboard(modified,'today','projects');
   assert.ok(dashboardConfig(modified).order.indexOf('today')<dashboardConfig(modified).order.indexOf('projects'));
   assert.throws(()=>reorderDashboard(original,'invalid','today'),/模块不存在/);
@@ -128,12 +136,15 @@ test('dashboard customization has visible and reachable controls',async()=>{
   assert.match(app,/function dashboardPage\(\)/);
   assert.match(app,/\$\{settings\}/);
   assert.match(app,/wb-dashboard-overlay/);
-  assert.match(app,/wb-dashboard-pair/);
+  assert.match(app,/wb-smart-grid/);
+  assert.match(app,/data-dashboard-resize/);
+  assert.match(app,/data-dashboard-width/);
+  assert.match(app,/data-dashboard-height/);
   assert.match(app,/wb-welcome-panel/);
   assert.match(app,/data-dashboard-drag/);
   assert.match(app,/data-dashboard-drop/);
   assert.match(app,/action === 'dashboard-toggle'/);
-  assert.match(app,/action === 'dashboard-width'/);
+  assert.match(app,/pointermove/);
   assert.match(app,/action === 'dashboard-move'/);
   assert.match(app,/action === 'dashboard-reset'/);
   assert.match(app,/id === 'dashboard-limit'/);
