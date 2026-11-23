@@ -300,22 +300,20 @@ function dashboardPage(){
  const hasContent=allWidgets.some(id=>dashboardWidgetData(id,today).length>0);
  const shown=config.order.filter(id=>!config.hidden.includes(id)&&
    (config.showEmpty||config.pinned.includes(id)||(id==='today'&&hasContent)||dashboardWidgetData(id,today).length>0));
- const available=shown.map((id,index)=>({id,index,wide:config.widths[id]==='wide'}));
- const widget=({id,index,wide})=>`<div class="wb-widget-shell ${wide?'wb-wide':''} ${dashboardEditing?'wb-rearrange':''}" style="--wb-order:${index}" data-dashboard-widget="${esc(id)}" ${dashboardEditing?`draggable="true" data-dashboard-drag="${esc(id)}" data-dashboard-drop="${esc(id)}"`:''}>${dashboardWidget(id,config.limit)}</div>`;
- const blocks=[];
- let current=[];
- const addColumns=()=>{
-   if(!current.length)return;
-   const left=current.filter((_,i)=>i%2===0).map(widget).join('');
-   const right=current.filter((_,i)=>i%2===1).map(widget).join('');
-   blocks.push(`<div class="wb-dashboard-pair ${current.length===1?'wb-single-pair':''}"><div class="wb-dashboard-column">${left}</div><div class="wb-dashboard-column">${right}</div></div>`);
-   current=[];
- };
- for(const item of available){
-   if(item.wide){addColumns();blocks.push(widget(item));}
-   else current.push(item);
- }
- addColumns();
+ const available=shown.map((id,index)=>({id,index,cols:config.widths[id]||6,height:config.heights[id]||0}));
+ const widget=({id,index,cols,height})=>`<section class="wb-widget-shell ${dashboardEditing?'wb-rearrange':''}"
+   data-dashboard-widget="${esc(id)}" ${dashboardEditing?`data-dashboard-drop="${esc(id)}"`:''}
+   style="--wb-cols:${cols};--wb-height:${height?height+'px':'auto'};--wb-order:${index}">
+   ${dashboardEditing?`<div class="wb-widget-toolbar">
+     <span class="wb-widget-grip" draggable="true" data-dashboard-drag="${esc(id)}"
+       title="拖动调整模块位置" aria-label="拖动${esc(dashboardWidgets.find(row=>row[0]===id)?.[1]||id)}调整位置">⠿</span>
+     <strong>${esc(dashboardWidgets.find(row=>row[0]===id)?.[1]||id)}</strong>
+     <span>拖动左侧移动模块 · 拖动右下角调整大小</span>
+   </div>`:''}
+   ${dashboardWidget(id,config.limit)}
+   ${dashboardEditing?`<button type="button" class="wb-resize-handle" data-dashboard-resize="${esc(id)}"
+     aria-label="调整模块大小" title="拖动调整宽度和高度">◢</button>`:''}
+ </section>`;
  const tasks=dashboardWidgetData('today',today).filter(item=>item.status!=='done');
  const followups=dashboardWidgetData('followups',today);
  const projects=dashboardWidgetData('projects',today);
@@ -340,20 +338,24 @@ function dashboardPage(){
         </label>
         <label class="wb-editor-check"><input type="checkbox" id="dashboard-show-empty" ${config.showEmpty?'checked':''}>显示没有内容的模块</label>
       </div>
-      <div class="wb-editor-section-title"><h3>模块管理</h3><p>拖动以排序，也可以使用上下移动按钮。</p></div>
+      <div class="wb-editor-section-title"><h3>模块管理</h3><p>可拖动工作台上的模块标题和右下角，也能在这里精确设置宽度、高度及顺序。</p></div>
       <div class="wb-config-list">
       ${config.order.map((id,index)=>{
         const label=dashboardWidgets.find(row=>row[0]===id)?.[1]||id;
         const count=dashboardWidgetData(id,today).length;
         const hidden=config.hidden.includes(id);
         const visible=!hidden&&(config.showEmpty||config.pinned.includes(id)||(id==='today'&&hasContent)||count>0);
-        const wide=config.widths[id]==='wide';
+        const cols=config.widths[id]||6;
+        const height=config.heights[id]||0;
         return `<div class="wb-config-item" draggable="true" data-dashboard-drag="${esc(id)}" data-dashboard-drop="${esc(id)}">
           <span class="wb-grip" aria-hidden="true">⠿</span>
           <div class="wb-module-meta"><strong class="wb-module-title">${esc(label)}</strong><small>${hidden?'已隐藏':config.pinned.includes(id)&&!count?'固定显示':count?count+' 条内容':'暂无内容 · 可手动显示'}</small></div>
           <div class="wb-config-actions">
             ${button(visible?'隐藏':'显示','dashboard-toggle',id)}
-            ${button(wide?'标准宽度':'加宽','dashboard-width',id)}
+            <label class="wb-size-select">宽度<select data-dashboard-width="${esc(id)}" aria-label="${esc(label)}宽度">
+              ${[3,4,5,6,7,8,9,10,11,12].map(n=>`<option value="${n}" ${n===cols?'selected':''}>${Math.round(n/12*100)}%</option>`).join('')}
+            </select></label>
+            <label class="wb-height-control">高度<input type="number" data-dashboard-height="${esc(id)}" aria-label="${esc(label)}高度" min="140" max="900" step="20" placeholder="自动" value="${height||''}"></label>
             <button type="button" data-action="dashboard-move" data-id="${esc(id)}|-1" aria-label="上移 ${esc(label)}" ${index===0?'disabled':''}>↑</button>
             <button type="button" data-action="dashboard-move" data-id="${esc(id)}|1" aria-label="下移 ${esc(label)}" ${index===config.order.length-1?'disabled':''}>↓</button>
           </div>
@@ -383,7 +385,7 @@ function dashboardPage(){
   </div>
   ${summary}${reviewBanner()}
   <div class="wb-widget-grid wb-smart-grid ${available.length===1?'wb-single':''}">
-    ${blocks.join('')}${start}
+    ${available.map(widget).join('')}${start}
   </div>
   ${settings}
  `;
@@ -1133,7 +1135,7 @@ async function checkConnections(){
 }
 function render() {
   const today = dateKey(), done = state.entities.filter(e => e.kind === 'day' && e.status === 'done' && e.completedAt === today).length;
-  app.innerHTML = `<aside><div class="brand"><div class="avatar">F</div><div class="brand-text"><strong>FocusOS</strong><small>项目与规划工作台</small></div></div><nav>${nav.map(([id, icon, title]) => `<button data-action="nav" data-id="${id}" aria-label="${title}" class="${page === id ? 'active' : ''}"><span>${icon}</span><span class="nav-text">${title}</span></button>`).join('')}</nav><div class="sidebar-foot">${dataStatus()}</div></aside><main class="${page==='home'?'wb-home':''}"><header class="hero"><div><h1>你好，${esc(state.settings?.name || 'weiwei')} ☀</h1><p class="date-line">${new Date().toLocaleDateString('zh-CN', { dateStyle: 'full' })}</p><small>今天已完成 ${done} 项任务 · ${state.inbox.length} 项内容待整理</small></div><div class="header-actions"><form id="global-search"><input name="query" aria-label="全局搜索" placeholder="搜索项目、任务、笔记…" required><button type="submit" aria-label="搜索">⌕</button></form>${button('快捷操作 Ctrl+K', 'command-open')}${button('＋ 快速记录', 'capture', '', 'pill')}</div></header>${loadError || storageError || localWarning ? `<div class="warning" role="alert">${esc(loadError || storageError || localWarning)}</div>` : ''}<div class="content">${selectedEntity ? detail() : page === 'home' ? dashboardPage() : kinds.includes(page) ? planPage(page) : page === 'backlog' ? backlogPage() : page === 'inbox' ? inboxPage() : page === 'inspiration' ? inspirationPage() : page === 'calendar' ? calendarPage() : page === 'obsidian' ? notesPage() : page === 'review' ? reviewPage() : page === 'assistant' ? assistantPage(state, assistant) : page === 'global-board' ? globalBoardPage() : page === 'notifications' ? notificationsPage() : page === 'search' ? searchPage() : page === 'trash' ? trashPage() : settingsPage()}</div><footer>FocusOS · 项目有方向，行动有记录</footer></main>`;
+  app.innerHTML = `<aside><div class="brand"><div class="avatar">F</div><div class="brand-text"><strong>FocusOS</strong><small>项目与规划工作台</small></div></div><nav>${nav.map(([id, icon, title]) => `<button data-action="nav" data-id="${id}" aria-label="${title}" class="${page === id ? 'active' : ''}"><span>${icon}</span><span class="nav-text">${title}</span></button>`).join('')}</nav><div class="sidebar-foot">${dataStatus()}</div></aside><main class="${page==='home'?'wb-home':''} ${dashboardEditing&&page==='home'?'wb-editing':''}"><header class="hero"><div><h1>你好，${esc(state.settings?.name || 'weiwei')} ☀</h1><p class="date-line">${new Date().toLocaleDateString('zh-CN', { dateStyle: 'full' })}</p><small>今天已完成 ${done} 项任务 · ${state.inbox.length} 项内容待整理</small></div><div class="header-actions"><form id="global-search"><input name="query" aria-label="全局搜索" placeholder="搜索项目、任务、笔记…" required><button type="submit" aria-label="搜索">⌕</button></form>${button('快捷操作 Ctrl+K', 'command-open')}${button('＋ 快速记录', 'capture', '', 'pill')}</div></header>${loadError || storageError || localWarning ? `<div class="warning" role="alert">${esc(loadError || storageError || localWarning)}</div>` : ''}<div class="content">${selectedEntity ? detail() : page === 'home' ? dashboardPage() : kinds.includes(page) ? planPage(page) : page === 'backlog' ? backlogPage() : page === 'inbox' ? inboxPage() : page === 'inspiration' ? inspirationPage() : page === 'calendar' ? calendarPage() : page === 'obsidian' ? notesPage() : page === 'review' ? reviewPage() : page === 'assistant' ? assistantPage(state, assistant) : page === 'global-board' ? globalBoardPage() : page === 'notifications' ? notificationsPage() : page === 'search' ? searchPage() : page === 'trash' ? trashPage() : settingsPage()}</div><footer>FocusOS · 项目有方向，行动有记录</footer></main>`;
   const bulkToolbar = app.querySelector('.bulk-tools');
   if (bulkToolbar) {
     const items = [...app.querySelectorAll('[data-bulk-id], [data-board-bulk-id], [data-other-id]')];
@@ -1743,8 +1745,8 @@ app.addEventListener('click', async event => {
       if(!save(updateDashboard(state,{hidden,pinned})))throw Error(storageError);
       render();
     }
-    else if (action === 'dashboard-width') { const cfg=dashboardConfig(state); const widths={...cfg.widths};if(widths[id]==='wide')delete widths[id];else widths[id]='wide';if(!save(updateDashboard(state,{widths})))throw Error(storageError);render(); }
-    else if (action === 'dashboard-reset') { if(!save(updateDashboard(state,{order:[...defaultDashboard],hidden:[],pinned:[],widths:{},showEmpty:false,limit:5})))throw Error(storageError);render(); }
+    else if (action === 'dashboard-width') { const cfg=dashboardConfig(state); const widths={...cfg.widths};widths[id]=widths[id]===12?6:12;if(!save(updateDashboard(state,{widths})))throw Error(storageError);render(); }
+    else if (action === 'dashboard-reset') { if(!save(updateDashboard(state,{order:[...defaultDashboard],hidden:[],pinned:[],widths:{},heights:{},showEmpty:false,limit:5})))throw Error(storageError);render(); }
     else if (action === 'dashboard-move') { const [wid,delta]=id.split('|'); const cfg=dashboardConfig(state),order=[...cfg.order],at=order.indexOf(wid),next=at+Number(delta);if(at>=0&&next>=0&&next<order.length){[order[at],order[next]]=[order[next],order[at]];if(!save(updateDashboard(state,{order})))throw Error(storageError);render();} }
     else if (action === 'global-group') {globalBoardGrouping=id;render();}
     else if (action === 'daily-group') {if(!save({...state,settings:{...state.settings,dailyGroupByCategory:id==='category'}}))throw Error(storageError);render();}
