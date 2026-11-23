@@ -1,4 +1,4 @@
-import { projectOf, taskStepRows } from './domain.js';
+import { projectOf, taskStepRows, categoryOf } from './domain.js';
 
 export const projectSubdirectories = ['资料', '文档', '成果'];
 const projectFileName = '项目资料.md';
@@ -19,12 +19,13 @@ const singleLine = value => clean(value).replace(/\n/g, ' ').replace(/([\\`*_{}[
 const block = value => clean(value).split('\n').map(line => line ? '> ' + line : '>').join('\n') || '> （暂无说明）';
 const marker = id => '<!-- FocusOS Project ' + id + ' -->';
 
-function taskLine(item) {
+function taskLine(item, state) {
   const completed = item.status === 'done';
   const kind = { month: '月度目标', week: '每周计划', day: '每日任务' }[item.kind] || '任务';
   const lines = ['### ' + kind + ' · ' + singleLine(item.title),
     '- 状态：' + (completed ? '已完成' : item.status === 'paused' ? '暂缓' : '进行中') +
-      (item.period ? '，周期：' + item.period : '')];
+      (item.period ? '，周期：' + item.period : ''),
+    '- 分类：' + singleLine(categoryOf(state, item))];
   if (clean(item.notes)) lines.push(block(item.notes));
   const rows = taskStepRows(item);
   if (rows.length) lines.push('', ...rows.map(step =>
@@ -40,7 +41,7 @@ export function projectMaterialsMarkdown(project, state, exportedDate = new Date
   const ideas = (state.inspirations || []).filter(belongs);
   const inbox = (state.inbox || []).filter(belongs);
   const header = [marker(project.id), '# ' + singleLine(project.title), '',
-    '更新日期：' + exportedDate, '', '## 项目说明', '', block(project.notes), '', '## 项目目录', ''];
+    '更新日期：' + exportedDate, '分类：' + singleLine(categoryOf(state, project)), '', '## 项目说明', '', block(project.notes), '', '## 项目目录', ''];
   if (project.steps?.length) {
     header.push(...taskStepRows(project).map(step =>
       '  '.repeat(Math.min(step.depth, 30)) + '- [' + (step.done ? 'x' : ' ') + '] ' + singleLine(step.title)));
@@ -49,13 +50,14 @@ export function projectMaterialsMarkdown(project, state, exportedDate = new Date
   if (tasks.length) {
     const order = { month: 0, week: 1, day: 2 };
     header.push(...tasks.sort((a, b) => (order[a.kind] ?? 3) - (order[b.kind] ?? 3) ||
-      String(a.period || '').localeCompare(String(b.period || ''))).map(taskLine));
+      String(a.period || '').localeCompare(String(b.period || ''))).map(task => taskLine(task, state)));
+
   } else header.push('（暂无关联任务）');
   header.push('', '## 灵感', '');
   if (ideas.length) header.push(...ideas.map(idea => {
     const source = idea.entityId === project.id ? project : state.entities.find(item => item.id === idea.entityId);
     const path = source?.steps?.find(step => step.id === idea.stepId);
-    return '- ' + singleLine(idea.title) + '（' + singleLine(idea.category || '未分类') +
+    return '- ' + singleLine(idea.title) + '（' + singleLine(categoryOf(state, idea)) +
       (source ? '，关联：' + singleLine(source.title) : '') +
       (path ? ' / ' + singleLine(path.title) : '') + '）' +
       (clean(idea.body) ? '\n' + block(idea.body) : '');
@@ -64,7 +66,7 @@ export function projectMaterialsMarkdown(project, state, exportedDate = new Date
   header.push('', '## 收集箱', '');
   if (inbox.length) header.push(...inbox.map(item => {
     const source = item.entityId === project.id ? project : state.entities.find(row => row.id === item.entityId);
-    return '- ' + singleLine(item.title) + (source ? '（关联：' + singleLine(source.title) + '）' : '') +
+    return '- ' + singleLine(item.title) + '（分类：' + singleLine(categoryOf(state, item)) + '）' + (source ? '（关联：' + singleLine(source.title) + '）' : '') +
       (clean(item.notes) ? '\n' + block(item.notes) : '');
   }));
   else header.push('（暂无收集记录）');
