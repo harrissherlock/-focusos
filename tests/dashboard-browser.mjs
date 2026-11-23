@@ -300,7 +300,52 @@ try {
   await until(()=>evaluate("document.querySelector('#toast')?.textContent.includes('项目资料已更新到本地文件夹')"),'本地项目资料未更新。');
   const existingContents=await evaluate("(async()=>{const p=await(await navigator.storage.getDirectory()).getDirectoryHandle('科研项目');const d=await p.getDirectoryHandle('FocusOS');return(await(await d.getFileHandle('项目资料.md')).getFile()).text()})()");
   assert.ok(existingContents.includes('已整理的新实验'));
-  console.log('Browser verification passed: dashboard, task phases, project folders and saved project documents.');
+
+  // Verify cross-module categories, inherited task categories and daily grouping.
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"project\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"detail\"][data-id=\""+projectId+"\"]').click()");
+  await evaluate("document.querySelector('.page-heading [data-action=\"edit\"]').click()");
+  await evaluate("document.querySelector('#edit-form input[name=\"category\"]').value='科研/数据标注';document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.some(e=>e.id==="+JSON.stringify(projectId)+"&&e.category==='科研/数据标注')"),'项目分类未保存。');
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"settings\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"category-add\"]').click()");
+  await evaluate("document.querySelector('#edit-form select[name=\"parentCategory\"]').value='科研';document.querySelector('#edit-form input[name=\"name\"]').value='论文研究';document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.categories.includes('科研/论文研究')"),'二级分类未保存。');
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"day\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"daily-layout\"][data-id=\"list\"]').click()");
+  assert.equal(await evaluate("!!document.querySelector('[data-daily-category=\"科研\"]')"),true);
+  assert.equal(await evaluate("document.querySelector('[data-daily-category=\"科研\"]').textContent.includes('尝试新的实验')"),true);
+  await evaluate("document.querySelector('[data-action=\"new\"][data-id=\"day\"]').click()");
+  await evaluate("document.querySelector('#edit-form input[name=\"title\"]').value='整理客厅';document.querySelector('#edit-form input[name=\"category\"]').value='生活';document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("!!document.querySelector('[data-daily-category=\"生活\"]')"),'生活分类的每日任务没有分组。');
+  await evaluate("document.querySelector('[data-action=\"new\"][data-id=\"day\"]').click()");
+  await evaluate("document.querySelector('#edit-form input[name=\"title\"]').value='阅读论文';document.querySelector('#edit-form input[name=\"category\"]').value='科研/论文研究';document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("!!document.querySelector('[data-category-path=\"科研/论文研究\"]')"),'二级分类没有显示。');
+  assert.equal(await evaluate("document.querySelector('[data-category-path=\"科研/论文研究\"]').textContent.includes('阅读论文')"),true);
+  await evaluate("document.querySelector('#filters select[name=\"categoryFilter\"]').value='科研';document.querySelector('#filters').requestSubmit()");
+  assert.equal(await evaluate("document.querySelectorAll('[data-daily-category=\"生活\"]').length"),0);
+  assert.equal(await evaluate("!!document.querySelector('[data-category-path=\"科研/论文研究\"]')"),true);
+  await evaluate("document.querySelector('[data-action=\"daily-group\"][data-id=\"flat\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.category-daily-groups').length"),0);
+  assert.equal(await evaluate("document.querySelector('.work-grid').textContent.includes('阅读论文')"),true);
+  await evaluate("document.querySelector('[data-action=\"daily-group\"][data-id=\"category\"]').click()");
+  await send('Page.reload',{ignoreCache:true});
+  await until(()=>evaluate("document.readyState==='complete'&&!!document.querySelector('[data-action=\"nav\"][data-id=\"day\"]')"),'分类视图刷新后无法打开。');
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"day\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"daily-layout\"][data-id=\"list\"]').click()");
+  assert.equal(await evaluate("!!document.querySelector('[data-daily-category=\"生活\"]')"),true);
+  assert.equal(await evaluate("!!document.querySelector('[data-category-path=\"科研/论文研究\"]')"),true);
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"inbox\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"capture\"]').click()");
+  await evaluate("document.querySelector('#edit-form input[name=\"title\"]').value='科研资料待整理';document.querySelector('#edit-form select[name=\"entityId\"]').value="+JSON.stringify(projectId)+";document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("document.querySelector('.inbox-row')?.textContent.includes('科研资料待整理')"),'分类收集记录未保存。');
+  assert.equal(await evaluate("document.querySelector('.inbox-row .idea-category-label').textContent"),'科研/数据标注');
+  await evaluate("document.querySelector('[data-action=\"inbox-filter\"][data-id=\"生活\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.inbox-row').length"),0);
+  await evaluate("document.querySelector('[data-action=\"inbox-filter\"][data-id=\"科研\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.inbox-row').length")>=1,true);
+
+  console.log('Browser verification passed: shared category management, inheritance and daily category groups.');
 
 } finally {
   try{ws?.close();}catch{}
