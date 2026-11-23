@@ -121,8 +121,10 @@ try {
   const moved=await evaluate("document.querySelectorAll('.wb-config-item')[1].dataset.dashboardDrag");
   await evaluate("document.querySelector('.wb-config-item[data-dashboard-drag=\"'+document.querySelectorAll('.wb-config-item')[1].dataset.dashboardDrag+'\"] button[data-action=\"dashboard-move\"][data-id$=\"|-1\"]').click()");
   assert.equal(await evaluate("document.querySelector('.wb-config-item').dataset.dashboardDrag"),moved);
-  await evaluate("document.querySelector('[data-action=\"dashboard-width\"][data-id=\"projects\"]').click()");
-  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.widths.projects"),'wide');
+  await evaluate("const e=document.querySelector('[data-dashboard-width=\"projects\"]');e.value='8';e.dispatchEvent(new Event('change',{bubbles:true}))");
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.widths.projects"),8);
+  await evaluate("const e=document.querySelector('[data-dashboard-height=\"projects\"]');e.value='320';e.dispatchEvent(new Event('change',{bubbles:true}))");
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.heights.projects"),320);
   await evaluate("const input=document.querySelector('#dashboard-limit');input.value='7';input.dispatchEvent(new Event('change',{bubbles:true}));");
   assert.equal(await evaluate("document.querySelector('#dashboard-limit').value"),'7');
 
@@ -134,7 +136,8 @@ try {
   assert.equal(await evaluate("!!document.querySelector('.wb-welcome-panel')"),true);
   await evaluate("document.querySelector('[data-action=\"dashboard-config\"]').click()");
   assert.equal(await evaluate("document.querySelectorAll('.wb-config-item').length"),8);
-  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.widths.projects"),'wide');
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.widths.projects"),8);
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.heights.projects"),320);
   assert.equal(await evaluate("document.querySelector('#dashboard-limit').value"),'7');
   assert.equal(await evaluate("document.querySelector('.wb-config-item').dataset.dashboardDrag"),moved);
   await evaluate("document.querySelector('[data-action=\"dashboard-reset\"]').click()");
@@ -167,13 +170,13 @@ try {
   assert.equal(await evaluate("!!document.querySelector('.wb-welcome-panel')"),false);
   assert.equal(await evaluate("!!document.querySelector('.wb-overview-strip')"),true);
   assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),1);
-  assert.equal(await evaluate("!!document.querySelector('.wb-single-pair')"),true);
+  assert.ok(await evaluate("document.querySelector('.wb-widget-shell').getBoundingClientRect().width > document.querySelector('.wb-smart-grid').getBoundingClientRect().width * .45"),'模块宽度明显小于设置值。');
   assert.equal(await evaluate("document.querySelector('.wb-task-category')?.textContent.includes('未分类')"),true);
   await new Promise(resolve=>setTimeout(resolve,1700));
   await capture('dashboard-with-tasks-desktop');
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
   await until(()=>evaluate("document.documentElement.clientWidth<=390"),'移动端视口未应用。');
-  assert.equal(await evaluate("getComputedStyle(document.querySelector('.wb-smart-grid')).gridTemplateColumns.split(' ').length"),1);
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('.wb-smart-grid')).gridTemplateColumns.split(' ').length"),6);
   assert.ok(await evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth")<=3,'移动端首页出现水平溢出。');
   await capture('dashboard-with-tasks-mobile');
   await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
@@ -185,8 +188,8 @@ try {
   const dailyId=await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.kind==='day')?.id");
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"home\"]').click()");
   await until(()=>evaluate("document.querySelectorAll('.wb-widget-shell').length===2"),'工作台没有展示每日任务与项目进度。');
-  assert.equal(await evaluate("document.querySelectorAll('.wb-dashboard-pair>.wb-dashboard-column').length"),2);
-  assert.equal(await evaluate("document.querySelectorAll('.wb-dashboard-pair>.wb-dashboard-column .wb-widget-shell').length"),2);
+  assert.equal(await evaluate("document.querySelectorAll('.wb-smart-grid>.wb-widget-shell').length"),2);
+  assert.ok(await evaluate("(()=>{const grid=document.querySelector('.wb-smart-grid').getBoundingClientRect();const blocks=[...document.querySelectorAll('.wb-smart-grid>.wb-widget-shell')].map(el=>el.getBoundingClientRect());return blocks.every(r=>r.width>=grid.width*.4&&r.right<=grid.right+2&&r.left>=grid.left-2)})()"),'项目卡片宽度与容器不匹配。');
   assert.equal(await evaluate("document.querySelectorAll('.wb-compact-empty').length"),0);
   await capture('dashboard-with-tasks-and-projects');
 
