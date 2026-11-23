@@ -338,8 +338,8 @@ try {
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"inbox\"]').click()");
   await evaluate("document.querySelector('[data-action=\"capture\"]').click()");
   await evaluate("document.querySelector('#edit-form input[name=\"title\"]').value='科研资料待整理';document.querySelector('#edit-form select[name=\"entityId\"]').value="+JSON.stringify(projectId)+";document.querySelector('#edit-form').requestSubmit()");
-  await until(()=>evaluate("document.querySelector('.inbox-row')?.textContent.includes('科研资料待整理')"),'分类收集记录未保存。');
-  assert.equal(await evaluate("document.querySelector('.inbox-row .idea-category-label').textContent"),'科研/数据标注');
+  await until(()=>evaluate("Array.from(document.querySelectorAll('.inbox-row')).some(x=>x.textContent.includes('科研资料待整理'))"),'分类收集记录未保存。');
+  assert.equal(await evaluate("Array.from(document.querySelectorAll('.inbox-row')).find(x=>x.textContent.includes('科研资料待整理'))?.querySelector('.idea-category-label')?.textContent"),'科研/数据标注');
   await evaluate("document.querySelector('[data-action=\"inbox-filter\"][data-id=\"生活\"]').click()");
   assert.equal(await evaluate("document.querySelectorAll('.inbox-row').length"),0);
   await evaluate("document.querySelector('[data-action=\"inbox-filter\"][data-id=\"科研\"]').click()");
