@@ -121,9 +121,9 @@ try {
   const moved=await evaluate("document.querySelectorAll('.wb-config-item')[1].dataset.dashboardDrag");
   await evaluate("document.querySelector('.wb-config-item[data-dashboard-drag=\"'+document.querySelectorAll('.wb-config-item')[1].dataset.dashboardDrag+'\"] button[data-action=\"dashboard-move\"][data-id$=\"|-1\"]').click()");
   assert.equal(await evaluate("document.querySelector('.wb-config-item').dataset.dashboardDrag"),moved);
-  await evaluate("const e=document.querySelector('[data-dashboard-width=\"projects\"]');e.value='8';e.dispatchEvent(new Event('change',{bubbles:true}))");
+  await evaluate("(()=>{const e=document.querySelector('[data-dashboard-width=\"projects\"]');e.value='8';e.dispatchEvent(new Event('change',{bubbles:true}))})()");
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.widths.projects"),8);
-  await evaluate("const e=document.querySelector('[data-dashboard-height=\"projects\"]');e.value='320';e.dispatchEvent(new Event('change',{bubbles:true}))");
+  await evaluate("(()=>{const e=document.querySelector('[data-dashboard-height=\"projects\"]');e.value='320';e.dispatchEvent(new Event('change',{bubbles:true}))})()");
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.heights.projects"),320);
   await evaluate("const input=document.querySelector('#dashboard-limit');input.value='7';input.dispatchEvent(new Event('change',{bubbles:true}));");
   assert.equal(await evaluate("document.querySelector('#dashboard-limit').value"),'7');
