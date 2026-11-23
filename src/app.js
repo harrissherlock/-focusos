@@ -328,7 +328,7 @@ function dashboardPage(){
   </div>`:'';
  const settings=dashboardEditing?`<div class="wb-dashboard-overlay">
    <div class="wb-dashboard-backdrop" data-action="dashboard-config" aria-hidden="true"></div>
-   <aside class="wb-dashboard-editor" role="dialog" aria-modal="true" aria-label="自定义首页布局">
+   <section class="wb-dashboard-editor" role="dialog" aria-modal="true" aria-label="自定义首页布局">
     <header class="wb-editor-header">
       <div><h2>自定义首页</h2><p>仅显示需要关注的信息</p></div>
       ${button('完成设置','dashboard-config','','pill')}
@@ -361,7 +361,7 @@ function dashboardPage(){
       </div>
       <div class="wb-editor-footer">${button('恢复默认布局','dashboard-reset')}${button('完成设置','dashboard-config','','pill')}</div>
     </div>
-   </aside>
+   </section>
   </div>`:'';
  const start=!hasContent&&!config.showEmpty?`<section class="panel wb-welcome-panel">
    <div class="wb-welcome-icon" aria-hidden="true">✓</div>
