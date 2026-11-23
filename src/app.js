@@ -1516,6 +1516,63 @@ function capture(id = '') {
      <label>内容<textarea name="notes" rows="5">${esc(i.notes || '')}</textarea></label>${categoryEditorFields(i.category || '')}${association}`,
     'capture', id, '保存记录');
 }
+let dashboardResize = null;
+const resizeLimits=(value,min,max)=>Math.max(min,Math.min(max,value));
+app.addEventListener('pointerdown',event=>{
+  const handle=event.target.closest('[data-dashboard-resize]');
+  if(!handle||!dashboardEditing||page!=='home'||event.button!==0)return;
+  const shell=handle.closest('.wb-widget-shell');
+  const grid=shell?.closest('.wb-smart-grid');
+  if(!grid)return;
+  const id=handle.dataset.dashboardResize;
+  const cfg=dashboardConfig(state);
+  const columns=window.innerWidth<=970?6:12;
+  const gap=parseFloat(getComputedStyle(grid).columnGap)||14;
+  const unit=(grid.clientWidth-gap*(columns-1))/columns+gap;
+  dashboardResize={
+    id,pointerId:event.pointerId,handle,shell,
+    startX:event.clientX,startY:event.clientY,
+    columns:cfg.widths[id]||6,
+    height:cfg.heights[id]||0,
+    initialHeight:Math.round(shell.getBoundingClientRect().height),
+    unit,changed:false
+  };
+  handle.setPointerCapture(event.pointerId);
+  shell.classList.add('wb-resizing');
+  event.preventDefault();
+});
+app.addEventListener('pointermove',event=>{
+  const drag=dashboardResize;
+  if(!drag||event.pointerId!==drag.pointerId)return;
+  const changeX=event.clientX-drag.startX,changeY=event.clientY-drag.startY;
+  const columns=resizeLimits(drag.columns+Math.round(changeX/drag.unit),3,12);
+  const height=Math.abs(changeY)>8?resizeLimits(Math.round((drag.initialHeight+changeY)/20)*20,140,900):drag.height;
+  drag.nextColumns=columns;
+  drag.nextHeight=height;
+  drag.changed=drag.changed||columns!==drag.columns||height!==drag.height;
+  drag.shell.style.setProperty('--wb-cols',columns);
+  drag.shell.style.setProperty('--wb-height',height?height+'px':'auto');
+  event.preventDefault();
+});
+function finishDashboardResize(event){
+  const drag=dashboardResize;
+  if(!drag||event.pointerId!==drag.pointerId)return;
+  dashboardResize=null;
+  drag.shell.classList.remove('wb-resizing');
+  if(drag.handle.hasPointerCapture(event.pointerId))drag.handle.releasePointerCapture(event.pointerId);
+  if(!drag.changed)return;
+  try{
+    const cfg=dashboardConfig(state);
+    const widths={...cfg.widths,[drag.id]:drag.nextColumns};
+    const heights={...cfg.heights};
+    if(drag.nextHeight)heights[drag.id]=drag.nextHeight;
+    else delete heights[drag.id];
+    if(!save(updateDashboard(state,{widths,heights})))throw Error(storageError);
+    render();
+  }catch(error){toast(error.message);render();}
+}
+app.addEventListener('pointerup',finishDashboardResize);
+app.addEventListener('pointercancel',finishDashboardResize);
 app.addEventListener('dragstart', event => {
   const module=dashboardEditing && page==='home' ? event.target.closest('[data-dashboard-drag]') : null;
   if (!module || !event.dataTransfer) return;
@@ -2074,6 +2131,22 @@ app.addEventListener('change', async event => {
     return;
   }
   try {
+    if(page==='home'&&dashboardEditing&&el.dataset.dashboardWidth){
+      const cfg=dashboardConfig(state);
+      const widths={...cfg.widths,[el.dataset.dashboardWidth]:Number(el.value)};
+      if(!save(updateDashboard(state,{widths})))throw Error(storageError);
+      render();
+      return;
+    }
+    if(page==='home'&&dashboardEditing&&el.dataset.dashboardHeight){
+      const cfg=dashboardConfig(state);
+      const heights={...cfg.heights};
+      if(el.value.trim())heights[el.dataset.dashboardHeight]=Number(el.value);
+      else delete heights[el.dataset.dashboardHeight];
+      if(!save(updateDashboard(state,{heights})))throw Error(storageError);
+      render();
+      return;
+    }
     if(el.id==='dashboard-show-empty'&&page==='home'){
       if(!save(updateDashboard(state,{showEmpty:el.checked})))throw Error(storageError);
       render();
