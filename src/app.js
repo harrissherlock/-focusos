@@ -390,6 +390,12 @@ function dashboardPage(){
   ${settings}
  `;
 }
+function refreshDashboardLayout(){
+ const position=app.querySelector('.wb-editor-content')?.scrollTop||0;
+ render();
+ const editor=app.querySelector('.wb-editor-content');
+ if(editor)editor.scrollTop=position;
+}
 function overview() {
   const active = state.entities.filter(e => !e.archived && e.status === 'active');
   const date = dateKey();
@@ -1568,8 +1574,8 @@ function finishDashboardResize(event){
     if(drag.nextHeight)heights[drag.id]=drag.nextHeight;
     else delete heights[drag.id];
     if(!save(updateDashboard(state,{widths,heights})))throw Error(storageError);
-    render();
-  }catch(error){toast(error.message);render();}
+    refreshDashboardLayout();
+  }catch(error){toast(error.message);refreshDashboardLayout();}
 }
 app.addEventListener('pointerup',finishDashboardResize);
 app.addEventListener('pointercancel',finishDashboardResize);
@@ -1603,7 +1609,7 @@ app.addEventListener('drop', event => {
   try {
     const after=event.clientY>target.getBoundingClientRect().top+target.getBoundingClientRect().height/2;
     if(!save(reorderDashboard(state,source,target.dataset.dashboardDrop,after)))throw Error(storageError);
-    render();
+    refreshDashboardLayout();
   }catch(error){toast(error.message);}
 });
 app.addEventListener('dragstart', event => {
@@ -1800,11 +1806,10 @@ app.addEventListener('click', async event => {
       const hidden=visible?[...cfg.hidden,id]:cfg.hidden.filter(item=>item!==id);
       const pinned=visible?cfg.pinned.filter(item=>item!==id):[...new Set([...cfg.pinned,id])];
       if(!save(updateDashboard(state,{hidden,pinned})))throw Error(storageError);
-      render();
+      refreshDashboardLayout();
     }
-    else if (action === 'dashboard-width') { const cfg=dashboardConfig(state); const widths={...cfg.widths};widths[id]=widths[id]===12?6:12;if(!save(updateDashboard(state,{widths})))throw Error(storageError);render(); }
-    else if (action === 'dashboard-reset') { if(!save(updateDashboard(state,{order:[...defaultDashboard],hidden:[],pinned:[],widths:{},heights:{},showEmpty:false,limit:5})))throw Error(storageError);render(); }
-    else if (action === 'dashboard-move') { const [wid,delta]=id.split('|'); const cfg=dashboardConfig(state),order=[...cfg.order],at=order.indexOf(wid),next=at+Number(delta);if(at>=0&&next>=0&&next<order.length){[order[at],order[next]]=[order[next],order[at]];if(!save(updateDashboard(state,{order})))throw Error(storageError);render();} }
+    else if (action === 'dashboard-reset') { if(!save(updateDashboard(state,{order:[...defaultDashboard],hidden:[],pinned:[],widths:{},heights:{},showEmpty:false,limit:5})))throw Error(storageError);refreshDashboardLayout(); }
+    else if (action === 'dashboard-move') { const [wid,delta]=id.split('|'); const cfg=dashboardConfig(state),order=[...cfg.order],at=order.indexOf(wid),next=at+Number(delta);if(at>=0&&next>=0&&next<order.length){[order[at],order[next]]=[order[next],order[at]];if(!save(updateDashboard(state,{order})))throw Error(storageError);refreshDashboardLayout();} }
     else if (action === 'global-group') {globalBoardGrouping=id;render();}
     else if (action === 'daily-group') {if(!save({...state,settings:{...state.settings,dailyGroupByCategory:id==='category'}}))throw Error(storageError);render();}
     else if (action === 'notify-read'||action === 'notify-snooze') {commitNotification(id,action==='notify-read'?'read':'snooze');}
@@ -2135,7 +2140,7 @@ app.addEventListener('change', async event => {
       const cfg=dashboardConfig(state);
       const widths={...cfg.widths,[el.dataset.dashboardWidth]:Number(el.value)};
       if(!save(updateDashboard(state,{widths})))throw Error(storageError);
-      render();
+      refreshDashboardLayout();
       return;
     }
     if(page==='home'&&dashboardEditing&&el.dataset.dashboardHeight){
@@ -2144,7 +2149,7 @@ app.addEventListener('change', async event => {
       if(el.value.trim())heights[el.dataset.dashboardHeight]=Number(el.value);
       else delete heights[el.dataset.dashboardHeight];
       if(!save(updateDashboard(state,{heights})))throw Error(storageError);
-      render();
+      refreshDashboardLayout();
       return;
     }
     if(el.id==='dashboard-show-empty'&&page==='home'){
