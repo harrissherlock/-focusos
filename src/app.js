@@ -801,9 +801,10 @@ function inspirationForm(id = '', linkedId = '') {
     ${associationFields(target, idea?.stepId || '', '独立灵感')}`, 'inspiration', id, '保存灵感');
 }
 function inboxPage() {
-  return `<div class="page-heading"><div><h2>快速收集箱</h2><p>可以先保存想法，也可以直接关联现有项目或日、周、月计划。</p></div>${button('＋ 记录', 'capture', '', 'pill')}</div>${simpleBulkTools(state.inbox,'inbox')}${state.inbox.map(i => {
+  const entries = inboxCategoryFilter === '全部' ? state.inbox : state.inbox.filter(item => categoryMatches(categoryOf(state, item), inboxCategoryFilter));
+  return `<div class="page-heading"><div><h2>快速收集箱</h2><p>可以先保存想法，也可以直接关联现有项目或日、周、月计划。</p></div>${button('＋ 记录', 'capture', '', 'pill')}</div><div class="idea-category-filter" role="group" aria-label="按分类筛选收集记录">${['全部', ...categoryPaths(state)].map(cat => button(esc(cat), 'inbox-filter', cat, cat === inboxCategoryFilter ? 'pill' : 'text-button')).join('')}</div>${simpleBulkTools(entries,'inbox')}${entries.map(i => {
     const linked = entity(i.entityId);
-    return `<section class="panel inbox-row">${bulkScope === 'inbox' ? `<label class="inline-check"><input type="checkbox" data-other-id="inbox:${i.id}" aria-label="选择收集记录 ${esc(i.title)}" ${otherSelected.has('inbox:' + i.id) ? 'checked' : ''}>选择</label>` : ''}<div><h3>${esc(i.title)}</h3><p>${esc(i.notes || '')}</p>${linked ? `<div class="inbox-link">${button(esc(associationLabel(i)), 'detail', linked.id)}</div>` : ''}</div><div class="tool-actions">${button('整理为事项', 'inbox-convert', i.id)}${button('编辑', 'capture-edit', i.id)}${button('删除', 'inbox-delete', i.id)}</div></section>`;
+    return `<section class="panel inbox-row">${bulkScope === 'inbox' ? `<label class="inline-check"><input type="checkbox" data-other-id="inbox:${i.id}" aria-label="选择收集记录 ${esc(i.title)}" ${otherSelected.has('inbox:' + i.id) ? 'checked' : ''}>选择</label>` : ''}<div><span class="idea-category-label">${esc(categoryOf(state,i))}</span><h3>${esc(i.title)}</h3><p>${esc(i.notes || '')}</p>${linked ? `<div class="inbox-link">${button(esc(associationLabel(i)), 'detail', linked.id)}</div>` : ''}</div><div class="tool-actions">${button('整理为事项', 'inbox-convert', i.id)}${button('编辑', 'capture-edit', i.id)}${button('删除', 'inbox-delete', i.id)}</div></section>`;
   }).join('') || empty('还没有待整理内容。')}`;
 }
 function notesPage() {
@@ -1681,6 +1682,7 @@ app.addEventListener('click', async event => {
       }, '确认' + label);
     }
     else if (action === 'capture' || action === 'capture-edit') capture(id);
+    else if (action === 'inbox-filter') { inboxCategoryFilter=id; render(); }
     else if (action === 'inbox-delete') confirm('删除收集记录', '将这条收集记录移入回收站？', () => deleteRecords('inbox', [id]), '确认删除');
     else if (action === 'inbox-convert') openForm('整理为规划事项', `<input type="hidden" name="inboxId" value="${id}"><label>放入<select name="kind">${kinds.map(k => option(k, labels[k], 'day')).join('')}</select></label>`, 'convert');
     else if (action === 'dashboard-config') { dashboardEditing = !dashboardEditing; render(); }
@@ -1699,6 +1701,16 @@ app.addEventListener('click', async event => {
     else if (action === 'command-open') showCommand();
     else if (action === 'connection-check') await checkConnections();
     else if (action === 'profile') openForm('修改显示名称', '<label>显示名称<input name="name" required maxlength="40" value="' + esc(state.settings.name || 'weiwei') + '"></label>', 'profile');
+    else if (action === 'category-add') categoryAddForm();
+    else if (action === 'category-remove') {
+      if (['生活','科研','工作','学习','其他'].includes(id)) throw new Error('内置分类无法删除。');
+      const used = [...state.entities, ...state.inspirations, ...state.inbox, ...state.boardTasks].some(row => row.category === id || row.category?.startsWith(id + '/'));
+      if (used) throw new Error('请先调整引用此分类的记录，再删除分类。');
+      confirm('删除分类', '将移除分类“' + id + '”及其未使用的下级分类，现有记录内容保持不变。', () => {
+        const next = structuredClone(state); next.settings.categories = (next.settings.categories || []).filter(path => path !== id && !path.startsWith(id + '/'));
+        if (!save(next)) throw new Error(storageError); render();
+      }, '确认删除');
+    }
     else if (action === 'obsidian-import') openTaskImport();
     else if (action === 'folder-project-new') newFolderProjectForm();
     else if (action === 'project-directory-new') projectDirectoryForm(id);
@@ -1884,6 +1896,13 @@ form.addEventListener('submit', async event => {
       dialog.close();
       render();
       return;
+    }
+    if (mode === 'category-add') {
+      const path = normalizeCategory([data.parentCategory, data.name].filter(Boolean).join('/'));
+      if (!path || path === unclassifiedCategory) throw new Error('请填写有效分类名称。');
+      const next = structuredClone(state); registerCategory(next, path);
+      if (!save(next)) throw new Error(storageError);
+      dialog.close(); render(); toast('分类已添加'); return;
     }
     if (mode === 'profile') {
       const name = data.name.trim();
