@@ -22,7 +22,7 @@ try {
       Copy-Item $original (Join-Path $snapshot $item) -Recurse -Force
     }
   }
-  $database = Join-Path $store 'data/focusos.sqlite'
+  $database = if ($env:FOCUSOS_SQLITE_PATH) { $env:FOCUSOS_SQLITE_PATH } else { Join-Path $store 'data/focusos.sqlite' }
   if (Test-Path -LiteralPath $database) {
     & $node.Source (Join-Path $root 'scripts.mjs') backup (Join-Path $backup 'focusos.sqlite')
     if ($LASTEXITCODE -ne 0) { throw '无法创建 SQLite 数据库备份。' }
