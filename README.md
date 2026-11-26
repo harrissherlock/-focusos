@@ -12,6 +12,24 @@ The **跨项目看板** displays board cards grouped by project, status or share
 
 Press **Ctrl+K** in FocusOS for a keyboard search across pages, tasks, projects, board cards, inspirations and indexed Obsidian notes.
 
+## SQLite server storage (Windows and NAS)
+
+This branch provides a persistent SQLite database for FocusOS planning data. On a local Windows installation, run `Start-FocusOS.cmd` and open `http://localhost:3000` using Edge or Chrome. Both browsers automatically connect to the **same** server database. Previously saved browser tasks are uploaded to SQLite when the local connection starts; an empty browser loads the database instead. Server writes use transactions with revision checks and retain the latest 30 revisions for recovery.
+
+| Installation | Default SQLite file |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\\FocusOS\\data\\focusos.sqlite` |
+| Linux | `~/.local/share/focusos/data/focusos.sqlite` |
+| Docker / NAS | `/data/focusos.sqlite` (persistent named Docker volume) |
+
+Configure `FOCUSOS_SQLITE_PATH` to select a different database file. Run `npm run backup` to create an independent database backup. Backups are kept under the local FocusOS data folder; `npm run backup -- <destination.sqlite>` writes to a chosen file. The Windows updater automatically creates a SQLite backup before replacing application files.
+
+**Existing data:** On first server start, the SQLite database imports historical JSON synchronization revisions if such revisions exist. The browser then synchronizes its current local records. Exporting a JSON backup from **设置与数据** before first use is recommended. Clearing browser LocalStorage or IndexedDB will not remove committed SQLite records. Device-specific folder permissions, Obsidian note indexes, and locally stored AI settings remain private to that device.
+
+**Other devices and NAS:** Run the Node.js server on the machine you control, configure a strong `FOCUSOS_SYNC_TOKEN`, and expose it to remote browsers through HTTPS. Each remote browser selects **设置与数据 → 多设备同步**, enters the server HTTPS address and token, and then receives the shared records. Server-side credentials are required for non-local API requests. For a Docker deployment, set `FOCUSOS_SYNC_TOKEN` in an untracked `.env` file and run `docker compose up -d --build`. Keep port 3000 restricted to your private network or a secure reverse proxy.
+
+**Important:** A static Vercel preview cannot store data in the Windows or NAS SQLite database by itself; connect its browser to a separately deployed HTTPS sync server when needed. The same server retains the canonical synchronized records while the browser caches a copy for responsive editing. Unsent browser-only changes still require synchronization before clearing site data. See [SQLite deployment and recovery guide](docs/SQLITE_STORAGE.md).
+
 ## Shared categories and daily task grouping
 
 FocusOS provides one shared hierarchical category system for **项目、月度目标、每周计划、每日任务、看板任务、灵感、收集箱**. Built-in top-level categories are **生活、科研、工作、学习、其他**. Use **设置与数据 → 分类管理 → 添加分类** to create additional top-level or nested categories. Existing records remain unchanged. Enter a classification path with `/`, for example `科研/论文研究` or `科研/数据标注`, in any project, task, idea or inbox editor.
@@ -40,7 +58,7 @@ For a ZIP download or local repository checkout:
 2. Double-click `Start-FocusOS.cmd` to launch the local server and open `http://localhost:3000`.
 3. Double-click `Update-FocusOS.cmd` to fetch the current development branch, save a local copy of the application and service data, run checks and restart FocusOS.
 
-Keep using the same `localhost:3000` origin and browser profile to preserve browser-local plans. The updater backs up the application code, server workspace revisions and server-side API keys to `%LOCALAPPDATA%\\FocusOS\\updates`. Browser localStorage is not accessible to this script; export JSON from FocusOS for an independent backup of your personal records.
+Both `localhost:3000` and `127.0.0.1:3000` can restore synchronized records from the same local SQLite database. Browser-local folder permissions and note indexes still belong to each browser profile. The updater backs up the application code, the SQLite database, server workspace revisions and server-side API keys to `%LOCALAPPDATA%\\FocusOS\\updates`. Browser localStorage is not accessible to this script; export JSON from FocusOS for an independent backup of your personal records.
 
 The update script downloads from GitHub. For a private repository, sign in through GitHub CLI (`gh auth login`) on Windows first, or use a repository copy with appropriate access. Updating requires an internet connection. Windows desktop reminders still require separate authorization in FocusOS settings.
 
@@ -94,7 +112,7 @@ Each submitted question can incur charges from the selected API provider.
 
 ## Data and file access
 
-Planning data uses the browser's local storage. Directory handles, note indexes and backup snapshots use IndexedDB. When creating a local project folder or explicitly updating local project materials, FocusOS also writes an independent Markdown project snapshot to that folder. Note bodies are never sent to a server and are excluded from JSON planning backups. Old local data remains available for migration and export.
+The Node.js server retains synchronized planning data and shared dashboard settings in SQLite. The browser also caches planning records in LocalStorage, while directory handles, note indexes and local backup snapshots use IndexedDB. When creating a local project folder or explicitly updating local project materials, FocusOS also writes an independent Markdown project snapshot to that folder. Note bodies are never sent to a server and are excluded from JSON planning backups. Old local data remains available for migration and export.
 
 Use Chrome or Edge in HTTPS or localhost for directory access. Select a Vault through the directory picker, then use **Authorize and refresh index** after reconnecting. Directory permissions and local data belong to the current device, browser profile and website origin. A new preview URL has separate storage and may need a new authorization.
 
