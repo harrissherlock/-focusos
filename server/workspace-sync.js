@@ -58,7 +58,23 @@ export function workspaceStore(directory) {
   };
 }
 
-export async function workspaceSyncRequest(request, { store, token }) {
+const localHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
+function trustedLocal(request, direct) {
+  const url = new URL(request.url);
+  const origin = request.headers.get('origin');
+  const site = request.headers.get('sec-fetch-site');
+  return direct === true && localHosts.has(url.hostname) &&
+    (!origin || origin === url.origin) && (site === null || site === 'same-origin');
+}
+export function workspaceStorageStatus(request, { direct = false } = {}) {
+  if (request.method !== 'GET') {
+    return Response.json({ error: '不支持此请求。' }, { status: 405, headers: { 'Cache-Control': 'no-store' } });
+  }
+  return Response.json({ backend: 'sqlite', automatic: trustedLocal(request, direct),
+    manualConnection: true }, { headers: { 'Cache-Control': 'no-store' } });
+}
+
+export async function workspaceSyncRequest(request, { store, token, direct = false }) {
   const headers = {
     'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, PUT, OPTIONS',
@@ -66,10 +82,15 @@ export async function workspaceSyncRequest(request, { store, token }) {
   };
   const json = (data, status = 200) => Response.json(data, { status, headers });
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
-  if (!token) return json({ error: '请先在同步服务器设置 FOCUSOS_SYNC_TOKEN。' }, 503);
+  const local = trustedLocal(request, direct);
   const actual = Buffer.from(request.headers.get('authorization') || '');
-  const expected = Buffer.from('Bearer ' + token);
-  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return json({ error: '同步口令不正确。' }, 401);
+  const expected = Buffer.from('Bearer ' + (token || ''));
+  const authorized = typeof token === 'string' && token.length > 0 &&
+    actual.length === expected.length && timingSafeEqual(actual, expected);
+  if (!local && !authorized) {
+    if (!token) return json({ error: '远程访问需要在服务端配置 FOCUSOS_SYNC_TOKEN。' }, 403);
+    return json({ error: '同步口令不正确。' }, 401);
+  }
 
   const params = new URL(request.url).searchParams;
   const recycle = params.get('recycle') === '1';
