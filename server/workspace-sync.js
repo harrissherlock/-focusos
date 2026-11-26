@@ -63,8 +63,12 @@ function trustedLocal(request, direct) {
   const url = new URL(request.url);
   const origin = request.headers.get('origin');
   const site = request.headers.get('sec-fetch-site');
+  const referer = request.headers.get('referer');
+  let referredFromLocal = false;
+  try { referredFromLocal = referer ? new URL(referer).origin === url.origin : false; } catch {}
   return direct === true && localHosts.has(url.hostname) &&
-    (!origin || origin === url.origin) && (site === null || site === 'same-origin');
+    (!origin || origin === url.origin) && (site === null ||
+      site === 'same-origin' && (origin === url.origin || referredFromLocal));
 }
 export function workspaceStorageStatus(request, { direct = false } = {}) {
   if (request.method !== 'GET') {
