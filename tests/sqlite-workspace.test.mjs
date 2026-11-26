@@ -100,7 +100,7 @@ test('local browsers can access SQLite without a token, while remote and cross-s
   t.after(() => store.close());
   const origin = 'http://localhost:3000';
   const request = (method, { local = true, auth = '', requestOrigin = origin, site = 'same-origin', data } = {}) => {
-    const headers = { 'sec-fetch-site': site };
+    const headers = { 'sec-fetch-site': site, referer: origin + '/' };
     if (requestOrigin) headers.origin = requestOrigin;
     if (auth) headers.authorization = 'Bearer ' + auth;
     if (data) headers['content-type'] = 'application/json';
@@ -119,7 +119,7 @@ test('local browsers can access SQLite without a token, while remote and cross-s
   assert.equal(saved.status, 200);
   assert.equal((await saved.json()).revision, 1);
   const storageInfo = workspaceStorageStatus(new Request(origin + '/api/workspace-storage', {
-    headers: { 'sec-fetch-site': 'same-origin' }
+    headers: { 'sec-fetch-site': 'same-origin', referer: origin + '/' }
   }), { direct: true });
   assert.deepEqual(await storageInfo.json(), {
     backend: 'sqlite', automatic: true, manualConnection: true
