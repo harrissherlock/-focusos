@@ -11,4 +11,11 @@ foreach ($launcher in @('Start-FocusOS.cmd', 'Update-FocusOS.cmd')) {
   $content = Get-Content (Join-Path $root $launcher) -Raw
   if ($content -notmatch 'powershell.exe -NoProfile') { throw ('Windows launch entry missing: ' + $launcher) }
 }
+$updater = Get-Content (Join-Path $root 'windows/update.ps1') -Raw
+if ($updater -notmatch 'snapshot/focusos-2026-11-local-first') {
+  throw 'The Windows updater must use the SQLite branch.'
+}
+if ($updater -notmatch 'scripts.mjs.+backup') {
+  throw 'The updater must create a database backup before replacing program files.'
+}
 Write-Host 'Windows launcher and updater syntax verified.'
