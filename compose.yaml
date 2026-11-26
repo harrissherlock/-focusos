@@ -1,0 +1,13 @@
+services:
+  focusos:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      FOCUSOS_SQLITE_PATH: /data/focusos.sqlite
+      FOCUSOS_SYNC_TOKEN: ${FOCUSOS_SYNC_TOKEN:?Set a long random token in .env before starting}
+    volumes:
+      - focusos_storage:/data
+volumes:
+  focusos_storage:
