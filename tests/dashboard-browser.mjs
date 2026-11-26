@@ -29,7 +29,9 @@ async function until(callback,message,timeout=15000){
 }
 const serverPort=await port();
 const profile=await mkdtemp(join(tmpdir(),'focusos-dashboard-'));
-const app=spawn(process.execPath,['scripts.mjs','serve','--port',String(serverPort)],{cwd:root,stdio:'ignore'});
+const app=spawn(process.execPath,['scripts.mjs','serve','--port',String(serverPort)],{
+  cwd:root,stdio:'ignore',env:{...process.env,FOCUSOS_SQLITE_PATH:join(profile,'server-data','focusos.sqlite')}
+});
 let chromeProcess,ws;
 try {
   const url='http://127.0.0.1:'+serverPort+'/';
@@ -416,7 +418,27 @@ try {
   await evaluate("document.querySelector('[data-action=\"inbox-filter\"][data-id=\"科研\"]').click()");
   assert.equal(await evaluate("document.querySelectorAll('.inbox-row').length")>=1,true);
 
-  console.log('Browser verification passed: dashboard drag, resize, responsive layout, saved preferences, categories and project files.');
+  // A fresh browser profile or cleared website storage must be restored from SQLite.
+  const synced = await until(async()=>{
+    const response=await fetch(url+'api/workspace-sync?recycle=1');
+    if(!response.ok)return false;
+    const row=await response.json();
+    return row.revision>0&&row.snapshot?.entities?.some(item=>item.title==='阅读论文')&&
+      row.snapshot?.inbox?.some(item=>item.title==='科研资料待整理')&&
+      row.snapshot?.settings?.categories?.includes('科研/论文研究') ? row : false;
+  },'最新工作台数据未同步至 SQLite。',25000);
+  assert.ok(synced.revision>0);
+  await send('Storage.clearDataForOrigin',{
+    origin:url.slice(0,-1),storageTypes:'local_storage,indexeddb'
+  });
+  await send('Page.reload',{ignoreCache:true});
+  await until(()=>evaluate("(()=>{const data=JSON.parse(localStorage.getItem('focusos.v2')||'null');return data?.entities?.some(e=>e.title==='阅读论文')&&data?.inbox?.some(x=>x.title==='科研资料待整理')&&data?.settings?.categories?.includes('科研/论文研究')})()"),'清除浏览器数据后未从 SQLite 恢复工作台。',25000);
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.some(e=>e.title==='制作标注软件')"),false);
+  await evaluate("document.querySelector('[data-action=\\\"nav\\\"][data-id=\\\"settings\\\"]').click()");
+  assert.equal(await evaluate("document.body.textContent.includes('SQLite 服务端存储')"),true);
+  await capture('dashboard-sqlite-restored');
+
+  console.log('Browser verification passed: SQLite recovery after browser storage clearing, dashboard resizing, categories and project files.');
 
 } finally {
   try{ws?.close();}catch{}
