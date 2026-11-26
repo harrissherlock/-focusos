@@ -2,6 +2,15 @@ import { emptyState, keepDeletedRecords, validateState } from './domain.js';
 
 const fields = ['entities', 'boardTasks', 'events', 'inbox', 'logs', 'inspirations', 'periodReviews', 'planningSessions', 'trash'];
 const localFields = ['folderName', 'folderPath', 'obsidianTask', 'noteIds'];
+const sharedSettingsKeys = ['name', 'categories', 'dailyLayout', 'dailyGroupByCategory', 'dashboard', 'views'];
+function sharedSettings(settings) {
+  const source = settings && typeof settings === 'object' && !Array.isArray(settings) ? settings : {};
+  const result = { name: source.name ?? emptyState().settings.name, categories: source.categories ?? [] };
+  for (const key of sharedSettingsKeys.slice(2)) {
+    if (Object.hasOwn(source, key)) result[key] = structuredClone(source[key]);
+  }
+  return result;
+}
 
 function withoutLocalFields(record) {
   const item = { ...record };
@@ -11,6 +20,7 @@ function withoutLocalFields(record) {
 
 export function syncSnapshot(workspace) {
   const result = { version: 2 };
+  result.settings = sharedSettings(workspace.settings);
   for (const field of fields) result[field] = (workspace[field] || []).map(row => {
     if (field === 'entities') return withoutLocalFields(row);
     if (field === 'trash') {
@@ -23,6 +33,7 @@ export function syncSnapshot(workspace) {
 }
 
 export function checkSyncSnapshot(value) {
+  if (value?.settings !== undefined && (!value.settings || typeof value.settings !== 'object' || Array.isArray(value.settings))) throw new Error('同步的工作台设置无效。');
   if (value?.version !== 2 || fields.some(field => (field !== 'trash' || Object.hasOwn(value, field)) &&
       !Array.isArray(value[field]))) throw new Error('同步版本的数据格式无效。');
   const snapshot = syncSnapshot(value);
@@ -55,7 +66,7 @@ export function applySyncSnapshot(local, snapshot) {
   const entities = next.entities.map(withLocalFields);
   const trash = next.trash.map(entry => entry.collection === 'entities'
     ? { ...entry, record: withLocalFields(entry.record), links: notes.get(entry.record.id) || [] } : entry);
-  return validateState({ ...local, ...next, entities, trash, links: entities.flatMap(item => notes.get(item.id) || []) });
+  return validateState({ ...local, ...next, settings: { ...local.settings, ...next.settings }, entities, trash, links: entities.flatMap(item => notes.get(item.id) || []) });
 }
 
 function canonical(value) {
@@ -85,6 +96,20 @@ export function mergeSyncSnapshots(base, local, remote, preference = '') {
       }
       if (chosen) next[field].push(chosen);
     }
+  }
+  next.settings = {};
+  for (const key of sharedSettingsKeys) {
+    const old = base.settings?.[key];
+    const left = local.settings?.[key];
+    const right = remote.settings?.[key];
+    let choice;
+    if (sameSnapshot(left, right) || sameSnapshot(right, old)) choice = left;
+    else if (sameSnapshot(left, old)) choice = right;
+    else {
+      conflicts.push({ field: 'settings', id: key, title: '工作台设置：' + key });
+      choice = preference === 'remote' ? right : left;
+    }
+    if (choice !== undefined) next.settings[key] = structuredClone(choice);
   }
   try {
     next.trash = keepDeletedRecords(next);
