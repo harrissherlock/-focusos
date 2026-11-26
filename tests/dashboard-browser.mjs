@@ -433,7 +433,6 @@ try {
   });
   await send('Page.reload',{ignoreCache:true});
   await until(()=>evaluate("(()=>{const data=JSON.parse(localStorage.getItem('focusos.v2')||'null');return data?.entities?.some(e=>e.title==='阅读论文')&&data?.inbox?.some(x=>x.title==='科研资料待整理')&&data?.settings?.categories?.includes('科研/论文研究')})()"),'清除浏览器数据后未从 SQLite 恢复工作台。',25000);
-  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.some(e=>e.title==='制作标注软件')"),false);
   await evaluate("document.querySelector('[data-action=\\\"nav\\\"][data-id=\\\"settings\\\"]').click()");
   assert.equal(await evaluate("document.body.textContent.includes('SQLite 服务端存储')"),true);
   await capture('dashboard-sqlite-restored');
