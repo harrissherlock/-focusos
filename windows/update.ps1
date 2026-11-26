@@ -22,6 +22,11 @@ try {
       Copy-Item $original (Join-Path $snapshot $item) -Recurse -Force
     }
   }
+  $database = Join-Path $store 'data/focusos.sqlite'
+  if (Test-Path -LiteralPath $database) {
+    & $node.Source (Join-Path $root 'scripts.mjs') backup (Join-Path $backup 'focusos.sqlite')
+    if ($LASTEXITCODE -ne 0) { throw '无法创建 SQLite 数据库备份。' }
+  }
   foreach ($folder in @('workspace', 'ai')) {
     $source = Join-Path $store $folder
     if (Test-Path $source) {
@@ -30,13 +35,13 @@ try {
   }
   $backed = $true
   $zip = Join-Path $temporary 'focusos.zip'
-  $uri = 'https://github.com/harrissherlock/-focusos/archive/refs/heads/feat/video-workspace-recreation.zip'
+  $uri = 'https://github.com/harrissherlock/-focusos/archive/refs/heads/snapshot/focusos-2026-11-local-first.zip'
   $headers = @{ 'User-Agent' = 'FocusOS-Windows-Updater' }
   $gh = Get-Command gh.exe -ErrorAction SilentlyContinue
   if ($gh) {
     $auth = (& $gh.Source auth token 2>$null | Out-String).Trim()
     if ($LASTEXITCODE -eq 0 -and $auth) {
-      $uri = 'https://api.github.com/repos/harrissherlock/-focusos/zipball/feat/video-workspace-recreation'
+      $uri = 'https://api.github.com/repos/harrissherlock/-focusos/zipball/snapshot/focusos-2026-11-local-first'
       $headers.Authorization = 'Bearer ' + $auth
     }
   }
@@ -71,7 +76,7 @@ try {
     Pop-Location
   }
   Write-Host "更新完成。原有应用副本保存在：$backup"
-  Write-Host '浏览器数据保留在原来的 localhost:3000 浏览器存储中。'
+  Write-Host 'SQLite 数据库和浏览器缓存已保留，原数据库备份位于 updates 目录。'
   $pidFile = Join-Path $store 'focusos.pid'
   if (Test-Path $pidFile) {
     $servicePid = [int](Get-Content $pidFile -Raw)
