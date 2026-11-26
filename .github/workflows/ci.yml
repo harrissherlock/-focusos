@@ -17,6 +17,10 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run build
+      - name: SQLite backup command
+        run: |
+          FOCUSOS_SQLITE_PATH="$RUNNER_TEMP/focusos.sqlite" npm run backup -- "$RUNNER_TEMP/focusos-copy.sqlite"
+          test -s "$RUNNER_TEMP/focusos-copy.sqlite"
       - run: node tests/dashboard-browser.mjs
         env:
           CAPTURE_DASHBOARD: '1'
