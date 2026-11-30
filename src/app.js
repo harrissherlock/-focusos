@@ -902,12 +902,9 @@ function searchPage() {
 function syncSettings() {
   const { sync, address } = services;
   const conflict = sync.conflict;
-  const localSqlite = sync.backend === 'sqlite' && sync.automatic && address === location.origin;
-  return `<section class="panel"><div class="panel-head"><h2>${localSqlite ? 'SQLite 服务端存储' : '多设备同步'}</h2>${button(address ? '更换连接' : '连接同步服务器', 'workspace-connect', '', 'pill')}</div>
-    <p class="section-copy">${localSqlite ? '已连接本机 SQLite 数据库，项目、任务、灵感和布局自动保存到服务端。其他浏览器访问相同的本地服务地址即可读取这些记录。' :
-      address ? esc(address) : '在其他设备连接同一台 FocusOS 服务器，即可共享任务、项目、灵感和复盘。'}</p>
-    ${localSqlite ? '<p class="section-copy">关闭浏览器或清除站点数据后，重新打开本机 FocusOS 即可从数据库恢复已同步的内容。建议定期通过 npm run backup 创建独立备份。</p>' : ''}
-    ${address ? `<div class="tool-actions">${sync.busy ? '<span role="status">正在同步…</span>' : button('立即同步', 'workspace-sync') + (localSqlite ? '' : button('断开连接', 'workspace-disconnect'))}</div>
+  return `<section class="panel"><div class="panel-head"><h2>多设备同步</h2>${button(address ? '更换连接' : '连接同步服务器', 'workspace-connect', '', 'pill')}</div>
+    <p class="section-copy">${address ? esc(address) : '在其他设备连接同一台 FocusOS 服务器，即可共享任务、项目、灵感和复盘。'}</p>
+    ${address ? `<div class="tool-actions">${sync.busy ? '<span role="status">正在同步…</span>' : button('立即同步', 'workspace-sync') + button('断开连接', 'workspace-disconnect')}</div>
     ${sync.at ? `<p class="section-copy">同步版本时间 ${esc(new Date(sync.at).toLocaleString('zh-CN'))}</p>` : ''}
     ${sync.error ? `<p class="warning" role="alert">${esc(sync.error)}</p>` : ''}
     ${conflict ? `<div class="warning"><p>${conflict.entire ? '请选择要保留的版本。' : '以下事项在两台设备上均有更新，请选择采用哪一端的更改。'}</p>
@@ -2256,7 +2253,6 @@ async function boot() {
   if (!loadError) { rollForward(state); save(); checkpoint(); }
   const deepLink=location.hash.match(/^#item=(.*)$/);if(deepLink){const id=decodeURIComponent(deepLink[1]);if(entity(id)){selectedEntity=id;page=entity(id).kind;}}
   render();
-  void services.setupServerStorage();
   void services.setupDesktop();
   try {
     handles = new Map((await getAll('handles')).map(r => [r.id, r.handle])); notes = await getAll('notes');

@@ -11,24 +11,13 @@ if ([int]($version.TrimStart('v').Split('.')[0]) -lt 22) {
   exit 1
 }
 $address = 'http://localhost:3000/'
-function Is-FocusOSPage {
+function Is-FocusOSReady {
   try {
     $res = Invoke-WebRequest -Uri $address -UseBasicParsing -TimeoutSec 2
     return $res.StatusCode -eq 200 -and $res.Content.Contains('FocusOS')
   } catch { return $false }
 }
-function Is-FocusOSReady {
-  if (-not (Is-FocusOSPage)) { return $false }
-  try {
-    $storage = Invoke-RestMethod -Uri ($address + 'api/workspace-storage') -TimeoutSec 2
-    return $storage.backend -eq 'sqlite'
-  } catch { return $false }
-}
 if (-not (Is-FocusOSReady)) {
-  if (Is-FocusOSPage) {
-    Write-Host '端口 3000 正在运行其他 FocusOS 服务。请关闭原来的服务，再启动当前 SQLite 版本。'
-    exit 1
-  }
   $folder = Join-Path $env:LOCALAPPDATA 'FocusOS'
   $logs = Join-Path $folder 'logs'
   New-Item -ItemType Directory -Force -Path $logs | Out-Null

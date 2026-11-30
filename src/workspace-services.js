@@ -17,7 +17,7 @@ function syncUrl(address) {
 export function workspaceServices({ getState, apply, backup, change, canApply }) {
   let config = null;
   try { config = JSON.parse(localStorage.getItem(configKey)); } catch { /* Configuration can be re-entered. */ }
-  const sync = { busy: false, conflict: null, versions: [], error: '', at: '', backend: '', automatic: false };
+  const sync = { busy: false, conflict: null, versions: [], error: '', at: '' };
   const desktop = { ready: false, supported: false, enabled: false, count: 0, error: '', busy: false };
   let syncTimer, reminderTimer, reminderRequest, lastPlan = '', pendingToggle;
   let queuedSync = false;
@@ -112,38 +112,10 @@ export function workspaceServices({ getState, apply, backup, change, canApply })
     }
   }
 
-  async function setupServerStorage() {
-    try {
-      const response = await fetch('/api/workspace-storage', {
-        headers: { Accept: 'application/json' },
-        credentials: 'same-origin', signal: AbortSignal.timeout(4000)
-      });
-      if (!response.ok) return;
-      const info = await response.json();
-      if (info?.backend !== 'sqlite') return;
-      sync.backend = 'sqlite';
-      sync.automatic = info.automatic === true;
-      const address = syncUrl(location.origin);
-      if (sync.automatic && !config) {
-        persist({ url: address, token: '', revision: 0, automatic: true });
-        await runSync();
-      } else if (config) {
-        if (config.url === address && !config.token && !sync.automatic) {
-          sync.error = '当前服务端需要手动连接并输入同步口令。';
-        } else {
-          scheduleSync(0);
-        }
-      }
-    } catch {
-      // Hosted static previews and older FocusOS servers have no SQLite status endpoint.
-    } finally {
-      change();
-    }
-  }
   async function connect(address, token) {
     if (sync.busy) throw new Error('请等待当前同步结束。');
     const next = { url: syncUrl(address.trim()), token: token.trim(), revision: 0 };
-    if (!next.token && !(sync.automatic && next.url === syncUrl(location.origin))) throw new Error('请输入同步口令。');
+    if (!next.token) throw new Error('请输入同步口令。');
     // Preserve the merge base when reconnecting to the same server.
     if (config?.url === next.url) next.revision = config.revision;
     await request(next);
@@ -202,7 +174,7 @@ export function workspaceServices({ getState, apply, backup, change, canApply })
     reminderTimer = setTimeout(() => void updateReminders(desktop.enabled), delay);
   }
   return {
-    sync, desktop, connect, disconnect, runSync, setupServerStorage, setupDesktop, updateReminders, scheduleReminders, scheduleSync,
+    sync, desktop, connect, disconnect, runSync, setupDesktop, updateReminders, scheduleReminders, scheduleSync,
     get address() { return config?.url.slice(0, -'/api/workspace-sync'.length) || ''; }
   };
 }

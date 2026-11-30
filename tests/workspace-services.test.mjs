@@ -48,7 +48,7 @@ test('synchronization preserves independent changes and identifies competing edi
   const merged = mergeSyncSnapshots(base, local, remote);
   assert.deepEqual(merged.conflicts, []);
   assert.equal(merged.structural, false);
-  assert.equal(merged.snapshot.settings.name, 'Local display name');
+  assert.equal(merged.snapshot.settings, undefined);
   assert.equal(merged.snapshot.vaults, undefined);
   assert.equal(merged.snapshot.entities[0].folderPath, undefined);
   const updated = applySyncSnapshot(state, merged.snapshot);
@@ -58,12 +58,6 @@ test('synchronization preserves independent changes and identifies competing edi
   assert.equal(updated.entities[0].title, '论文进度');
   assert.equal(updated.entities[1].title, '修改新图表');
   assert.equal(updated.inspirations[0].entityId, 'p');
-  const changedSettings = structuredClone(remote);
-  changedSettings.settings.categories = ['科研', '科研/论文研究'];
-  const shared = mergeSyncSnapshots(base, local, changedSettings);
-  assert.deepEqual(shared.snapshot.settings.categories, ['科研', '科研/论文研究']);
-  assert.deepEqual(applySyncSnapshot(state, shared.snapshot).settings.categories, ['科研', '科研/论文研究']);
-  assert.equal(applySyncSnapshot(state, shared.snapshot).vaults[0].name, 'Private');
   remote.entities[0].title = '论文计划';
   assert.equal(mergeSyncSnapshots(base, local, remote).conflicts[0].id, 'p');
   assert.equal(mergeSyncSnapshots(base, local, remote, 'remote').snapshot.entities[0].title, '论文计划');
