@@ -36,8 +36,8 @@ async function runObsidianExport(interactive=false) {
   if(!vault){obsidianStatus.error='请选择 Obsidian Vault 文件夹。';if(page==='obsidian-sync')render();return;}
   obsidianStatus.busy=true;
   try{
-    let access=await vault.queryPermission({mode:'readwrite'});
-    if(access!=='granted'&&interactive)access=await vault.requestPermission({mode:'readwrite'});
+    let access=typeof vault.queryPermission==='function' ? await vault.queryPermission({mode:'readwrite'}) : 'granted';
+    if(access!=='granted'&&interactive && typeof vault.requestPermission==='function')access=await vault.requestPermission({mode:'readwrite'});
     if(access!=='granted')throw Error('请在 Obsidian 同步页面重新授权写入权限。');
     const snapshot=structuredClone(state);
     const result=await writeObsidianTasks(vault,obsidianConfig,snapshot);
@@ -66,7 +66,7 @@ let historyContext = null;
 function beginHistory(label) { historyContext = { label, before: structuredClone(state), at: Date.now() }; }
 let ideaCategoryFilter = '全部', inboxCategoryFilter = '全部';
 let globalBoardGrouping = 'project', globalBoardSearch = '', globalBoardProject = '', globalBoardCategory = '', commandQuery = '', connectionReport = [], editingDependencies = '', dashboardEditing = false, dashboardDragged = '';
-let mode = '', editing = '', confirmAction = null, taskImport = null, projectFolderDraft = null, folderBatchDraft = null, newProjectDraft = null;
+let mode = '', editing = '', confirmAction = null, confirmLabel = '', taskImport = null, projectFolderDraft = null, folderBatchDraft = null, newProjectDraft = null;
 const assistant = { intent: 'query', scope: 'day', date: dateKey(), provider: '', question: '', token: '', configuration: null, configError: '', busy: false, error: '', result: null };
 const app = document.querySelector('#app'), dialog = document.querySelector('#editor'), form = document.querySelector('#edit-form');
 const nav = [['home', '⌂', '总览'], ['project', '▦', '项目'], ['month', '◫', '月度规划'], ['week', '☷', '每周规划'], ['day', '☑', '今日任务'], ['global-board', '▥', '跨项目看板'], ['backlog', '◷', '待办库'], ['inbox', '＋', '收集箱'], ['inspiration', '✦', '灵感'], ['calendar', '▣', '日程'], ['notifications', '◉', '通知中心'], ['obsidian', '◇', 'Obsidian'], ['obsidian-sync', '⇄', 'Obsidian 同步'], ['review', '▥', '统计复盘'], ['assistant', '✧', 'AI 助手'], ['experiments', '⚗', '科研实验'], ['experiment-templates', '▤', '实验模板'], ['operation-history', '↶', '操作历史'], ['settings', '⚙', '设置与数据']];
@@ -1521,6 +1521,7 @@ function resumeForm(id) {
   openForm('重新安排', `<p>事项将回到当前对应周期，原有关联和进度保留。选择一起恢复的下级事项。</p><strong>${esc(e.title)}</strong><div class="selection-list">${list.map(x => `<label class="inline-check"><input type="checkbox" name="resume" value="${x.id}" checked>${esc(x.title)} · ${labels[x.kind]}</label>`).join('')}</div>`, 'resume', id);
 }
 function confirm(title, text, callback, submitLabel = '') {
+  confirmLabel = title;
   confirmAction = callback; openForm(title, `<p class="long-text">${esc(text)}</p>`, 'confirm', '', submitLabel);
 }
 function deleteRecords(collection, ids) {
@@ -2302,8 +2303,13 @@ form.addEventListener('submit', async event => {
   event.preventDefault(); const data = Object.fromEntries(new FormData(form)), values = new FormData(form);
   if(pendingExternal){document.querySelector('#form-error').textContent='另一个页面已更新数据。请先取消并重新打开编辑，以使用最新内容。';return;}
   try {
-    if(mode!=='assistant-key'&&mode!=='workspace-connect'&&mode!=='convert'&&mode!=='obsidian-source'&&mode!=='obsidian-preview')
-      beginHistory(mode==='confirm'?(form.querySelector('h2')?.textContent||'确认操作'):'保存：'+mode);
+    if(mode!=='assistant-key'&&mode!=='workspace-connect'&&mode!=='convert'&&mode!=='obsidian-source'&&mode!=='obsidian-preview'&&mode!=='template-picker'){
+      const descriptions={entity:'保存项目或任务', 'task-step':'保存任务环节', 'board-task':'保存看板任务',
+        experiment:'保存科研实验','experiment-template':'保存实验模板','deadline-reminders':'修改截止日期与提醒',
+        'bulk-change':'批量修改任务'};
+      beginHistory(mode==='confirm'?(confirmLabel||'确认操作'):(descriptions[mode]||'保存：'+mode));
+    }
+    if(mode==='template-picker')throw Error('请先选择一个实验模板。');
     if (mode === 'confirm') { await confirmAction?.(); dialog.close(); return; }
     if(mode==='deadline-reminders'){
       const [kind,recordId,stepId='']=editing.split('|');
