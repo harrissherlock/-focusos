@@ -1,6 +1,6 @@
 import { emptyState, keepDeletedRecords, validateState } from './domain.js';
 
-const fields = ['entities', 'boardTasks', 'events', 'inbox', 'logs', 'inspirations', 'periodReviews', 'planningSessions', 'trash'];
+const fields = ['entities', 'boardTasks', 'events', 'inbox', 'logs', 'inspirations', 'experiments', 'periodReviews', 'planningSessions', 'trash'];
 const localFields = ['folderName', 'folderPath', 'obsidianTask', 'noteIds'];
 
 function withoutLocalFields(record) {
@@ -23,7 +23,7 @@ export function syncSnapshot(workspace) {
 }
 
 export function checkSyncSnapshot(value) {
-  if (value?.version !== 2 || fields.some(field => (field !== 'trash' || Object.hasOwn(value, field)) &&
+  if (value?.version !== 2 || fields.some(field => (!['trash','experiments'].includes(field) || Object.hasOwn(value, field)) &&
       !Array.isArray(value[field]))) throw new Error('同步版本的数据格式无效。');
   const snapshot = syncSnapshot(value);
   validateState({
