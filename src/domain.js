@@ -115,7 +115,7 @@ export function periodDistance(kind, from, to) {
 }
 export const reviewDate = (kind, today = dateKey()) => shiftPeriod(kind === 'day' ? 'week' : 'month', period(kind === 'day' ? 'week' : 'month', today));
 export function emptyState() {
-  return { version: 2, entities: [], boardTasks: [], events: [], inbox: [], inspirations: [], experiments: [], trash: [], logs: [], vaults: [], links: [], periodReviews: [], planningSessions: [], settings: { name: 'weiwei', categories: [] }, legacy: null };
+  return { version: 2, entities: [], boardTasks: [], events: [], inbox: [], inspirations: [], experiments: [], experimentTemplates: [], trash: [], logs: [], vaults: [], links: [], periodReviews: [], planningSessions: [], settings: { name: 'weiwei', categories: [] }, legacy: null };
 }
 export function migrate(old, today = dateKey()) {
   if (old?.version === 2) return validateState(old);
@@ -739,6 +739,22 @@ export function validateState(value) {
   if (!Array.isArray(s.inspirations)) throw new Error('灵感记录无效');
   s.experiments ??= [];
   if (!Array.isArray(s.experiments)) throw new Error('实验记录无效');
+  s.experimentTemplates ??= [];
+  if (!Array.isArray(s.experimentTemplates) || s.experimentTemplates.length > 150)
+    throw new Error('科研实验模板无效');
+  const templateIds = new Set();
+  for (const template of s.experimentTemplates) {
+    if (!template || typeof template.id !== 'string' || !/^[a-zA-Z0-9-]+$/.test(template.id) ||
+      templateIds.has(template.id) || typeof template.name !== 'string' || !template.name.trim() || template.name.length > 80 ||
+      typeof template.description !== 'string' || template.description.length > 300 ||
+      !template.defaults || Array.isArray(template.defaults) || typeof template.defaults !== 'object' ||
+      Object.keys(template.defaults).some(key => !['objective','dataset','codeRef','parameters','results','conclusion'].includes(key)) ||
+      Object.values(template.defaults).some(value => typeof value !== 'string' || value.length > 4000) ||
+      !Array.isArray(template.customFields) || template.customFields.length > 12 ||
+      template.customFields.some(name => typeof name !== 'string' || !name.trim() || name.length > 60) ||
+      new Set(template.customFields).size !== template.customFields.length) throw new Error('科研实验模板无效');
+    templateIds.add(template.id);
+  }
   const experimentIds = new Set();
   for (const record of s.experiments) {
     if (!record || typeof record.id !== 'string' || !/^[a-zA-Z0-9-]+$/.test(record.id) ||
@@ -749,6 +765,11 @@ export function validateState(value) {
         (record.taskId && !s.entities.some(item => item.id === record.taskId)) ||
         ['objective','dataset','codeRef','parameters','results','conclusion'].some(key =>
           typeof record[key] !== 'string' || record[key].length > 10000) ||
+        (record.templateId != null && typeof record.templateId !== 'string') ||
+        (record.extraFields != null && (!Array.isArray(record.extraFields) || record.extraFields.length > 12 ||
+          record.extraFields.some(field => !field || typeof field.id !== 'string' || !/^[a-zA-Z0-9-]+$/.test(field.id) ||
+            typeof field.label !== 'string' || !field.label.trim() || field.label.length > 60 ||
+            typeof field.value !== 'string' || field.value.length > 10000))) ||
         ['plannedAt','completedAt'].some(key => record[key] && !validDate(record[key])) ||
         record.status === 'completed' && !record.completedAt ||
         !Number.isFinite(Date.parse(record.createdAt)) ||
