@@ -173,7 +173,7 @@ function taskStepForm(entityId, stepId = '', defaultParent = '') {
      <label>所属位置<select name="parentId">
       ${option('', owner.title + '（任务根目录）', parentId)}
       ${parents.map(row => option(row.id, '　'.repeat(Math.min(row.depth, 12)) + '↳ ' + row.title, parentId)).join('')}
-     </select></label>${field('截止日期（可选）','deadline',step?.deadline||'','date')}`, 
+     </select></label>${field('截止日期（可选）','deadline',step?.deadline||'','date')}${reminderEditor(step?.reminders||[])}`, 
     'task-step', stepId, '保存环节');
 }
 function taskPhaseTree(owner, parentId = '') {
@@ -618,6 +618,7 @@ function boardTaskForm(id = '', dailyTaskId = '') {
       <label>优先级<select name="priority">${['重要', '一般', '随手'].map(value => option(value, value, task?.priority || '一般')).join('')}</select></label>
     </div>
     ${field('截止日期（可选）','deadline',task?.deadline||'','date')}
+    ${reminderEditor([...(task?.reminders||[]),...(task?.remindAt?[task.remindAt]:[])])}
     <label>说明<textarea name="notes" rows="4">${esc(task?.notes)}</textarea></label>
     ${canChangeStage ? `<label>看板状态<select name="stage">${stages.map(([value, label]) => option(value, label, stage)).join('')}</select></label>` : ''}
     <fieldset id="board-follow-up-fields" ${stage === 'waiting' ? '' : 'hidden disabled'}>
@@ -993,6 +994,13 @@ function searchPage() {
 function reminderInput(time='') {
   return `<div class="reminder-date-row"><input type="datetime-local" name="reminders" value="${esc(time)}" aria-label="提醒日期与时间" required>
     <button type="button" data-action="reminder-remove" aria-label="移除此提醒">移除</button></div>`;
+}
+function reminderEditor(times=[]) {
+  const rows=[...new Set(times.filter(Boolean))].sort();
+  return `<fieldset class="reminder-editor"><legend>提醒设置（默认不添加）</legend>
+    <p class="section-copy">可添加多个独立日期和时间，最多 20 次。</p>
+    <div id="task-reminder-list">${rows.map(reminderInput).join('')}</div>
+    <div class="tool-actions">${button('＋ 添加提醒','reminder-add','','pill')}</div></fieldset>`;
 }
 function deadlineRemindersForm(kind,id,stepId='') {
   const task=kind==='entity'?entity(id):kind==='board'?state.boardTasks.find(x=>x.id===id):
@@ -1502,7 +1510,7 @@ function editEntity(kind, id = '', parentId = '', inboxId = '') {
   const parentKind = kinds[kinds.indexOf(item.kind) - 1];
   const projects = state.entities.filter(e => e.kind === 'project' && (!e.archived || e.id === item.projectId));
   newProjectDraft = item.kind === 'project' && !old ? { parent: null, choosing: false, saving: false } : null;
-  openForm(`${old ? '编辑' : '新建'}${labels[item.kind]}`, `${field('标题', 'title', item.title, 'text', true)}${categoryEditorFields(item.category || '')}${item.kind === 'project' && !old ? projectCreationFields() : ''}<input type="hidden" name="kind" value="${item.kind}"><input type="hidden" name="inboxId" value="${inboxId}"><input type="hidden" name="sourceEntityId" value="${esc(item.sourceEntityId || '')}"><input type="hidden" name="sourceStepId" value="${esc(item.sourceStepId || '')}">${linked ? `<p class="section-copy">原收集记录关联：${esc(associationLabel(incoming))}。来源关联会保留，可根据需要调整下方规划归属。</p>` : ''}${item.kind !== 'project' ? `<label>关联项目（可选）<select name="projectId">${option('', '继承上级项目或暂不关联', item.projectId || '')}${projects.map(p => option(p.id, p.title, item.projectId || '')).join('')}</select></label>` : ''}${parentKind ? `<label>关联${labels[parentKind]}（可选）<select name="parentId">${option('', '独立事项', item.parentId)}${state.entities.filter(e => e.kind === parentKind && !e.archived).map(e => option(e.id, `${e.title}${e.status === 'paused' ? '（已暂缓）' : ''}`, item.parentId)).join('')}</select></label>` : ''}${item.kind === 'month' ? field('所属月份', 'month', item.period.slice(0, 7), 'month', true) : item.kind === 'week' ? field('所属周（选择该周任意日期）', 'period', item.period, 'date', true) : item.kind === 'day' ? field('任务日期', 'period', item.period, 'date', true) : ''}<label>规划与说明<textarea name="notes" rows="5">${esc(item.notes)}</textarea></label><div class="form-row"><label>优先级<select name="priority">${['重要', '一般', '随手'].map(v => option(v, v, item.priority)).join('')}</select></label>${field('截止日期（可选）', 'deadline', item.deadline || '', 'date')}</div><p class="section-copy">多次提醒可在创建后通过任务详情中的“截止日期与提醒”设置，默认不创建提醒。</p>${item.kind === 'project' ? `${old ? field('本地目录路径（用于复制，可选）', 'folderPath', item.folderPath || '') : ''}<label>进度计算<select name="progressMode">${option('auto', '里程碑或下级事项', item.manualProgress !== '' && item.manualProgress != null ? 'manual' : 'auto')}${option('manual', '手动设置', item.manualProgress !== '' && item.manualProgress != null ? 'manual' : 'auto')}</select></label><label>手动进度（0–100）<input name="manualProgress" type="number" min="0" max="100" value="${item.manualProgress || 0}"></label>` : ''}`, 'entity', id);
+  openForm(`${old ? '编辑' : '新建'}${labels[item.kind]}`, `${field('标题', 'title', item.title, 'text', true)}${categoryEditorFields(item.category || '')}${item.kind === 'project' && !old ? projectCreationFields() : ''}<input type="hidden" name="kind" value="${item.kind}"><input type="hidden" name="inboxId" value="${inboxId}"><input type="hidden" name="sourceEntityId" value="${esc(item.sourceEntityId || '')}"><input type="hidden" name="sourceStepId" value="${esc(item.sourceStepId || '')}">${linked ? `<p class="section-copy">原收集记录关联：${esc(associationLabel(incoming))}。来源关联会保留，可根据需要调整下方规划归属。</p>` : ''}${item.kind !== 'project' ? `<label>关联项目（可选）<select name="projectId">${option('', '继承上级项目或暂不关联', item.projectId || '')}${projects.map(p => option(p.id, p.title, item.projectId || '')).join('')}</select></label>` : ''}${parentKind ? `<label>关联${labels[parentKind]}（可选）<select name="parentId">${option('', '独立事项', item.parentId)}${state.entities.filter(e => e.kind === parentKind && !e.archived).map(e => option(e.id, `${e.title}${e.status === 'paused' ? '（已暂缓）' : ''}`, item.parentId)).join('')}</select></label>` : ''}${item.kind === 'month' ? field('所属月份', 'month', item.period.slice(0, 7), 'month', true) : item.kind === 'week' ? field('所属周（选择该周任意日期）', 'period', item.period, 'date', true) : item.kind === 'day' ? field('任务日期', 'period', item.period, 'date', true) : ''}<label>规划与说明<textarea name="notes" rows="5">${esc(item.notes)}</textarea></label><div class="form-row"><label>优先级<select name="priority">${['重要', '一般', '随手'].map(v => option(v, v, item.priority)).join('')}</select></label>${field('截止日期（可选）', 'deadline', item.deadline || '', 'date')}</div>${reminderEditor([...(item.reminders||[]),...(item.remindAt?[item.remindAt]:[])])}${item.kind === 'project' ? `${old ? field('本地目录路径（用于复制，可选）', 'folderPath', item.folderPath || '') : ''}<label>进度计算<select name="progressMode">${option('auto', '里程碑或下级事项', item.manualProgress !== '' && item.manualProgress != null ? 'manual' : 'auto')}${option('manual', '手动设置', item.manualProgress !== '' && item.manualProgress != null ? 'manual' : 'auto')}</select></label><label>手动进度（0–100）<input name="manualProgress" type="number" min="0" max="100" value="${item.manualProgress || 0}"></label>` : ''}`, 'entity', id);
 }
 function pauseForm(id) {
   const e = entity(id), list = descendants(state, id).filter(x => x.status === 'active' && !x.archived);
@@ -2213,13 +2221,13 @@ form.addEventListener('click', event => {
     dialog.close();experimentForm('',projectId,templateId==='blank'?'':templateId);
     return;
   }
-  if(mode==='deadline-reminders'&&action==='reminder-add'){
+  if(['deadline-reminders','entity','board-task','task-step'].includes(mode)&&action==='reminder-add'){
     const list=form.querySelector('#task-reminder-list');
     if(list.querySelectorAll('input[name="reminders"]').length>=20){form.querySelector('#form-error').textContent='每项任务最多设置 20 次提醒。';return;}
     list.insertAdjacentHTML('beforeend',reminderInput());
     list.lastElementChild.querySelector('input').focus();
   }
-  if(mode==='deadline-reminders'&&action==='reminder-remove')event.target.closest('.reminder-date-row')?.remove();
+  if(['deadline-reminders','entity','board-task','task-step'].includes(mode)&&action==='reminder-remove')event.target.closest('.reminder-date-row')?.remove();
   if (!pendingExternal && ['capture', 'inspiration'].includes(mode) && action === 'association-select') {
     form.elements.stepId.value = event.target.closest('[data-action]').dataset.id;
     renderAssociationExplorer();
@@ -2343,7 +2351,7 @@ form.addEventListener('submit', async event => {
       const previous = state.boardTasks.find(task => task.id === editing);
       const stage = data.stage || previous?.stage || 'todo';
       const completedAt = stage === 'done' ? previous?.completedAt || dateKey() : '';
-      const next = saveBoardTask(state, { ...data, id, stage, completedAt });
+      const next = saveBoardTask(state, { ...data, id, stage, completedAt, reminders:values.getAll('reminders').filter(Boolean), remindAt:'' });
       if (!save(next)) throw new Error(storageError || '无法保存看板任务。');
       if (page === 'day' && !selectedEntity && boardView(page)) {
         viewPeriod = next.boardTasks.find(task => task.id === id).period;
@@ -2388,11 +2396,13 @@ form.addEventListener('submit', async event => {
       }
       const old = entity(editing);
       const { projectStorageMode, progressMode, ...record } = data;
+      record.reminders=values.getAll('reminders').filter(Boolean);
+      record.remindAt='';
       const item = upsert(state, { ...old, ...record, id: editing || uid(), period: data.month ? data.month + '-01' : data.period, manualProgress: progressMode === 'manual' ? Number(data.manualProgress) : '' });
       if (data.inboxId) state.inbox = state.inbox.filter(i => i.id !== data.inboxId);
       if (item.kind !== 'day') log(state, item.id, `${old ? '更新' : '创建'}${labels[item.kind]}：${item.title}`, 'plan');
     } else if (mode === 'task-step') {
-      const next = saveTaskStep(state, data.entityId, { id: editing, title: data.title, parentId: data.parentId });
+      const next = saveTaskStep(state, data.entityId, { id: editing, title: data.title, parentId: data.parentId, deadline:data.deadline||'',reminders:values.getAll('reminders').filter(Boolean) });
       if (!save(next)) throw new Error(storageError || '环节未保存');
       dialog.close(); render(); toast('任务环节已保存'); return;
     } else if (mode === 'assistant-reminder') {
