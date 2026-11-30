@@ -43,7 +43,7 @@ async function runObsidianExport(interactive=false) {
     const result=await writeObsidianTasks(vault,obsidianConfig,snapshot);
     persistObsidianConfig({...obsidianConfig,lastAt:new Date().toISOString(),vaultName:vault.name});
     obsidianStatus.files=result.files;obsidianStatus.changed=result.changed;obsidianStatus.error='';
-    if(interactive)toast('已同步 '+result.files+' 个任务文件，更新 '+result.changed+' 个');
+    if(interactive)toast('已同步 '+result.files+' 个任务文件，更新 '+result.changed+' 个，清理 '+result.removed+' 个旧文件');
   }catch(error){
     obsidianStatus.error=error.message;
     if(interactive)toast('Obsidian 同步失败：'+error.message);
@@ -940,11 +940,11 @@ function obsidianSyncPage() {
     </form>
     <div class="tool-actions">${button(obsidianStatus.busy?'正在同步…':'立即同步所有任务','obsidian-sync-now','','pill')}
       <span>上次成功同步：${esc(saved)}</span></div>
-    <p class="section-copy">当前共 ${count} 项任务及环节。每次同步生成五份 Markdown，分别保存项目、月度、每周、每日及看板任务。每份文件都保留多级任务环节、完成情况、截止日期、提醒与关联项目。</p>
+    <p class="section-copy">当前共 ${count} 项任务及环节。同步时项目任务和看板任务分别保存为独立文件，月度、每周、每日任务按月份汇总到 YYYY-MM.md。每份文件都保留多级任务环节、完成情况、截止日期、提醒与关联项目。</p>
     ${obsidianStatus.error?`<p class="warning" role="alert">${esc(obsidianStatus.error)}</p>`:''}
   </section>
   <section class="panel"><h3>文件管理说明</h3>
-    <p>所有文件只写入所选 Vault 的指定子目录。首次同步会建立专用 Markdown 文件，已有个人笔记及原始日记不会改变。</p>
+    <p>所有文件只写入所选 Vault 的指定子目录。首次同步会建立专用 Markdown 文件；旧版自动生成的月、周、日文件及已无任务的月份文件会在完整性检查后清理。已有个人笔记及原始日记不会改变。</p>
     <p>若检测到其他程序修改了自动生成的文件，FocusOS 将停止本次写入，以保护手动修改的内容。</p>
     <p class="section-copy">自动同步需要网页保持运行。浏览器重新授权文件夹后，即可继续更新。此功能采用 FocusOS → Obsidian 的单向任务导出；原有的 Obsidian 每日任务导入功能继续保留。</p>
     <div class="tool-actions">${[...obsidianTaskDocuments(state).keys()].map(x=>`<code>${esc(x)}</code>`).join('')}</div>
