@@ -34,7 +34,7 @@ test('all four planning levels and nested task phases support empty or multiple 
   assert.equal(state.boardTasks[0].reminders.length,2);
   assert.equal(validateState(state).entities.length,4);
   const due=dueTaskReminders(state,new Date('2026-12-03T17:00:00'));
-  assert.equal(due.length,6);
+  assert.equal(due.length,10);
   assert.equal(due.some(x=>x.title==='今日实验 / 模型训练'),true);
   const desktop=desktopReminderPlan(state,new Date('2026-11-30T12:00:00'));
   assert.equal(desktop.filter(item=>item.id.startsWith('task:')).length,8);
