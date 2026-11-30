@@ -1,7 +1,7 @@
 import { categoryOf } from './domain.js';
 const header = '<!-- FocusOS automated task export; sha256:';
 const legacyFiles = new Set(['月度任务.md','每周任务.md','每日任务.md']);
-const monthFile = name => /^\\d{4}-(?:0[1-9]|1[0-2])\\.md$/.test(name);
+const monthFile = name => /^\d{4}-(?:0[1-9]|1[0-2])\.md$/.test(name);
 const managedFile = name => legacyFiles.has(name) || monthFile(name);
 const description = '此文件由 FocusOS 自动生成。请在 FocusOS 中编辑任务，避免直接修改本文件。';
 const md = value=>String(value??'').replace(/[\r\n]+/g,' ').replace(/\\/g,'\\\\')
@@ -32,8 +32,8 @@ function childSteps(steps,parentId,depth,visited=new Set()) {
       ...childSteps(steps,step.id,depth+1,visited)];
   });
 }
-function entityLines(state,kind) {
-  return state.entities.filter(e=>e.kind===kind).sort((a,b)=>
+function entityLines(state,kind,subset=state.entities) {
+  return subset.filter(e=>e.kind===kind).sort((a,b)=>
     (a.period||'').localeCompare(b.period||'')||a.title.localeCompare(b.title,'zh-CN'))
     .flatMap(row=>{
       const checkbox=row.status==='done'?'x':' ';
@@ -50,25 +50,25 @@ function boardLines(state) {
 }
 export function obsidianTaskDocuments(state) {
   const output=new Map();
-  const section=(title,lines)=>'## '+title+'\\n\\n'+(lines.length?lines.join('\\n\\n'):'暂无记录。');
-  const document=(title,body)=>'# FocusOS '+title+'\\n\\n'+description+'\\n\\n'+body+'\\n';
-  output.set('项目任务.md',document('项目任务',entityLines(state,'project').join('\\n\\n')||'暂无记录。'));
-  output.set('看板任务.md',document('看板任务',boardLines(state).join('\\n\\n')||'暂无记录。'));
+  const section=(title,lines)=>'## '+title+'\n\n'+(lines.length?lines.join('\n\n'):'暂无记录。');
+  const document=(title,body)=>'# FocusOS '+title+'\n\n'+description+'\n\n'+body+'\n';
+  output.set('项目任务.md',document('项目任务',entityLines(state,'project').join('\n\n')||'暂无记录。'));
+  output.set('看板任务.md',document('看板任务',boardLines(state).join('\n\n')||'暂无记录。'));
   const months=new Map();
   for(const kind of ['month','week','day']) {
     for(const row of state.entities.filter(e=>e.kind===kind)) {
       const period=row.period||row.originalPeriod||'';
-      const key=/^\\d{4}-(?:0[1-9]|1[0-2])(?:-\\d{2})?$/.test(period)?period.slice(0,7):'未安排月份';
+      const key=/^\d{4}-(?:0[1-9]|1[0-2])(?:-\d{2})?$/.test(period)?period.slice(0,7):'未安排月份';
       if(!months.has(key))months.set(key,{month:[],week:[],day:[]});
       months.get(key)[kind].push(row);
     }
   }
   for(const key of [...months.keys()].sort()) {
     const items=months.get(key);
-    const lines=kind=>entityLines({...state,entities:items[kind]},kind);
+    const lines=kind=>entityLines(state,kind,items[kind]);
     output.set(key+'.md',document(key+' 任务',
       [section('月度目标',lines('month')),section('每周计划',lines('week')),
-        section('每日任务',lines('day'))].join('\\n\\n')));
+        section('每日任务',lines('day'))].join('\n\n')));
   }
   return output;
 }
@@ -97,7 +97,7 @@ export async function writeObsidianTasks(vault,settings,state) {
     directory=await directory.getDirectoryHandle(part,{create:true});
   const changes=[],obsolete=[];
   async function verify(name,previous) {
-    const match=/^<!-- FocusOS automated task export; sha256:([a-f0-9]{64}) -->\\n/.exec(previous);
+    const match=/^<!-- FocusOS automated task export; sha256:([a-f0-9]{64}) -->\n/.exec(previous);
     if(!match||await sha256(previous.slice(match[0].length))!==match[1])
       throw Error('发现手动修改或无法识别的文件：'+name+'。请先备份该文件或更换同步目录。');
   }
@@ -117,7 +117,7 @@ export async function writeObsidianTasks(vault,settings,state) {
     } catch(error) {
       if(error.name!=='NotFoundError')throw error;
     }
-    const content=header+await sha256(body)+' -->\\n'+body;
+    const content=header+await sha256(body)+' -->\n'+body;
     if(previous!==content)changes.push({name,content,handle});
   }
   for(const file of changes) {
