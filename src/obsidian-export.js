@@ -2,7 +2,7 @@ import { categoryOf } from './domain.js';
 const header = '<!-- FocusOS automated task export; sha256:';
 const legacyFiles = new Set(['月度任务.md','每周任务.md','每日任务.md']);
 const monthFile = name => /^\d{4}-(?:0[1-9]|1[0-2])\.md$/.test(name);
-const managedFile = name => legacyFiles.has(name) || monthFile(name);
+const managedFile = name => legacyFiles.has(name) || monthFile(name) || name==='未安排月份.md';
 const description = '此文件由 FocusOS 自动生成。请在 FocusOS 中编辑任务，避免直接修改本文件。';
 const md = value=>String(value??'').replace(/[\r\n]+/g,' ').replace(/\\/g,'\\\\')
   .replace(/([[\]*_`])/g,'\\$1').trim();
