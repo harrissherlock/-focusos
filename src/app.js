@@ -9,6 +9,8 @@ import { assistantContext, assistantPage, assistantQuestions, assistantScopes, a
 import { workspaceServices } from './workspace-services.js';
 import { projectTimeline, saveExperiment, saveDeadlineReminders, scheduledReminders } from './focus-features.js';
 import { operationJournal } from './operation-history.js';
+import { defaultExperimentTemplates, customExperimentTemplates, templateById, saveCustomTemplate, deleteCustomTemplate, experimentFromTemplate } from './experiment-templates.js';
+import { obsidianTaskDocuments, obsidianSyncSettings, writeObsidianTasks } from './obsidian-export.js';
 const KEY = 'focusos.v2';
 let state = emptyState(), loadError = '', storageError = '', lastSaved = '';
 try { const raw = localStorage.getItem(KEY); state = raw ? validateState(JSON.parse(raw)) : migrate(JSON.parse(localStorage.getItem('focusos.v1') || 'null')); }
@@ -25,7 +27,7 @@ let globalBoardGrouping = 'project', globalBoardSearch = '', globalBoardProject 
 let mode = '', editing = '', confirmAction = null, taskImport = null, projectFolderDraft = null, folderBatchDraft = null, newProjectDraft = null;
 const assistant = { intent: 'query', scope: 'day', date: dateKey(), provider: '', question: '', token: '', configuration: null, configError: '', busy: false, error: '', result: null };
 const app = document.querySelector('#app'), dialog = document.querySelector('#editor'), form = document.querySelector('#edit-form');
-const nav = [['home', '⌂', '总览'], ['project', '▦', '项目'], ['month', '◫', '月度规划'], ['week', '☷', '每周规划'], ['day', '☑', '今日任务'], ['global-board', '▥', '跨项目看板'], ['backlog', '◷', '待办库'], ['inbox', '＋', '收集箱'], ['inspiration', '✦', '灵感'], ['calendar', '▣', '日程'], ['notifications', '◉', '通知中心'], ['obsidian', '◇', 'Obsidian'], ['review', '▥', '统计复盘'], ['assistant', '✧', 'AI 助手'], ['experiments', '⚗', '科研实验'], ['operation-history', '↶', '操作历史'], ['settings', '⚙', '设置与数据']];
+const nav = [['home', '⌂', '总览'], ['project', '▦', '项目'], ['month', '◫', '月度规划'], ['week', '☷', '每周规划'], ['day', '☑', '今日任务'], ['global-board', '▥', '跨项目看板'], ['backlog', '◷', '待办库'], ['inbox', '＋', '收集箱'], ['inspiration', '✦', '灵感'], ['calendar', '▣', '日程'], ['notifications', '◉', '通知中心'], ['obsidian', '◇', 'Obsidian'], ['review', '▥', '统计复盘'], ['assistant', '✧', 'AI 助手'], ['experiments', '⚗', '科研实验'], ['experiment-templates', '▤', '实验模板'], ['operation-history', '↶', '操作历史'], ['settings', '⚙', '设置与数据']];
 const services = workspaceServices({
   getState: () => state,
   apply: next => save(next, false),
@@ -930,30 +932,81 @@ function deadlineRemindersForm(kind,id,stepId='') {
 function experimentStatus(status) {
   return {planned:'计划中',running:'进行中',completed:'已完成',paused:'已暂缓'}[status]||'计划中';
 }
-function experimentForm(id='',projectId='') {
+
+function experimentTemplatePicker(projectId='') {
+  const all=[...defaultExperimentTemplates,...customExperimentTemplates(state)];
+  openForm('选择科研实验模板',
+    `<p class="section-copy">选择一种记录结构。自定义模板可设置字段名称及默认内容。</p>
+    <div class="research-template-picker">
+      <button type="button" data-action="experiment-template-use" data-id="blank|${esc(projectId)}">空白实验记录</button>
+      ${all.map(t=>`<button type="button" data-action="experiment-template-use"
+        data-id="${esc(t.id+'|'+projectId)}"><strong>${esc(t.name)}</strong>
+        <small>${esc(t.description)}</small></button>`).join('')}
+    </div>`,'template-picker');
+}
+function experimentTemplateForm(id='') {
+  const t=customExperimentTemplates(state).find(x=>x.id===id);
+  openForm(t?'编辑自定义模板':'创建自定义模板',
+    `${field('模板名称','name',t?.name||'','text',true)}
+      <label>用途说明<textarea name="description" rows="2" maxlength="300">${esc(t?.description||'')}</textarea></label>
+      ${['objective','dataset','codeRef','parameters','results','conclusion'].map(key=>
+        `<label>${esc({objective:'实验目的',dataset:'数据集',codeRef:'代码版本',parameters:'实验参数',results:'实验结果',conclusion:'结论'}[key])}默认内容
+        <textarea name="default-${key}" rows="2" maxlength="4000">${esc(t?.defaults[key]||'')}</textarea></label>`).join('')}
+      <label>其他自定义字段（每行一个字段名，最多 12 个）
+        <textarea name="customFields" rows="4">${esc((t?.customFields||[]).join('\n'))}</textarea></label>
+      <p class="section-copy">自定义模板保存在 FocusOS 数据中，包含在 JSON 备份和可选多设备同步中。</p>`,
+    'experiment-template',id,'保存模板');
+}
+function experimentTemplatesPage() {
+  const customs=customExperimentTemplates(state);
+  return `<div class="page-heading"><div><h2>科研实验模板</h2><p>内置模板与自定义模板集中管理</p></div>
+    <div class="tool-actions">${button('返回实验记录','nav','experiments')}
+      ${button('＋ 自定义模板','experiment-template-new','','pill')}</div></div>
+    <section class="panel"><h3>内置模板</h3>
+      <div class="research-grid">${defaultExperimentTemplates.map(t=>`<article class="research-record">
+        <h3>${esc(t.name)}</h3><p>${esc(t.description)}</p>
+        <small>包含 ${t.customFields.length} 个补充字段</small>
+        ${button('使用模板','experiment-template-use',t.id+'|')}</article>`).join('')}</div>
+    </section>
+    <section class="panel"><h3>自定义模板</h3>
+      <div class="research-grid">${customs.map(t=>`<article class="research-record">
+        <div class="panel-head"><h3>${esc(t.name)}</h3>
+          <div class="tool-actions">${button('编辑','experiment-template-edit',t.id)}
+            ${button('删除','experiment-template-delete',t.id,'text-button danger-button')}</div></div>
+        <p>${esc(t.description)}</p><small>${t.customFields.length} 个补充字段</small>
+        ${button('使用模板','experiment-template-use',t.id+'|')}</article>`).join('')||empty('尚未添加自定义模板。')}</div>
+    </section>`;
+}
+function experimentForm(id='',projectId='',templateId='standard') {
   const existing=(state.experiments||[]).find(item=>item.id===id);
+  const selectedTemplate=existing?templateById(state,existing.templateId):templateById(state,templateId);
+  const prepared=existing||experimentFromTemplate(selectedTemplate);
   const projects=state.entities.filter(item=>item.kind==='project');
   const selected=existing?.projectId||projectId||'';
   const tasks=state.entities.filter(item=>item.kind!=='project');
   openForm(existing?'编辑科研实验':'新建科研实验',
-    `${field('实验名称','title',existing?.title||'','text',true)}
+    `${selectedTemplate?`<p class="section-copy">已选择：${esc(selectedTemplate.name)}</p>`:''}
+    <input type="hidden" name="templateId" value="${esc(prepared.templateId||'')}">
+    ${field('实验名称','title',prepared.title||'','text',true)}
     <label>关联科研项目<select name="projectId">
       ${option('','暂不关联项目',selected)}
       ${projects.map(project=>option(project.id,project.title,selected)).join('')}
     </select></label>
     <label>关联任务<select name="taskId">
-      ${option('','暂不关联任务',existing?.taskId||'')}
-      ${tasks.map(task=>option(task.id,task.title+' · '+(projectOf(state,task)?.title||'无项目'),existing?.taskId||'')).join('')}
+      ${option('','暂不关联任务',prepared.taskId||'')}
+      ${tasks.map(task=>option(task.id,task.title+' · '+(projectOf(state,task)?.title||'无项目'),prepared.taskId||'')).join('')}
     </select></label>
-    <label>实验状态<select name="status">${[['planned','计划中'],['running','进行中'],['completed','已完成'],['paused','已暂缓']].map(([value,label])=>option(value,label,existing?.status||'planned')).join('')}</select></label>
-    <div class="form-row">${field('计划日期','plannedAt',existing?.plannedAt||'','date')}
-    ${field('完成日期','completedAt',existing?.completedAt||'','date')}</div>
-    <label>实验目的<textarea name="objective" rows="3" maxlength="10000">${esc(existing?.objective||'')}</textarea></label>
-    ${field('数据集','dataset',existing?.dataset||'')}
-    ${field('代码版本或仓库地址','codeRef',existing?.codeRef||'')}
-    <label>实验参数与环境<textarea name="parameters" rows="3" maxlength="10000">${esc(existing?.parameters||'')}</textarea></label>
-    <label>实验结果与指标<textarea name="results" rows="4" maxlength="10000">${esc(existing?.results||'')}</textarea></label>
-    <label>分析结论<textarea name="conclusion" rows="4" maxlength="10000">${esc(existing?.conclusion||'')}</textarea></label>`,
+    <label>实验状态<select name="status">${[['planned','计划中'],['running','进行中'],['completed','已完成'],['paused','已暂缓']].map(([value,label])=>option(value,label,prepared.status||'planned')).join('')}</select></label>
+    <div class="form-row">${field('计划日期','plannedAt',prepared.plannedAt||'','date')}
+    ${field('完成日期','completedAt',prepared.completedAt||'','date')}</div>
+    <label>实验目的<textarea name="objective" rows="3" maxlength="10000">${esc(prepared.objective||'')}</textarea></label>
+    ${field('数据集','dataset',prepared.dataset||'')}
+    ${field('代码版本或仓库地址','codeRef',prepared.codeRef||'')}
+    <label>实验参数与环境<textarea name="parameters" rows="3" maxlength="10000">${esc(prepared.parameters||'')}</textarea></label>
+    <label>实验结果与指标<textarea name="results" rows="4" maxlength="10000">${esc(prepared.results||'')}</textarea></label>
+    <label>分析结论<textarea name="conclusion" rows="4" maxlength="10000">${esc(prepared.conclusion||'')}</textarea></label>
+    ${(prepared.extraFields||[]).map(custom=>
+      `<label>${esc(custom.label)}<textarea name="extra-${esc(custom.id)}" rows="2" maxlength="10000">${esc(custom.value||'')}</textarea></label>`).join('')}`,
     'experiment',id,'保存实验记录');
 }
 function experimentCard(item) {
@@ -971,12 +1024,13 @@ function experimentCard(item) {
     ${item.parameters?`<details><summary>实验参数</summary><p class="long-text">${esc(item.parameters)}</p></details>`:''}
     ${item.results?`<details open><summary>结果与指标</summary><p class="long-text">${esc(item.results)}</p></details>`:''}
     ${item.conclusion?`<details><summary>分析结论</summary><p class="long-text">${esc(item.conclusion)}</p></details>`:''}
+    ${(item.extraFields||[]).filter(row=>row.value).map(row=>`<details><summary>${esc(row.label)}</summary><p class="long-text">${esc(row.value)}</p></details>`).join('')}
   </article>`;
 }
 function experimentsPage() {
   const all=[...(state.experiments||[])].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
   return `<div class="page-heading"><div><h2>科研实验记录</h2><p>管理实验目的、参数、版本、结果及项目关联</p></div>
-    ${button('＋ 新建实验','experiment-new','','pill')}</div>
+    <div class="tool-actions">${button('管理实验模板','nav','experiment-templates')}${button('＋ 新建实验','experiment-new','','pill')}</div></div>
     <section class="panel"><div class="research-grid">${all.map(experimentCard).join('')||empty('尚未记录实验。')}</div></section>`;
 }
 function projectTimelinePanel(project) {
@@ -1260,7 +1314,7 @@ async function checkConnections(){
 }
 function render() {
   const today = dateKey(), done = state.entities.filter(e => e.kind === 'day' && e.status === 'done' && e.completedAt === today).length;
-  app.innerHTML = `<aside><div class="brand"><div class="avatar">F</div><div class="brand-text"><strong>FocusOS</strong><small>项目与规划工作台</small></div></div><nav>${nav.map(([id, icon, title]) => `<button data-action="nav" data-id="${id}" aria-label="${title}" class="${page === id ? 'active' : ''}"><span>${icon}</span><span class="nav-text">${title}</span></button>`).join('')}</nav><div class="sidebar-foot">${dataStatus()}</div></aside><main class="${page==='home'?'wb-home':''} ${dashboardEditing&&page==='home'?'wb-editing':''}"><header class="hero"><div><h1>你好，${esc(state.settings?.name || 'weiwei')} ☀</h1><p class="date-line">${new Date().toLocaleDateString('zh-CN', { dateStyle: 'full' })}</p><small>今天已完成 ${done} 项任务 · ${state.inbox.length} 项内容待整理</small></div><div class="header-actions"><form id="global-search"><input name="query" aria-label="全局搜索" placeholder="搜索项目、任务、笔记…" required><button type="submit" aria-label="搜索">⌕</button></form>${journal.canUndo ? button('↶ 撤销','history-undo') : ''}${button('快捷操作 Ctrl+K', 'command-open')}${button('＋ 快速记录', 'capture', '', 'pill')}</div></header>${loadError || storageError || localWarning ? `<div class="warning" role="alert">${esc(loadError || storageError || localWarning)}</div>` : ''}<div class="content">${selectedEntity ? detail() : page === 'home' ? dashboardPage() : kinds.includes(page) ? planPage(page) : page === 'backlog' ? backlogPage() : page === 'inbox' ? inboxPage() : page === 'inspiration' ? inspirationPage() : page === 'calendar' ? calendarPage() : page === 'obsidian' ? notesPage() : page === 'review' ? reviewPage() : page === 'assistant' ? assistantPage(state, assistant) : page === 'global-board' ? globalBoardPage() : page === 'experiments' ? experimentsPage() : page === 'operation-history' ? operationHistoryPage() : page === 'notifications' ? notificationsPage() : page === 'search' ? searchPage() : page === 'trash' ? trashPage() : settingsPage()}</div><footer>FocusOS · 项目有方向，行动有记录</footer></main>`;
+  app.innerHTML = `<aside><div class="brand"><div class="avatar">F</div><div class="brand-text"><strong>FocusOS</strong><small>项目与规划工作台</small></div></div><nav>${nav.map(([id, icon, title]) => `<button data-action="nav" data-id="${id}" aria-label="${title}" class="${page === id ? 'active' : ''}"><span>${icon}</span><span class="nav-text">${title}</span></button>`).join('')}</nav><div class="sidebar-foot">${dataStatus()}</div></aside><main class="${page==='home'?'wb-home':''} ${dashboardEditing&&page==='home'?'wb-editing':''}"><header class="hero"><div><h1>你好，${esc(state.settings?.name || 'weiwei')} ☀</h1><p class="date-line">${new Date().toLocaleDateString('zh-CN', { dateStyle: 'full' })}</p><small>今天已完成 ${done} 项任务 · ${state.inbox.length} 项内容待整理</small></div><div class="header-actions"><form id="global-search"><input name="query" aria-label="全局搜索" placeholder="搜索项目、任务、笔记…" required><button type="submit" aria-label="搜索">⌕</button></form>${journal.canUndo ? button('↶ 撤销','history-undo') : ''}${button('快捷操作 Ctrl+K', 'command-open')}${button('＋ 快速记录', 'capture', '', 'pill')}</div></header>${loadError || storageError || localWarning ? `<div class="warning" role="alert">${esc(loadError || storageError || localWarning)}</div>` : ''}<div class="content">${selectedEntity ? detail() : page === 'home' ? dashboardPage() : kinds.includes(page) ? planPage(page) : page === 'backlog' ? backlogPage() : page === 'inbox' ? inboxPage() : page === 'inspiration' ? inspirationPage() : page === 'calendar' ? calendarPage() : page === 'obsidian' ? notesPage() : page === 'review' ? reviewPage() : page === 'assistant' ? assistantPage(state, assistant) : page === 'global-board' ? globalBoardPage() : page === 'experiments' ? experimentsPage() : page === 'experiment-templates' ? experimentTemplatesPage() : page === 'operation-history' ? operationHistoryPage() : page === 'notifications' ? notificationsPage() : page === 'search' ? searchPage() : page === 'trash' ? trashPage() : settingsPage()}</div><footer>FocusOS · 项目有方向，行动有记录</footer></main>`;
   const bulkToolbar = app.querySelector('.bulk-tools');
   if (bulkToolbar) {
     const items = [...app.querySelectorAll('[data-bulk-id], [data-board-bulk-id], [data-other-id]')];
