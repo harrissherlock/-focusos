@@ -1824,6 +1824,7 @@ function finishDashboardResize(event){
     const heights={...cfg.heights};
     if(drag.nextHeight)heights[drag.id]=drag.nextHeight;
     else delete heights[drag.id];
+    beginHistory('调整模块尺寸');
     if(!save(updateDashboard(state,{widths,heights})))throw Error(storageError);
     refreshDashboardLayout();
   }catch(error){toast(error.message);refreshDashboardLayout();}
@@ -1859,6 +1860,7 @@ app.addEventListener('drop', event => {
   for(const row of app.querySelectorAll('.wb-drop-over'))row.classList.remove('wb-drop-over');
   try {
     const after=event.clientY>target.getBoundingClientRect().top+target.getBoundingClientRect().height/2;
+    beginHistory('移动首页模块');
     if(!save(reorderDashboard(state,source,target.dataset.dashboardDrop,after)))throw Error(storageError);
     refreshDashboardLayout();
   }catch(error){toast(error.message);}
@@ -1887,12 +1889,20 @@ app.addEventListener('drop', event => {
   event.preventDefault();
   const id = draggedTask;
   clearDailyDrag();
-  try { saveDailyMove(id, column.dataset.dailyColumn); }
-  catch (error) { toast(error.message); }
+  try { beginHistory('移动看板任务');saveDailyMove(id, column.dataset.dailyColumn); }
+  catch (error) { toast(error.message);historyContext=null; }
 });
 app.addEventListener('click', async event => {
   const el = event.target.closest('[data-action],[data-wiki]'); if (!el) return;
   const action = el.dataset.action, id = el.dataset.id;
+  const directHistoryLabels={
+    'guide-finish':'完成周期规划','defer':'推迟待办提醒','dashboard-toggle':'调整首页模块',
+    'dashboard-reset':'重置工作台布局','dashboard-move':'移动工作台模块','daily-group':'修改任务分类展示',
+    'daily-layout':'切换每日任务布局','view-remove':'删除保存的视图',
+    'notify-read':'标记通知为已读','notify-snooze':'延后通知提醒',
+    'unlink-folder':'解除项目目录关联','unlink-note':'解除笔记关联','trash-restore':'恢复已删除记录'
+  };
+  if(directHistoryLabels[action])beginHistory(directHistoryLabels[action]);
   try {
     if (el.dataset.wiki) {
       const target = el.dataset.wiki.split('#')[0].replace(/\.md$/i, '');
@@ -1918,7 +1928,7 @@ app.addEventListener('click', async event => {
     else if(action==='experiment-new')experimentTemplatePicker(id||'');
     else if(action==='experiment-template-use'){
       const [templateId,projectId='']=id.split('|');
-      dialog.close();
+      if(dialog.open)dialog.close();
       experimentForm('',projectId,templateId==='blank'?'':templateId);
     }
     else if(action==='experiment-edit')experimentForm(id);
@@ -2194,9 +2204,15 @@ app.addEventListener('click', async event => {
     else if (action === 'clear-notes') confirm('清除笔记索引', '只清除浏览器中的笔记缓存，之后可重新扫描。不会修改原文件。', async () => { for (const n of notes) await remove('notes', n.id); notes = []; commit(); });
     else if (action === 'notification') { if (!('Notification' in window)) toast('此浏览器不支持系统通知。'); else toast(await Notification.requestPermission() === 'granted' ? '通知已启用，请保持页面打开。' : '系统通知未开启，页面内提醒仍可使用。'); }
   } catch (error) { toast(error.message); }
+  finally { historyContext=null; }
 });
 form.addEventListener('click', event => {
   const action = event.target.closest('[data-action]')?.dataset.action;
+  if(mode==='template-picker'&&action==='experiment-template-use'){
+    const [templateId,projectId='']=event.target.closest('[data-action]').dataset.id.split('|');
+    dialog.close();experimentForm('',projectId,templateId==='blank'?'':templateId);
+    return;
+  }
   if(mode==='deadline-reminders'&&action==='reminder-add'){
     const list=form.querySelector('#task-reminder-list');
     if(list.querySelectorAll('input[name="reminders"]').length>=20){form.querySelector('#form-error').textContent='每项任务最多设置 20 次提醒。';return;}
@@ -2437,7 +2453,7 @@ form.addEventListener('submit', async event => {
       if (!state.links.some(l => l.entityId === editing && l.noteId === note.id)) state.links.push({ id: uid(), entityId: editing, noteId: note.id, vaultId: note.vaultId, path: note.path });
     }
     dialog.close(); rollForward(state); commit('已保存');
-  } catch (error) { if (dialog.open) document.querySelector('#form-error').textContent = error.message; }
+  } catch (error) { historyContext=null;if (dialog.open) document.querySelector('#form-error').textContent = error.message; }
 });
 app.addEventListener('submit', event => {
   if(event.target.id==='obsidian-sync-settings'){
@@ -2473,6 +2489,9 @@ app.addEventListener('input', event => {
 
 app.addEventListener('change', async event => {
   const el = event.target;
+  if(el.dataset.done||el.dataset.step||el.dataset.milestone||el.dataset.dailyStage||
+     el.dataset.dashboardWidth||el.dataset.dashboardHeight)
+    beginHistory('更新任务或模块状态');
   if (el.form?.id === 'assistant-form') {
     if (el.name === 'scope' && Object.hasOwn(assistantScopes, el.value) || el.name === 'date' && validDate(el.value) || el.name === 'provider') {
       assistant[el.name] = el.value;
