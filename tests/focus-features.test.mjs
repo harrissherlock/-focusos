@@ -23,8 +23,9 @@ test('all four planning levels and nested task phases support empty or multiple 
   const values=['2026-12-01T09:00','2026-12-03T16:30'];
   for(const item of state.entities)
     state=saveDeadlineReminders(state,'entity',item.id,'',{deadline:item.deadline,reminders:values});
-  state=saveTaskStep(state,'day',{id:'phase',title:'模型训练',deadline:'2026-12-07'});
-  state=saveDeadlineReminders(state,'step','day','phase',{
+  state=saveTaskStep(state,'day',{title:'模型训练',deadline:'2026-12-07'});
+  const phaseId=state.entities.find(item=>item.id==='day').steps[0].id;
+  state=saveDeadlineReminders(state,'step','day',phaseId,{
     deadline:'2026-12-08',reminders:['2026-12-02T10:00','2026-12-04T11:00']});
   state=saveBoardTask(state,{id:'board',title:'实验看板',period:'2026-11-30'});
   state=saveDeadlineReminders(state,'board','board','',{
@@ -86,7 +87,7 @@ test('custom research templates are editable, recoverable in backups and removab
 test('project timeline combines project, plans, deadlines, phases, milestones and experiments',()=>{
   let state=sample();
   state.entities[0].milestones=[{id:'milestone',title:'模型结果',date:'2026-12-04',weight:1,done:false}];
-  state=saveTaskStep(state,'day',{id:'phase',title:'训练阶段',deadline:'2026-11-29'});
+  state=saveTaskStep(state,'day',{title:'训练阶段',deadline:'2026-11-29'});
   state=saveExperiment(state,{id:'experiment',projectId:'research',title:'实验甲',
     plannedAt:'2026-12-01',status:'running'});
   const data=projectTimeline(state,'research','2026-11-30');
