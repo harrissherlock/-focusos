@@ -448,7 +448,7 @@ try {
   await clickAt('[data-action="history-redo"]');
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.some(x=>x.kind==='project'&&x.deadline==='2026-12-18'&&x.reminders?.length===2)"),true);
 
-  // Obsidian sync starts enabled and exports every task level into a separately managed folder.
+  // Obsidian sync starts enabled and exports planning tasks into monthly notes.
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"obsidian-sync\"]').click()");
   assert.equal(await evaluate("document.querySelector('#obsidian-sync-settings [name=\"enabled\"]').checked"),true);
   await evaluate("(()=>{const f=document.querySelector('#obsidian-sync-settings');f.elements.relativePath.value='研究同步/Tasks';f.elements.intervalMinutes.value='5';f.requestSubmit()})()");
@@ -461,18 +461,18 @@ try {
     const warning=await evaluate("document.querySelector('.warning[role=\"alert\"]')?.textContent || document.querySelector('#toast')?.textContent || '未找到页面提示'");
     throw Error(error.message+'；页面提示：'+warning);
   }
-  const exportedDay=await evaluate("(async()=>{const r=await navigator.storage.getDirectory();const d=await(await r.getDirectoryHandle('研究同步')).getDirectoryHandle('Tasks');return(await(await d.getFileHandle('每日任务.md')).getFile()).text()})()");
+  const exportedDay=await evaluate("(async()=>{const r=await navigator.storage.getDirectory();const d=await(await r.getDirectoryHandle('研究同步')).getDirectoryHandle('Tasks');return(await(await d.getFileHandle('2026-11.md')).getFile()).text()})()");
   assert.ok(exportedDay.includes('阅读论文')&&exportedDay.includes('<!-- focusos-id:'),'每日任务未正确导出。');
-  const exportedMonth=await evaluate("(async()=>{const r=await navigator.storage.getDirectory();const d=await(await r.getDirectoryHandle('研究同步')).getDirectoryHandle('Tasks');return(await(await d.getFileHandle('月度任务.md')).getFile()).text()})()");
+  const exportedMonth=await evaluate("(async()=>{const r=await navigator.storage.getDirectory();const d=await(await r.getDirectoryHandle('研究同步')).getDirectoryHandle('Tasks');return(await(await d.getFileHandle('2026-11.md')).getFile()).text()})()");
   assert.ok(exportedMonth.includes('数据标注调研')&&exportedMonth.includes('标注软件比较'),'多级任务环节未导出。');
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.obsidian-export.v1')).relativePath"),'研究同步/Tasks');
   await capture('obsidian-task-sync');
 
   // A manually changed generated note must remain untouched.
-  await evaluate("(async()=>{const r=await navigator.storage.getDirectory();const d=await(await r.getDirectoryHandle('研究同步')).getDirectoryHandle('Tasks');const f=await d.getFileHandle('每日任务.md');const old=await(await f.getFile()).text();const w=await f.createWritable();await w.write(old+'手动添加的内容');await w.close();})()");
+  await evaluate("(async()=>{const r=await navigator.storage.getDirectory();const d=await(await r.getDirectoryHandle('研究同步')).getDirectoryHandle('Tasks');const f=await d.getFileHandle('2026-11.md');const old=await(await f.getFile()).text();const w=await f.createWritable();await w.write(old+'手动添加的内容');await w.close();})()");
   await evaluate("document.querySelector('[data-action=\"obsidian-sync-now\"]').click()");
   await until(()=>evaluate("document.querySelector('.warning[role=\"alert\"]')?.textContent.includes('手动修改')"),'外部修改文件后没有阻止覆盖。',15000);
-  const protectedText=await evaluate("(async()=>{const r=await navigator.storage.getDirectory();const d=await(await r.getDirectoryHandle('研究同步')).getDirectoryHandle('Tasks');return(await(await d.getFileHandle('每日任务.md')).getFile()).text()})()");
+  const protectedText=await evaluate("(async()=>{const r=await navigator.storage.getDirectory();const d=await(await r.getDirectoryHandle('研究同步')).getDirectoryHandle('Tasks');return(await(await d.getFileHandle('2026-11.md')).getFile()).text()})()");
   assert.ok(protectedText.endsWith('手动添加的内容'),'同步覆盖了用户手动修改的笔记。');
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
   assert.ok(await evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth")<=4,'Obsidian 设置页移动端出现水平溢出。');
