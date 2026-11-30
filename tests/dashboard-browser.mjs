@@ -453,8 +453,14 @@ try {
   assert.equal(await evaluate("document.querySelector('#obsidian-sync-settings [name=\"enabled\"]').checked"),true);
   await evaluate("(()=>{const f=document.querySelector('#obsidian-sync-settings');f.elements.relativePath.value='研究同步/Tasks';f.elements.intervalMinutes.value='5';f.requestSubmit()})()");
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.obsidian-export.v1')).intervalMinutes"),5);
+  await evaluate("Object.defineProperty(window,'showDirectoryPicker',{configurable:true,value:async()=>navigator.storage.getDirectory()});true");
   await evaluate("document.querySelector('[data-action=\"obsidian-sync-select\"]').click()");
-  await until(()=>evaluate("!!JSON.parse(localStorage.getItem('focusos.obsidian-export.v1')).lastAt"),'Obsidian 导出未保存同步时间。',25000);
+  try {
+    await until(()=>evaluate("!!JSON.parse(localStorage.getItem('focusos.obsidian-export.v1')).lastAt"),'Obsidian 导出未保存同步时间。',25000);
+  } catch (error) {
+    const warning=await evaluate("document.querySelector('.warning[role=\"alert\"]')?.textContent || document.querySelector('#toast')?.textContent || '未找到页面提示'");
+    throw Error(error.message+'；页面提示：'+warning);
+  }
   const exportedDay=await evaluate("(async()=>{const r=await navigator.storage.getDirectory();const d=await(await r.getDirectoryHandle('研究同步')).getDirectoryHandle('Tasks');return(await(await d.getFileHandle('每日任务.md')).getFile()).text()})()");
   assert.ok(exportedDay.includes('阅读论文')&&exportedDay.includes('<!-- focusos-id:'),'每日任务未正确导出。');
   const exportedMonth=await evaluate("(async()=>{const r=await navigator.storage.getDirectory();const d=await(await r.getDirectoryHandle('研究同步')).getDirectoryHandle('Tasks');return(await(await d.getFileHandle('月度任务.md')).getFile()).text()})()");
