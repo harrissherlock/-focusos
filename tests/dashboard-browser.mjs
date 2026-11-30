@@ -416,7 +416,64 @@ try {
   await evaluate("document.querySelector('[data-action=\"inbox-filter\"][data-id=\"科研\"]').click()");
   assert.equal(await evaluate("document.querySelectorAll('.inbox-row').length")>=1,true);
 
-  console.log('Browser verification passed: dashboard drag, resize, responsive layout, saved preferences, categories and project files.');
+
+  // Create a user template with additional fields and save a research experiment.
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"experiment-templates\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.research-record').length>=4"),true);
+  await evaluate("document.querySelector('[data-action=\"experiment-template-new\"]').click()");
+  await until(()=>evaluate("!!document.querySelector('#edit-form input[name=\"name\"]')"),'实验模板窗口未显示。');
+  await evaluate("(()=>{const f=document.querySelector('#edit-form');f.elements.name.value='模型实验模板';f.elements.description.value='科研模型实验';f.elements.customFields.value=['运行设备','训练日志'].join(String.fromCharCode(10));f.querySelector('[name=\"default-objective\"]').value='比较模型性能';f.requestSubmit()})()");
+  const templateId=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).experimentTemplates?.find(t=>t.name==='模型实验模板')?.id"),'科研自定义模板未保存。');
+  await evaluate('document.querySelector('+JSON.stringify('[data-action="experiment-template-use"][data-id="'+templateId+'|"]')+').click()');
+  await until(()=>evaluate("document.querySelector('#edit-form input[name=\"templateId\"]')?.value.length>0"),'选择模板后实验编辑窗口未显示。');
+  assert.equal(await evaluate("document.querySelector('#edit-form textarea[name=\"objective\"]').value"),'比较模型性能');
+  await evaluate("(()=>{const f=document.querySelector('#edit-form');f.elements.title.value='研究不同损失函数';f.elements.projectId.value="+JSON.stringify(projectId)+";f.elements.status.value='running';f.elements.plannedAt.value='2026-12-03';f.querySelector('[name=\"extra-custom-0\"]').value='NVIDIA A100';f.requestSubmit()})()");
+  await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).experiments?.some(x=>x.title==='研究不同损失函数')"),'科研实验未保存。');
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).experiments.find(x=>x.title==='研究不同损失函数').extraFields[0].value"),'NVIDIA A100');
+  await capture('research-experiment-custom-template');
+
+  // The project timeline includes linked experiments and supports multiple reminders.
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"project\"]').click()");
+  await evaluate('document.querySelector('+JSON.stringify('[data-action="detail"][data-id="'+projectId+'"]')+').click()');
+  assert.ok(await evaluate("document.querySelector('.project-timeline')?.textContent.includes('研究不同损失函数')"),'项目时间线未显示关联实验。');
+  await evaluate('document.querySelector('+JSON.stringify('.page-heading [data-action="reminder-settings"][data-id="entity|'+projectId+'"]')+').click()');
+  await until(()=>evaluate("!!document.querySelector('#edit-form input[name=\"deadline\"]')"),'项目截止日期窗口未显示。');
+  await evaluate("(()=>{const f=document.querySelector('#edit-form');f.elements.deadline.value='2026-12-18';f.querySelector('[data-action=\"reminder-add\"]').click();f.querySelector('[data-action=\"reminder-add\"]').click();const a=[...f.querySelectorAll('input[name=\"reminders\"]')];a[0].value='2026-12-01T09:00';a[1].value='2026-12-12T09:00';f.requestSubmit()})()");
+  await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.some(x=>x.kind==='project'&&x.deadline==='2026-12-18'&&x.reminders?.length===2)"),'项目的两次提醒未保存。');
+
+  // Restore the previous operation and redo it without losing project associations.
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"operation-history\"]').click()");
+  await clickAt('[data-action="history-undo"]');
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.some(x=>x.kind==='project'&&x.reminders?.length===2)"),false);
+  await clickAt('[data-action="history-redo"]');
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.some(x=>x.kind==='project'&&x.deadline==='2026-12-18'&&x.reminders?.length===2)"),true);
+
+  // Obsidian sync starts enabled and exports every task level into a separately managed folder.
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"obsidian-sync\"]').click()");
+  assert.equal(await evaluate("document.querySelector('#obsidian-sync-settings [name=\"enabled\"]').checked"),true);
+  await evaluate("(()=>{const f=document.querySelector('#obsidian-sync-settings');f.elements.relativePath.value='研究同步/Tasks';f.elements.intervalMinutes.value='5';f.requestSubmit()})()");
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.obsidian-export.v1')).intervalMinutes"),5);
+  await evaluate("document.querySelector('[data-action=\"obsidian-sync-select\"]').click()");
+  await until(()=>evaluate("!!JSON.parse(localStorage.getItem('focusos.obsidian-export.v1')).lastAt"),'Obsidian 导出未保存同步时间。',25000);
+  const exportedDay=await evaluate("(async()=>{const r=await navigator.storage.getDirectory();const d=await(await r.getDirectoryHandle('研究同步')).getDirectoryHandle('Tasks');return(await(await d.getFileHandle('每日任务.md')).getFile()).text()})()");
+  assert.ok(exportedDay.includes('阅读论文')&&exportedDay.includes('<!-- focusos-id:'),'每日任务未正确导出。');
+  const exportedMonth=await evaluate("(async()=>{const r=await navigator.storage.getDirectory();const d=await(await r.getDirectoryHandle('研究同步')).getDirectoryHandle('Tasks');return(await(await d.getFileHandle('月度任务.md')).getFile()).text()})()");
+  assert.ok(exportedMonth.includes('数据标注调研')&&exportedMonth.includes('标注软件比较'),'多级任务环节未导出。');
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.obsidian-export.v1')).relativePath"),'研究同步/Tasks');
+  await capture('obsidian-task-sync');
+
+  // A manually changed generated note must remain untouched.
+  await evaluate("(async()=>{const r=await navigator.storage.getDirectory();const d=await(await r.getDirectoryHandle('研究同步')).getDirectoryHandle('Tasks');const f=await d.getFileHandle('每日任务.md');const old=await(await f.getFile()).text();const w=await f.createWritable();await w.write(old+'手动添加的内容');await w.close();})()");
+  await evaluate("document.querySelector('[data-action=\"obsidian-sync-now\"]').click()");
+  await until(()=>evaluate("document.querySelector('.warning[role=\"alert\"]')?.textContent.includes('手动修改')"),'外部修改文件后没有阻止覆盖。',15000);
+  const protectedText=await evaluate("(async()=>{const r=await navigator.storage.getDirectory();const d=await(await r.getDirectoryHandle('研究同步')).getDirectoryHandle('Tasks');return(await(await d.getFileHandle('每日任务.md')).getFile()).text()})()");
+  assert.ok(protectedText.endsWith('手动添加的内容'),'同步覆盖了用户手动修改的笔记。');
+  await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  assert.ok(await evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth")<=4,'Obsidian 设置页移动端出现水平溢出。');
+  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+
+  console.log('Browser verification passed: undo/redo, experiments, templates, deadlines, multi-reminders, Obsidian exports, dashboard and project files.');
+
 
 } finally {
   try{ws?.close();}catch{}
