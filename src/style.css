@@ -363,3 +363,51 @@ dialog{border:1px solid #dfd1c5;border-radius:17px;width:min(540px,calc(100% - 3
  .category-daily-groups{gap:12px}
  .daily-category-switch{width:100%}
 }
+
+
+/* Planning milestones, experiments, and editable reminder schedules */
+.reminder-editor{border:1px solid var(--line);border-radius:11px;padding:12px 14px;margin:14px 0;min-width:0}
+.reminder-editor legend{font-weight:650;font-size:13px;padding:0 6px}
+.reminder-editor .section-copy{margin:2px 0 10px}
+#task-reminder-list{display:grid;gap:8px;max-width:100%;margin:0 0 10px}
+.reminder-date-row{display:flex;gap:9px;align-items:center;min-width:0}
+.reminder-date-row input{flex:1;min-width:0;padding:9px;border-radius:8px;border:1px solid var(--line)}
+.reminder-date-row button{padding:8px 12px;border-radius:8px;background:#f4eded;color:#7f4b58;flex:none}
+.project-timeline{display:flex;flex-direction:column;gap:12px}
+.project-timeline>.panel-head{margin-bottom:0}
+.project-timeline>progress{width:100%;height:10px}
+.timeline-summary{display:flex;flex-wrap:wrap;gap:8px}
+.timeline-summary span{background:#f4f0ea;border-radius:20px;font-size:11px;color:#665752;padding:6px 10px}
+.project-timeline-list{display:grid;gap:8px;max-height:560px;overflow-y:auto}
+.project-timeline-row{display:grid;grid-template-columns:115px minmax(0,1fr) auto;gap:10px;align-items:center;border:1px solid var(--line);border-left:3px solid #acbdb2;border-radius:9px;padding:10px 12px;background:#fff}
+.project-timeline-row.overdue{border-left-color:#ae6363}
+.project-timeline-row.finished{opacity:.72}
+.project-timeline-row time{font-size:12px;white-space:nowrap;color:#776662}
+.project-timeline-row strong{font-size:12px;overflow-wrap:anywhere}
+.project-timeline-row small{display:block;margin-top:5px;font-size:11px;color:var(--muted)}
+.research-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,350px),1fr));gap:14px;margin-top:12px}
+.research-record{border:1px solid var(--line);border-radius:12px;padding:17px 18px;background:#fff;min-width:0;overflow-wrap:anywhere}
+.research-record h3{font-size:15px;margin:0 0 5px}
+.research-record p{font-size:12px;line-height:1.6;white-space:pre-wrap}
+.research-record small{font-size:11px;color:var(--muted)}
+.research-record .tool-actions{gap:6px}
+.research-record summary{font-size:12px;cursor:pointer;color:#76595d;padding:6px 0}
+.research-record details{border-top:1px solid #f1e8e5;margin-top:8px}
+.research-template-picker{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.research-template-picker button{border:1px solid var(--line);border-radius:11px;padding:13px;text-align:left;background:#fff;min-height:84px;display:grid;gap:5px}
+.research-template-picker button:hover{background:#f8efed;border-color:#bc999e}
+.research-template-picker button strong{font-size:13px}
+.research-template-picker button small{font-size:11px;line-height:1.4;color:var(--muted)}
+.obsidian-sync-form{display:grid;gap:12px;margin:12px 0 20px}
+.obsidian-sync-form label:not(.inline-check){display:grid;gap:7px;max-width:660px;font-size:12px;color:#6b5954}
+.obsidian-sync-form input[type="text"],.obsidian-sync-form input[type="number"],.obsidian-sync-form input:not([type]){padding:10px 12px;border:1px solid var(--line);border-radius:8px;width:100%;min-width:0}
+.obsidian-sync-form .tool-actions{align-items:center;flex-wrap:wrap}
+.obsidian-sync-form button[type="submit"]{justify-self:start}
+@media(max-width:700px){
+ .research-template-picker{grid-template-columns:1fr}
+ .project-timeline-row{grid-template-columns:1fr;gap:5px}
+ .project-timeline-row button{justify-self:start}
+ .research-record .panel-head{flex-wrap:wrap}
+ .reminder-date-row{flex-wrap:wrap}
+ .reminder-date-row input{flex:1 1 100%}
+}
