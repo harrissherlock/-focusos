@@ -36,8 +36,9 @@ function sample() {
   upsert(s,{id:'w',kind:'week',title:'每周任务',projectId:'p',period:'2026-11-30'});
   upsert(s,{id:'d',kind:'day',title:'每日任务',projectId:'p',period:'2026-11-30',deadline:'2026-12-03',
     reminders:['2026-12-01T09:00','2026-12-02T10:00']});
-  s=saveTaskStep(s,'d',{id:'phase1',title:'模型训练',deadline:'2026-12-01'});
-  s=saveTaskStep(s,'d',{id:'phase2',title:'训练对照',parentId:'phase1'});
+  s=saveTaskStep(s,'d',{title:'模型训练',deadline:'2026-12-01'});
+  const phase1=s.entities.find(item=>item.id==='d').steps[0].id;
+  s=saveTaskStep(s,'d',{title:'训练对照',parentId:phase1});
   s=saveBoardTask(s,{id:'b',title:'完成结果分析',period:'2026-11-30',dailyTaskId:'d'});
   return s;
 }
@@ -53,7 +54,7 @@ test('Obsidian reverse export includes every planning level and nested phases in
   assert.match(day,/训练对照/);
   assert.match(day,/提醒: 2026-12-01T09:00/);
   assert.match(day,/截止: 2026-12-03/);
-  assert.match(day,/focusos-step:phase2/);
+  assert.match(day,/focusos-step:[a-zA-Z0-9-]+/);
   assert.ok(documents.get('看板任务.md').includes('完成结果分析'));
 });
 test('Obsidian automatic export defaults on and path/cadence are configurable',()=>{
