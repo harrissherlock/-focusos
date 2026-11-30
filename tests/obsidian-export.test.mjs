@@ -28,6 +28,8 @@ class MockDirectory {
     }
     return this.files.get(name);
   }
+  async *entries(){for(const file of this.files)yield file;}
+  async removeEntry(name){this.files.delete(name);}
 }
 function sample() {
   let s=emptyState();
@@ -42,20 +44,21 @@ function sample() {
   s=saveBoardTask(s,{id:'b',title:'完成结果分析',period:'2026-11-30',dailyTaskId:'d'});
   return s;
 }
-test('Obsidian reverse export includes every planning level and nested phases in one operation',()=>{
-  const documents=obsidianTaskDocuments(sample());
-  assert.deepEqual([...documents.keys()],['项目任务.md','月度任务.md','每周任务.md','每日任务.md','看板任务.md']);
-  assert.ok(documents.get('项目任务.md').includes('科研项目'));
-  assert.ok(documents.get('月度任务.md').includes('月度任务'));
-  assert.ok(documents.get('每周任务.md').includes('每周任务'));
-  const day=documents.get('每日任务.md');
-  assert.match(day,/每日任务/);
-  assert.match(day,/模型训练/);
-  assert.match(day,/训练对照/);
-  assert.match(day,/提醒: 2026-12-01T09:00/);
-  assert.match(day,/截止: 2026-12-03/);
-  assert.match(day,/focusos-step:[a-zA-Z0-9-]+/);
-  assert.ok(documents.get('看板任务.md').includes('完成结果分析'));
+test('Obsidian export keeps projects and boards separate and groups planning tasks by month',()=>{
+  const state=sample();
+  upsert(state,{id:'d2',kind:'day',title:'十二月每日任务',period:'2026-12-01'});
+  const documents=obsidianTaskDocuments(state);
+  assert.deepEqual([...documents.keys()],['项目任务.md','看板任务.md','2026-11.md','2026-12.md']);
+  assert.match(documents.get('项目任务.md'),/科研项目/);
+  assert.match(documents.get('看板任务.md'),/完成结果分析/);
+  const november=documents.get('2026-11.md');
+  for(const title of ['## 月度目标','## 每周计划','## 每日任务','月度任务','每周任务',
+    '每日任务','模型训练','训练对照','提醒: 2026-12-01T09:00','截止: 2026-12-03'])
+    assert.ok(november.includes(title),title);
+  assert.match(november,/focusos-step:[a-zA-Z0-9-]+/);
+  assert.doesNotMatch(november,/十二月每日任务/);
+  assert.match(documents.get('2026-12.md'),/十二月每日任务/);
+  assert.doesNotMatch(documents.get('2026-12.md'),/模型训练/);
 });
 test('Obsidian automatic export defaults on and path/cadence are configurable',()=>{
   assert.deepEqual(obsidianSyncSettings(),{
@@ -71,14 +74,14 @@ test('writes only dedicated generated files, skips unchanged files, and refuses 
   const state=sample();
   const config=obsidianSyncSettings();
   const first=await writeObsidianTasks(vault,config,state);
-  assert.deepEqual(first,{path:'FocusOS/Tasks',files:5,changed:5});
+  assert.deepEqual(first,{path:'FocusOS/Tasks',files:3,changed:3,removed:0});
   const output=await(await vault.getDirectoryHandle('FocusOS')).getDirectoryHandle('Tasks');
-  assert.equal(output.files.size,5);
-  const contents=(await(await output.getFileHandle('每日任务.md')).getFile()).text();
+  assert.equal(output.files.size,3);
+  const contents=(await(await output.getFileHandle('2026-11.md')).getFile()).text();
   assert.match(await contents,/^<!-- FocusOS automated task export; sha256:/);
   const second=await writeObsidianTasks(vault,config,state);
   assert.equal(second.changed,0);
-  const file=await output.getFileHandle('每日任务.md');
+  const file=await output.getFileHandle('2026-11.md');
   file.data+='用户编辑内容';
   await assert.rejects(writeObsidianTasks(vault,config,state),/手动修改/);
   assert.ok(file.data.includes('用户编辑内容'));
@@ -88,4 +91,35 @@ test('writes only dedicated generated files, skips unchanged files, and refuses 
   (await target.getFileHandle('项目任务.md',{create:true})).data='个人的重要笔记';
   await assert.rejects(writeObsidianTasks(fresh,config,state),/无法识别的文件/);
   assert.equal((await target.getFileHandle('项目任务.md')).data,'个人的重要笔记');
+});
+
+test('obsolete generated monthly and legacy planning files are cleaned safely',async()=>{
+  const vault=new MockDirectory();
+  const state=sample(),config=obsidianSyncSettings();
+  await writeObsidianTasks(vault,config,state);
+  const folder=await(await vault.getDirectoryHandle('FocusOS')).getDirectoryHandle('Tasks');
+  const nov=(await folder.getFileHandle('2026-11.md')).data;
+  const legacy=await folder.getFileHandle('每日任务.md',{create:true});
+  legacy.data=nov;
+  upsert(state,{id:'newday',kind:'day',title:'十二月任务',period:'2026-12-02'});
+  let result=await writeObsidianTasks(vault,config,state);
+  assert.equal(result.removed,1);
+  assert.ok(folder.files.has('2026-12.md'));
+  assert.ok(!folder.files.has('每日任务.md'));
+  state.entities=state.entities.filter(e=>e.kind==='project');
+  result=await writeObsidianTasks(vault,config,state);
+  assert.equal(result.removed,2);
+  assert.ok(!folder.files.has('2026-11.md'));
+  assert.ok(!folder.files.has('2026-12.md'));
+  assert.equal(folder.files.size,2);
+});
+test('edited obsolete generated files block synchronization without changes',async()=>{
+  const vault=new MockDirectory(),config=obsidianSyncSettings();
+  await writeObsidianTasks(vault,config,sample());
+  const folder=await(await vault.getDirectoryHandle('FocusOS')).getDirectoryHandle('Tasks');
+  (await folder.getFileHandle('月度任务.md',{create:true})).data='私人内容';
+  const before=(await folder.getFileHandle('2026-11.md')).data;
+  await assert.rejects(writeObsidianTasks(vault,config,sample()),/手动修改/);
+  assert.equal((await folder.getFileHandle('2026-11.md')).data,before);
+  assert.equal((await folder.getFileHandle('月度任务.md')).data,'私人内容');
 });
