@@ -1,6 +1,12 @@
+import { scheduledReminders } from './focus-features.js';
+
 export function desktopReminderPlan(state, now = new Date()) {
-  const tasks = state.entities.filter(item => !item.archived && item.status === 'active' && item.remindAt)
-    .map(item => ({ id: 'task:' + item.id, title: item.title, timestamp: new Date(item.remindAt).getTime() }));
+  const tasks = scheduledReminders(state, now, true).map(row => ({
+    id: row.source === 'task' && state.entities.find(item => item.id === row.recordId)?.remindAt === row.time
+      ? 'task:' + row.recordId
+      : row.id,
+    title: row.title, timestamp: row.timestamp
+  }));
   const events = state.events.filter(item => !item.done).map(item => ({
     id: 'event:' + item.id,
     title: item.title,
@@ -8,6 +14,6 @@ export function desktopReminderPlan(state, now = new Date()) {
   }));
   const cutoff = now.getTime() - 14 * 86400000;
   return [...tasks, ...events].filter(item => Number.isFinite(item.timestamp) && item.timestamp >= cutoff)
-    .sort((a, b) => a.timestamp - b.timestamp || a.id.localeCompare(b.id))
-    .map(({ id, title, timestamp }) => ({ id, title, at: new Date(timestamp).toISOString() }));
+    .sort((a,b)=>a.timestamp-b.timestamp || a.id.localeCompare(b.id))
+    .map(({id,title,timestamp})=>({id,title,at:new Date(timestamp).toISOString()}));
 }
