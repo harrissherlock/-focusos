@@ -907,6 +907,115 @@ function searchPage() {
   const foundNotes=notes.filter(n=>!n.missing&&(n.title+' '+n.body).toLowerCase().includes(q));
   return `<div class="page-heading"><div><h2>全局搜索</h2><p>${esc(globalQuery)}</p></div></div><section class="panel"><h2>项目与规划 · ${found.length}</h2><div class="work-grid">${found.map(e => card(e)).join('')}</div></section><section class="panel"><h2>笔记 · ${foundNotes.length}</h2>${foundNotes.map(n=>button(esc(n.path),'note',n.id,'list-link')).join('')||empty('没有匹配笔记。')}</section><section class="panel"><h2>日程</h2>${eventRows(state.events.filter(e=>(e.title+' '+(e.notes||'')).toLowerCase().includes(q)))}</section><section class="panel"><h2>收集箱</h2>${state.inbox.filter(i=>(i.title+' '+i.notes).toLowerCase().includes(q)).map(i=>button(esc(i.title),'capture-edit',i.id,'list-link')).join('')||empty('没有匹配内容。')}</section>${ideas.length ? `<section class="panel"><h2>灵感 · ${ideas.length}</h2>${inspirationCards(ideas)}</section>` : ''}`;
 }
+
+function reminderInput(time='') {
+  return `<div class="reminder-date-row"><input type="datetime-local" name="reminders" value="${esc(time)}" aria-label="提醒日期与时间" required>
+    <button type="button" data-action="reminder-remove" aria-label="移除此提醒">移除</button></div>`;
+}
+function deadlineRemindersForm(kind,id,stepId='') {
+  const task=kind==='entity'?entity(id):kind==='board'?state.boardTasks.find(x=>x.id===id):
+    entity(id)?.steps?.find(x=>x.id===stepId);
+  if(!task)throw Error('没有找到对应任务。');
+  const times=[...new Set([...(task.reminders||[]),...(task.remindAt?[task.remindAt]:[])])].sort();
+  openForm('截止日期与提醒：'+task.title,
+    `<p class="section-copy">截止日期与提醒独立设置。提醒默认关闭，可添加多个不同日期和时间；清空所有提醒即可关闭。</p>
+      ${field('截止日期（可选）','deadline',task.deadline||'','date')}
+      <div class="panel-head"><h3>提醒时间（最多 20 次）</h3></div>
+      <div id="task-reminder-list">${times.map(reminderInput).join('')}</div>
+      <div class="tool-actions"><button type="button" class="pill" data-action="reminder-add">＋ 添加提醒日期</button></div>`,
+    'deadline-reminders',[kind,id,stepId].filter(Boolean).join('|'),'保存截止日期与提醒');
+}
+function experimentStatus(status) {
+  return {planned:'计划中',running:'进行中',completed:'已完成',paused:'已暂缓'}[status]||'计划中';
+}
+function experimentForm(id='',projectId='') {
+  const existing=(state.experiments||[]).find(item=>item.id===id);
+  const projects=state.entities.filter(item=>item.kind==='project');
+  const selected=existing?.projectId||projectId||'';
+  const tasks=state.entities.filter(item=>item.kind!=='project');
+  openForm(existing?'编辑科研实验':'新建科研实验',
+    `${field('实验名称','title',existing?.title||'','text',true)}
+    <label>关联科研项目<select name="projectId">
+      ${option('','暂不关联项目',selected)}
+      ${projects.map(project=>option(project.id,project.title,selected)).join('')}
+    </select></label>
+    <label>关联任务<select name="taskId">
+      ${option('','暂不关联任务',existing?.taskId||'')}
+      ${tasks.map(task=>option(task.id,task.title+' · '+(projectOf(state,task)?.title||'无项目'),existing?.taskId||'')).join('')}
+    </select></label>
+    <label>实验状态<select name="status">${[['planned','计划中'],['running','进行中'],['completed','已完成'],['paused','已暂缓']].map(([value,label])=>option(value,label,existing?.status||'planned')).join('')}</select></label>
+    <div class="form-row">${field('计划日期','plannedAt',existing?.plannedAt||'','date')}
+    ${field('完成日期','completedAt',existing?.completedAt||'','date')}</div>
+    <label>实验目的<textarea name="objective" rows="3" maxlength="10000">${esc(existing?.objective||'')}</textarea></label>
+    ${field('数据集','dataset',existing?.dataset||'')}
+    ${field('代码版本或仓库地址','codeRef',existing?.codeRef||'')}
+    <label>实验参数与环境<textarea name="parameters" rows="3" maxlength="10000">${esc(existing?.parameters||'')}</textarea></label>
+    <label>实验结果与指标<textarea name="results" rows="4" maxlength="10000">${esc(existing?.results||'')}</textarea></label>
+    <label>分析结论<textarea name="conclusion" rows="4" maxlength="10000">${esc(existing?.conclusion||'')}</textarea></label>`,
+    'experiment',id,'保存实验记录');
+}
+function experimentCard(item) {
+  const project=entity(item.projectId),task=entity(item.taskId);
+  return `<article class="research-record">
+    <div class="panel-head"><div><h3>${esc(item.title)}</h3>
+      <small>${esc(experimentStatus(item.status))} · ${esc(item.plannedAt||'未安排日期')}</small></div>
+      <div class="tool-actions">${button('编辑','experiment-edit',item.id)}
+        ${button('删除','experiment-delete',item.id,'text-button danger-button')}</div></div>
+    <p class="section-copy">${project?'项目：'+esc(project.title):'尚未关联项目'}${task?' · 任务：'+esc(task.title):''}
+      ${item.completedAt?' · 完成于 '+esc(item.completedAt):''}</p>
+    ${item.objective?`<p><strong>实验目的：</strong>${esc(item.objective)}</p>`:''}
+    ${item.dataset?`<p><strong>数据集：</strong>${esc(item.dataset)}</p>`:''}
+    ${item.codeRef?`<p><strong>代码版本：</strong>${esc(item.codeRef)}</p>`:''}
+    ${item.parameters?`<details><summary>实验参数</summary><p class="long-text">${esc(item.parameters)}</p></details>`:''}
+    ${item.results?`<details open><summary>结果与指标</summary><p class="long-text">${esc(item.results)}</p></details>`:''}
+    ${item.conclusion?`<details><summary>分析结论</summary><p class="long-text">${esc(item.conclusion)}</p></details>`:''}
+  </article>`;
+}
+function experimentsPage() {
+  const all=[...(state.experiments||[])].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
+  return `<div class="page-heading"><div><h2>科研实验记录</h2><p>管理实验目的、参数、版本、结果及项目关联</p></div>
+    ${button('＋ 新建实验','experiment-new','','pill')}</div>
+    <section class="panel"><div class="research-grid">${all.map(experimentCard).join('')||empty('尚未记录实验。')}</div></section>`;
+}
+function projectTimelinePanel(project) {
+  const data=projectTimeline(state,project.id);
+  return `<section class="panel project-timeline" aria-label="项目时间线与进度">
+    <div class="panel-head"><div><h2>项目时间线与进度</h2><p class="section-copy">按截止日期、里程碑和实验日期展示项目进展</p></div>
+    <strong>${data.percent}%</strong></div>
+    <progress max="100" value="${data.percent}"></progress>
+    <div class="timeline-summary">
+      <span>关联任务 ${data.tasks} 项</span>
+      <span>即将到期 ${data.upcoming} 项</span>
+      <span>逾期 ${data.overdue} 项</span>
+      <span>完成 ${data.completed} 项</span>
+    </div>
+    <div class="project-timeline-list">
+    ${data.events.map(item=>`<div class="project-timeline-row ${item.completed?'finished':item.overdue?'overdue':''}">
+      <time datetime="${esc(item.date)}">${esc(item.date)}</time>
+      <div><strong>${esc(item.title)}</strong>
+      <small>${esc({project:'项目',task:'任务',step:'任务环节',milestone:'里程碑',experiment:'科研实验'}[item.kind])}
+        ${item.completed?' · 已完成':item.overdue?' · 已逾期':''}${item.progress!=null?' · 进度 '+item.progress+'%':''}</small></div>
+      ${['task','project'].includes(item.kind)?button('查看','detail',item.id):item.kind==='experiment'?button('查看','experiment-edit',item.id):''}
+    </div>`).join('')||empty('可为项目、任务或里程碑设置日期，随后在这里查看时间线。')}
+    </div>
+  </section>`;
+}
+function projectExperimentsPanel(project) {
+  const list=(state.experiments||[]).filter(item=>item.projectId===project.id);
+  return `<section class="panel"><div class="panel-head"><h2>科研实验 · ${list.length}</h2>
+    ${button('＋ 记录实验','experiment-new',project.id,'pill')}</div>
+    <div class="research-grid">${list.map(experimentCard).join('')||empty('本项目暂无实验记录。')}</div></section>`;
+}
+function operationHistoryPage() {
+  const entries=journal.entries();
+  return `<div class="page-heading"><div><h2>操作历史</h2><p>查看最近的修改，按顺序撤销或恢复</p></div>
+    <div class="tool-actions">${journal.canUndo?button('撤销上一步','history-undo','','pill'):''}
+    ${journal.canRedo?button('重做','history-redo','','pill'):''}</div></div>
+    <section class="panel"><p class="section-copy">保留最近 12 次可撤销修改。撤销操作会还原工作台数据；已经写入的外部项目文件不会被修改。数据被其他页面更改后，请先检查当前记录。</p>
+    ${entries.map(item=>`<div class="history-row"><div><strong>${esc(item.label)}</strong>
+      <small>${esc(new Date(item.at).toLocaleString('zh-CN'))} · ${item.applied?'已执行':'已撤销'}</small></div></div>`).join('')||empty('尚无可查看的操作记录。')}</section>`;
+}
+
 function syncSettings() {
   const { sync, address } = services;
   const conflict = sync.conflict;
