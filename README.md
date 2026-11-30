@@ -12,6 +12,24 @@ The **跨项目看板** displays board cards grouped by project, status or share
 
 Press **Ctrl+K** in FocusOS for a keyboard search across pages, tasks, projects, board cards, inspirations and indexed Obsidian notes.
 
+## Operation history, research experiments and planning deadlines
+
+FocusOS records the most recent **12 reversible user operations** in the **操作历史** page. You can undo and redo task completion, movements, archiving, bulk changes and form edits. The operation history uses compact per-record changes and checks whether the current data still matches the expected version before restoring it. It concerns FocusOS records; operations performed directly on independent files in Windows or Obsidian are excluded.
+
+Every level of planning supports an optional deadline and **multiple independent reminder dates**: projects, monthly goals, weekly plans, daily tasks, board cards and nested task phases. New tasks start with no reminders. Open a task's editor or choose **截止日期与提醒** to add, adjust or remove dates. Open-browser reminders and Windows scheduled reminders process each selected date separately.
+
+The **project detail** view includes a timeline that combines project and task deadlines, multi-level task phases, weighted project milestones and linked research experiments. Completed, upcoming and overdue items appear together with the current project progress.
+
+Use **科研实验** to record objectives, datasets, code revisions, training parameters, results and conclusions. Four built-in templates cover general research, model training, ablation studies and dataset construction. The **实验模板** screen lets you create, edit, delete and reuse your own templates, including up to twelve additional named fields. Experiment records and custom templates are included in JSON backups and optional multi-device synchronization.
+
+## Obsidian task export
+
+Choose **Obsidian 同步** in the sidebar to configure the built-in FocusOS-to-Obsidian Markdown export. Automatic synchronization is **enabled by default**, with a **15-minute interval**, after you select and authorize a Vault directory. Both the Vault location and the relative output folder are configurable per browser. The default output is `FocusOS/Tasks` inside the selected Vault.
+
+Each synchronization pass updates five generated Markdown files: `项目任务.md`, `月度任务.md`, `每周任务.md`, `每日任务.md` and `看板任务.md`. It preserves every planning level, nested task phases, completion status, deadlines, multiple reminders and project associations. The exports are one-way (FocusOS to Obsidian). The existing independent monthly Markdown task import remains available.
+
+Exports are confined to the chosen folder, leave existing diary and personal note files untouched, skip unchanged files, and stop if a generated document has been modified externally. They run while the web page is open and the browser retains file-system permission. Configure the path and synchronization interval or trigger **立即同步所有任务** from the dedicated settings page.
+
 ## Shared categories and daily task grouping
 
 FocusOS provides one shared hierarchical category system for **项目、月度目标、每周计划、每日任务、看板任务、灵感、收集箱**. Built-in top-level categories are **生活、科研、工作、学习、其他**. Use **设置与数据 → 分类管理 → 添加分类** to create additional top-level or nested categories. Existing records remain unchanged. Enter a classification path with `/`, for example `科研/论文研究` or `科研/数据标注`, in any project, task, idea or inbox editor.
