@@ -64,11 +64,17 @@ export function normalizeExperiment(state, input, now = new Date().toISOString()
   const previous = state.experiments?.find(item => item.id === input.id);
   const row = { id: input.id || uid(), projectId: '', taskId: '', title: '', objective: '',
     dataset: '', codeRef: '', parameters: '', results: '', conclusion: '', status: 'planned',
-    plannedAt: '', completedAt: '', createdAt: previous?.createdAt || now, updatedAt: now, ...previous, ...input,
+    plannedAt: '', completedAt: '', templateId: '', extraFields: [], createdAt: previous?.createdAt || now, updatedAt: now, ...previous, ...input,
     updatedAt: now };
   for (const field of ['title','objective','dataset','codeRef','parameters','results','conclusion'])
     if (typeof row[field] !== 'string' || row[field].length > (field === 'title' ? 200 : 10000))
       throw new Error('实验记录字段无效。');
+  if (typeof row.templateId !== 'string' || !Array.isArray(row.extraFields) ||
+      row.extraFields.length > 12 || new Set(row.extraFields.map(item=>item?.id)).size !== row.extraFields.length ||
+      row.extraFields.some(field=>!field||typeof field.id!=='string'||!/^[a-zA-Z0-9-]+$/.test(field.id)||
+        typeof field.label!=='string'||!field.label.trim()||field.label.length>60||
+        typeof field.value!=='string'||field.value.length>10000))
+    throw Error('实验自定义字段无效。');
   row.title = row.title.trim();
   if (!row.title) throw new Error('请填写实验名称。');
   if (!['planned','running','completed','paused'].includes(row.status)) throw new Error('实验状态无效。');
