@@ -223,12 +223,12 @@ export function projectOf(s, entity) {
 export function checkTaskDates(input) {
   if (input.deadline != null && input.deadline !== '' && !validDate(input.deadline)) throw new Error('截止日期无效');
   if (input.remindAt != null && input.remindAt !== '' && (
-    typeof input.remindAt !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(input.remindAt) ||
+    typeof input.remindAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/.test(input.remindAt) ||
     !validDate(input.remindAt.slice(0,10)))) throw new Error('提醒日期无效');
   if (input.reminders != null && (!Array.isArray(input.reminders) || input.reminders.length > 20 ||
     new Set(input.reminders).size !== input.reminders.length ||
     input.reminders.some(value => typeof value !== 'string' ||
-      !/^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(value) || !validDate(value.slice(0,10)))))
+      !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/.test(value) || !validDate(value.slice(0,10)))))
     throw new Error('提醒日期无效，每项最多 20 次');
   return input;
 }
