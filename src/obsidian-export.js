@@ -1,7 +1,9 @@
 import { categoryOf } from './domain.js';
 const header = '<!-- FocusOS automated task export; sha256:';
-const files = [['project','项目任务.md','项目'],['month','月度任务.md','月度目标'],
-  ['week','每周任务.md','每周计划'],['day','每日任务.md','每日任务'],['board','看板任务.md','看板任务']];
+const legacyFiles = new Set(['月度任务.md','每周任务.md','每日任务.md']);
+const monthFile = name => /^\\d{4}-(?:0[1-9]|1[0-2])\\.md$/.test(name);
+const managedFile = name => legacyFiles.has(name) || monthFile(name);
+const description = '此文件由 FocusOS 自动生成。请在 FocusOS 中编辑任务，避免直接修改本文件。';
 const md = value=>String(value??'').replace(/[\r\n]+/g,' ').replace(/\\/g,'\\\\')
   .replace(/([[\]*_`])/g,'\\$1').trim();
 const note = value=>String(value??'').split(/\r?\n/).map(line=>'  > '+line).join('\n');
@@ -48,11 +50,25 @@ function boardLines(state) {
 }
 export function obsidianTaskDocuments(state) {
   const output=new Map();
-  for(const [kind,name,label] of files) {
-    const list=kind==='board'?boardLines(state):entityLines(state,kind);
-    output.set(name,'# FocusOS '+label+'\n\n'+
-      '此文件由 FocusOS 自动生成。请在 FocusOS 中编辑任务，避免直接修改本文件。\n\n'+
-      (list.length?list.join('\n\n'):'暂无记录。')+'\n');
+  const section=(title,lines)=>'## '+title+'\\n\\n'+(lines.length?lines.join('\\n\\n'):'暂无记录。');
+  const document=(title,body)=>'# FocusOS '+title+'\\n\\n'+description+'\\n\\n'+body+'\\n';
+  output.set('项目任务.md',document('项目任务',entityLines(state,'project').join('\\n\\n')||'暂无记录。'));
+  output.set('看板任务.md',document('看板任务',boardLines(state).join('\\n\\n')||'暂无记录。'));
+  const months=new Map();
+  for(const kind of ['month','week','day']) {
+    for(const row of state.entities.filter(e=>e.kind===kind)) {
+      const period=row.period||row.originalPeriod||'';
+      const key=/^\\d{4}-(?:0[1-9]|1[0-2])(?:-\\d{2})?$/.test(period)?period.slice(0,7):'未安排月份';
+      if(!months.has(key))months.set(key,{month:[],week:[],day:[]});
+      months.get(key)[kind].push(row);
+    }
+  }
+  for(const key of [...months.keys()].sort()) {
+    const items=months.get(key);
+    const lines=kind=>entityLines({...state,entities:items[kind]},kind);
+    output.set(key+'.md',document(key+' 任务',
+      [section('月度目标',lines('month')),section('每周计划',lines('week')),
+        section('每日任务',lines('day'))].join('\\n\\n')));
   }
   return output;
 }
@@ -79,20 +95,29 @@ export async function writeObsidianTasks(vault,settings,state) {
   let directory=vault;
   for(const part of config.relativePath.split('/'))
     directory=await directory.getDirectoryHandle(part,{create:true});
-  const changes=[];
-  // Validate all existing files before updating any content.
+  const changes=[],obsolete=[];
+  async function verify(name,previous) {
+    const match=/^<!-- FocusOS automated task export; sha256:([a-f0-9]{64}) -->\\n/.exec(previous);
+    if(!match||await sha256(previous.slice(match[0].length))!==match[1])
+      throw Error('发现手动修改或无法识别的文件：'+name+'。请先备份该文件或更换同步目录。');
+  }
+  // Check all managed files before writing or deleting anything.
+  for await(const [name,entry] of directory.entries()) {
+    if(entry.kind!=='file'||!managedFile(name)||documents.has(name))continue;
+    const previous=await (await entry.getFile()).text();
+    await verify(name,previous);
+    obsolete.push(name);
+  }
   for(const [name,body] of documents) {
     let handle=null,previous='';
     try {
       handle=await directory.getFileHandle(name);
       previous=await (await handle.getFile()).text();
-      const match=/^<!-- FocusOS automated task export; sha256:([a-f0-9]{64}) -->\n/.exec(previous);
-      if(!match||await sha256(previous.slice(match[0].length))!==match[1])
-        throw Error('发现手动修改或无法识别的文件：'+name+'。请先备份该文件或更换同步目录。');
+      await verify(name,previous);
     } catch(error) {
       if(error.name!=='NotFoundError')throw error;
     }
-    const content=header+await sha256(body)+' -->\n'+body;
+    const content=header+await sha256(body)+' -->\\n'+body;
     if(previous!==content)changes.push({name,content,handle});
   }
   for(const file of changes) {
@@ -101,5 +126,6 @@ export async function writeObsidianTasks(vault,settings,state) {
     try {await writable.write(file.content);await writable.close();}
     catch(error){try{await writable.abort();}catch{}throw error;}
   }
-  return {path:config.relativePath,files:documents.size,changed:changes.length};
+  for(const name of obsolete)await directory.removeEntry(name);
+  return {path:config.relativePath,files:documents.size,changed:changes.length,removed:obsolete.length};
 }
