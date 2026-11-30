@@ -31,7 +31,7 @@ function persistObsidianConfig(next) {
   localStorage.setItem(obsidianSyncKey,JSON.stringify(obsidianConfig));
 }
 async function runObsidianExport(interactive=false) {
-  if(!obsidianConfig.enabled||obsidianStatus.busy)return;
+  if((!obsidianConfig.enabled&&!interactive)||obsidianStatus.busy)return;
   const vault=handles.get('obsidian-sync');
   if(!vault){obsidianStatus.error='请选择 Obsidian Vault 文件夹。';if(page==='obsidian-sync')render();return;}
   obsidianStatus.busy=true;
@@ -88,7 +88,7 @@ function save(next = state, queueServices = true) {
   try { localStorage.setItem(KEY, JSON.stringify(next)); state = next; lastSaved = new Date().toLocaleTimeString('zh-CN'); storageError = '';
     const context = historyContext;
     historyContext = null;
-    if (context && Date.now() - context.at < 30000) journal.record(context.before, next, context.label);
+    if (queueServices && context && Date.now() - context.at < 30000) journal.record(context.before, next, context.label);
     if (queueServices) { services.scheduleSync(); services.scheduleReminders(); scheduleObsidianExport(); }
     else workspaceChanged = true;
     return true; }
@@ -1900,6 +1900,56 @@ app.addEventListener('click', async event => {
       const found = notes.filter(n => !n.missing && n.vaultId === current?.vaultId && (n.path.replace(/\.md$/i, '') === target || n.title === target));
       if (found.length === 1) { selectedNote = found[0].id; render(); } else toast(found.length ? '存在重名笔记，请通过搜索选择完整路径。' : '未找到对应笔记。');
     } else if (action === 'nav') navigate(id);
+    else if(action==='history-undo'||action==='history-redo'){
+      const direction=action==='history-undo'?'undo':'redo';
+      historyContext=null;
+      const previous=journal.peek(direction,state);
+      if(!previous)throw Error('没有可以处理的操作。');
+      if(!save(validateState(previous.state)))throw Error(storageError);
+      journal.complete(direction);
+      if(selectedEntity&&!entity(selectedEntity))selectedEntity='';
+      render();
+      toast((direction==='undo'?'已撤销：':'已重做：')+previous.label);
+    }
+    else if(action==='reminder-settings'){
+      const [kind,recordId,stepId='']=id.split('|');
+      deadlineRemindersForm(kind,recordId,stepId);
+    }
+    else if(action==='experiment-new')experimentTemplatePicker(id||'');
+    else if(action==='experiment-template-use'){
+      const [templateId,projectId='']=id.split('|');
+      dialog.close();
+      experimentForm('',projectId,templateId==='blank'?'':templateId);
+    }
+    else if(action==='experiment-edit')experimentForm(id);
+    else if(action==='experiment-template-new')experimentTemplateForm();
+    else if(action==='experiment-template-edit')experimentTemplateForm(id);
+    else if(action==='experiment-template-delete'){
+      const t=customExperimentTemplates(state).find(x=>x.id===id);
+      if(t)confirm('删除科研实验模板','删除模板「'+t.name+'」？已有实验记录及自定义字段仍然保留。',()=>{
+        if(!save(deleteCustomTemplate(state,id)))throw Error(storageError);
+        render();toast('实验模板已删除');
+      },'确认删除');
+    }
+    else if(action==='experiment-delete'){
+      const record=(state.experiments||[]).find(item=>item.id===id);
+      if(record)confirm('删除实验记录','将「'+record.title+'」移入回收站？',
+        ()=>deleteRecords('experiments',[id]),'确认删除');
+    }
+    else if(action==='obsidian-sync-select'){
+      if(!window.showDirectoryPicker)throw Error('当前浏览器不支持文件夹访问，请使用 HTTPS 下的 Edge 或 Chrome。');
+      const vault=await window.showDirectoryPicker({mode:'readwrite'});
+      await put('handles',{id:'obsidian-sync',handle:vault});
+      handles.set('obsidian-sync',vault);
+      persistObsidianConfig({...obsidianConfig,vaultName:vault.name});
+      obsidianStatus.error='';
+      await runObsidianExport(true);
+      render();
+    }
+    else if(action==='obsidian-sync-now'){
+      await runObsidianExport(true);
+    }
+
     else if (action === 'workspace-connect') openForm('连接同步服务器', `${field('服务地址', 'address', services.address || location.origin, 'url', true)}${field('同步口令', 'token', '', 'password', true)}`, 'workspace-connect', '', '连接并同步');
     else if (action === 'workspace-sync') await services.runSync();
     else if (action === 'workspace-disconnect') services.disconnect();
@@ -2147,6 +2197,13 @@ app.addEventListener('click', async event => {
 });
 form.addEventListener('click', event => {
   const action = event.target.closest('[data-action]')?.dataset.action;
+  if(mode==='deadline-reminders'&&action==='reminder-add'){
+    const list=form.querySelector('#task-reminder-list');
+    if(list.querySelectorAll('input[name="reminders"]').length>=20){form.querySelector('#form-error').textContent='每项任务最多设置 20 次提醒。';return;}
+    list.insertAdjacentHTML('beforeend',reminderInput());
+    list.lastElementChild.querySelector('input').focus();
+  }
+  if(mode==='deadline-reminders'&&action==='reminder-remove')event.target.closest('.reminder-date-row')?.remove();
   if (!pendingExternal && ['capture', 'inspiration'].includes(mode) && action === 'association-select') {
     form.elements.stepId.value = event.target.closest('[data-action]').dataset.id;
     renderAssociationExplorer();
@@ -2221,7 +2278,34 @@ form.addEventListener('submit', async event => {
   event.preventDefault(); const data = Object.fromEntries(new FormData(form)), values = new FormData(form);
   if(pendingExternal){document.querySelector('#form-error').textContent='另一个页面已更新数据。请先取消并重新打开编辑，以使用最新内容。';return;}
   try {
+    if(mode!=='assistant-key'&&mode!=='workspace-connect'&&mode!=='convert'&&mode!=='obsidian-source'&&mode!=='obsidian-preview')
+      beginHistory(mode==='confirm'?(form.querySelector('h2')?.textContent||'确认操作'):'保存：'+mode);
     if (mode === 'confirm') { await confirmAction?.(); dialog.close(); return; }
+    if(mode==='deadline-reminders'){
+      const [kind,recordId,stepId='']=editing.split('|');
+      const reminders=values.getAll('reminders').filter(Boolean);
+      const next=saveDeadlineReminders(state,kind,recordId,stepId,{deadline:data.deadline,reminders});
+      if(!save(next))throw Error(storageError);
+      dialog.close();render();toast('截止日期与提醒已保存');return;
+    }
+    if(mode==='experiment-template'){
+      const defaults=Object.fromEntries(['objective','dataset','codeRef','parameters','results','conclusion']
+        .map(key=>[key,String(data['default-'+key]||'')]));
+      const customFields=String(data.customFields||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+      const next=saveCustomTemplate(state,{id:editing||uid(),name:data.name,description:data.description,defaults,customFields});
+      if(!save(next))throw Error(storageError);
+      dialog.close();render();toast('实验模板已保存');return;
+    }
+    if(mode==='experiment'){
+      const previous=(state.experiments||[]).find(item=>item.id===editing);
+      const template=templateById(state,data.templateId);
+      const extraFields=previous?.extraFields||experimentFromTemplate(template).extraFields;
+      const custom=extraFields.map(row=>({...row,value:String(data['extra-'+row.id]||'')}));
+      const next=saveExperiment(state,{...data,id:editing||uid(),extraFields:custom,
+        completedAt:data.status==='completed'?(data.completedAt||dateKey()):''});
+      if(!save(next))throw Error(storageError);
+      dialog.close();render();toast('科研实验记录已保存');return;
+    }
     if (mode === 'save-view') {const filters={project:page==='global-board'?globalBoardProject:parentFilter,status:statusFilter,priority:priorityFilter,category:page==='global-board'?globalBoardCategory:categoryFilter,query:page==='global-board'?globalBoardSearch:query};if(!save(saveView(state,{name:data.name,page,filters})))throw Error(storageError);dialog.close();render();return;}
     if (mode === 'bulk-change') {const ids=visibleSelection('bulkId',true); const field=data.field;const value=data[field]; if(!save(bulkChange(state,ids,{field,value})))throw Error(storageError);resetBulkSelection();dialog.close();render();return;}
     if (mode === 'task-dependencies') {if(!save(setDependencies(state,editing,values.getAll('dependsOn'))))throw Error(storageError);dialog.close();render();return;}
@@ -2356,7 +2440,20 @@ form.addEventListener('submit', async event => {
   } catch (error) { if (dialog.open) document.querySelector('#form-error').textContent = error.message; }
 });
 app.addEventListener('submit', event => {
-  if (event.target.id === 'assistant-form') { event.preventDefault(); void askAssistant(event.target); }
+  if(event.target.id==='obsidian-sync-settings'){
+    event.preventDefault();
+    const formData=new FormData(event.target);
+    try{
+      const enabled=event.target.elements.enabled.checked;
+      const intervalMinutes=Number(formData.get('intervalMinutes'));
+      if(!Number.isInteger(intervalMinutes)||intervalMinutes<1||intervalMinutes>1440)
+        throw Error('同步周期必须介于 1 到 1440 分钟。');
+      persistObsidianConfig({...obsidianConfig,enabled,relativePath:String(formData.get('relativePath')||''),intervalMinutes,lastAt:''});
+      obsidianStatus.error='';
+      render();scheduleObsidianExport();toast('Obsidian 同步设置已保存');
+    }catch(error){obsidianStatus.error=error.message;render();}
+  }
+  else if (event.target.id === 'assistant-form') { event.preventDefault(); void askAssistant(event.target); }
   else if(event.target.id==='global-board-filters'){event.preventDefault();const values=new FormData(event.target);globalBoardSearch=String(values.get('search')||'');globalBoardProject=String(values.get('project')||'');globalBoardCategory=String(values.get('category')||'');render();}
   else if(event.target.id==='global-search'){event.preventDefault();resetBulkSelection();globalQuery=String(new FormData(event.target).get('query')).trim();page='search';selectedEntity='';render();}
   else if (event.target.id === 'filters') { event.preventDefault(); resetBulkSelection(); const data = new FormData(event.target); query = String(data.get('query')); statusFilter = String(data.get('status')); priorityFilter=String(data.get('priority')); parentFilter = String(data.get('project')); categoryFilter=String(data.get('categoryFilter')||''); render(); }
