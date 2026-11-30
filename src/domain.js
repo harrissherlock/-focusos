@@ -115,7 +115,7 @@ export function periodDistance(kind, from, to) {
 }
 export const reviewDate = (kind, today = dateKey()) => shiftPeriod(kind === 'day' ? 'week' : 'month', period(kind === 'day' ? 'week' : 'month', today));
 export function emptyState() {
-  return { version: 2, entities: [], boardTasks: [], events: [], inbox: [], inspirations: [], trash: [], logs: [], vaults: [], links: [], periodReviews: [], planningSessions: [], settings: { name: 'weiwei', categories: [] }, legacy: null };
+  return { version: 2, entities: [], boardTasks: [], events: [], inbox: [], inspirations: [], experiments: [], trash: [], logs: [], vaults: [], links: [], periodReviews: [], planningSessions: [], settings: { name: 'weiwei', categories: [] }, legacy: null };
 }
 export function migrate(old, today = dateKey()) {
   if (old?.version === 2) return validateState(old);
@@ -178,7 +178,10 @@ export function saveTaskStep(s, entityId, input) {
     visited.add(next);
     next = steps.find(step => step.id === next)?.parentId || '';
   }
-  const step = { id, title, done: old?.done || false, parentId };
+  const step = { id, title, done: old?.done || false, parentId,
+    deadline: input.deadline ?? old?.deadline ?? '',
+    reminders: input.reminders ?? old?.reminders ?? [] };
+  checkTaskDates(step);
   return { ...s, entities: s.entities.map(item => item.id === entityId
     ? { ...item, steps: old ? steps.map(row => row.id === id ? step : row) : [...steps, step] }
     : item) };
@@ -217,6 +220,18 @@ export function projectOf(s, entity) {
   while (e && !visited.has(e.id)) { if (e.kind === 'project') return e; if (e.projectId) return s.entities.find(x => x.id === e.projectId && x.kind === 'project') || null; visited.add(e.id); e = s.entities.find(x => x.id === e.parentId); }
   return null;
 }
+export function checkTaskDates(input) {
+  if (input.deadline != null && input.deadline !== '' && !validDate(input.deadline)) throw new Error('截止日期无效');
+  if (input.remindAt != null && input.remindAt !== '' && (
+    typeof input.remindAt !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(input.remindAt) ||
+    !validDate(input.remindAt.slice(0,10)))) throw new Error('提醒日期无效');
+  if (input.reminders != null && (!Array.isArray(input.reminders) || input.reminders.length > 20 ||
+    new Set(input.reminders).size !== input.reminders.length ||
+    input.reminders.some(value => typeof value !== 'string' ||
+      !/^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(value) || !validDate(value.slice(0,10)))))
+    throw new Error('提醒日期无效，每项最多 20 次');
+  return input;
+}
 export function validateEntity(s, input, today = dateKey()) {
   const e = { priority: '一般', notes: '', parentId: '', status: 'active', archived: false, noteIds: [], milestones: [], history: [], rollovers: 0, createdAt: today, ...input };
   e.title = String(e.title || '').trim();
@@ -247,6 +262,7 @@ export function validateEntity(s, input, today = dateKey()) {
       }
     }
   }
+  if (e.steps) for (const step of e.steps) checkTaskDates(step);
   if (e.projectId) {
     const project = s.entities.find(x => x.id === e.projectId && x.kind === 'project');
     if (e.kind === 'project' || !project) throw new Error('请选择有效的关联项目');
@@ -257,7 +273,7 @@ export function validateEntity(s, input, today = dateKey()) {
   }
   e.period = e.kind === 'project' ? '' : period(e.kind, e.period || today);
   e.originalPeriod ||= e.period;
-  if (e.deadline && !validDate(e.deadline)) throw new Error('截止日期无效');
+  checkTaskDates(e);
   if (e.manualProgress !== '' && e.manualProgress != null && (!Number.isFinite(Number(e.manualProgress)) || Number(e.manualProgress) < 0 || Number(e.manualProgress) > 100)) throw new Error('进度应在 0 到 100 之间');
   return e;
 }
@@ -317,6 +333,7 @@ export function validateBoardTask(state, input) {
     if (typeof task.waitingReason !== 'string' || task.waitingReason.length > 200) throw new Error('等待原因最多可填写 200 个字符。');
     task.waitingReason = task.waitingReason.trim();
   }
+  checkTaskDates(task);
   if (task.followUpDate !== undefined && task.followUpDate !== '' && !validDate(task.followUpDate)) {
     throw new Error('请选择有效的跟进日期。');
   }
@@ -390,6 +407,11 @@ export function withoutEntities(state, ids) {
     })),
     boardTasks: (state.boardTasks || []).map(task =>
       removed.has(task.dailyTaskId) ? { ...task, dailyTaskId: '' } : task),
+    experiments: (state.experiments || []).map(item => ({
+      ...item,
+      ...(removed.has(item.projectId) ? { projectId: '', taskId: '' } : {}),
+      ...(removed.has(item.taskId) ? { taskId: '' } : {})
+    })),
     links: state.links.filter(link => !removed.has(link.entityId)),
     logs: state.logs.filter(entry => !removed.has(entry.entityId)),
     inspirations: (state.inspirations || []).map(idea => removed.has(idea.entityId) ? { ...idea, entityId: '', stepId: '' } : idea),
@@ -397,12 +419,13 @@ export function withoutEntities(state, ids) {
   };
 }
 
-const recoverable = ['entities', 'boardTasks', 'events', 'inbox', 'inspirations'];
+const recoverable = ['entities', 'boardTasks', 'events', 'inbox', 'inspirations', 'experiments'];
 const relations = {
   entities: { parentId: 'entities', projectId: 'entities', suspendedBy: 'entities', sourceEntityId: 'entities' },
   inbox: { entityId: 'entities' },
   boardTasks: { dailyTaskId: 'entities' },
-  inspirations: { entityId: 'entities' }
+  inspirations: { entityId: 'entities' },
+  experiments: { projectId: 'entities', taskId: 'entities' }
 };
 const itemKey = (collection, id) => collection + ':' + id;
 const validRecordId = id => typeof id === 'string' && /^[a-zA-Z0-9-]+$/.test(id);
@@ -624,8 +647,19 @@ export function scheduleTaskReminder(s, id, time, now = new Date()) {
   return { ...s, entities: s.entities.map(item => item.id === id ? { ...item, remindAt: time } : item) };
 }
 export function dueTaskReminders(s, now = new Date()) {
-  return s.entities.filter(item => !item.archived && item.status === 'active' && item.remindAt && new Date(item.remindAt) <= now)
-    .map(item => ({ id: item.id, title: item.title, time: item.remindAt }));
+  const rows = [];
+  for (const item of s.entities) {
+    if (item.archived || item.status !== 'active') continue;
+    for (const time of new Set([...(item.reminders || []),item.remindAt].filter(Boolean)))
+      if (new Date(time) <= now) rows.push({ id:item.id, title:item.title,time });
+    for (const step of item.steps || []) if (!step.done)
+      for (const time of step.reminders || []) if (new Date(time) <= now)
+        rows.push({ id:item.id+':'+step.id,title:item.title+' / '+step.title,time });
+  }
+  for (const card of s.boardTasks || []) if(card.stage!=='done')
+    for(const time of new Set([...(card.reminders || []),card.remindAt].filter(Boolean)))
+      if(new Date(time)<=now)rows.push({ id:card.id,title:card.title,time });
+  return rows;
 }
 export function saveInbox(state, {id = uid(),title,notes = '',entityId = '',stepId = '',category = ''}, today = dateKey()) {
   const clean = String(title ?? '').trim();
@@ -703,6 +737,24 @@ export function validateState(value) {
   }
   s.inspirations ??= [];
   if (!Array.isArray(s.inspirations)) throw new Error('灵感记录无效');
+  s.experiments ??= [];
+  if (!Array.isArray(s.experiments)) throw new Error('实验记录无效');
+  const experimentIds = new Set();
+  for (const record of s.experiments) {
+    if (!record || typeof record.id !== 'string' || !/^[a-zA-Z0-9-]+$/.test(record.id) ||
+        experimentIds.has(record.id) || typeof record.title !== 'string' || !record.title.trim() ||
+        record.title.length > 200 || !['planned','running','completed','paused'].includes(record.status) ||
+        !['projectId','taskId'].every(key => typeof record[key] === 'string') ||
+        (record.projectId && !s.entities.some(item => item.id === record.projectId && item.kind === 'project')) ||
+        (record.taskId && !s.entities.some(item => item.id === record.taskId)) ||
+        ['objective','dataset','codeRef','parameters','results','conclusion'].some(key =>
+          typeof record[key] !== 'string' || record[key].length > 10000) ||
+        ['plannedAt','completedAt'].some(key => record[key] && !validDate(record[key])) ||
+        record.status === 'completed' && !record.completedAt ||
+        !Number.isFinite(Date.parse(record.createdAt)) ||
+        !Number.isFinite(Date.parse(record.updatedAt))) throw new Error('实验记录无效');
+    experimentIds.add(record.id);
+  }
   const inspirationIds = new Set();
   for (const idea of s.inspirations) {
     if (!idea || !validId(idea.id) || inspirationIds.has(idea.id) || typeof idea.title !== 'string' ||
