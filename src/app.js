@@ -20,6 +20,48 @@ let priorityFilter = 'all', categoryFilter = '', bulkScope = '', bulkSelected = 
 let noteQuery = '', selectedNote = '', notes = [], handles = new Map(), backups = [], localWarning = '', busy = false;
 let globalQuery = '', guideKind = '', guidePeriod = '', guideStep = 0, reviewKind = 'month';
 const journal = operationJournal(localStorage);
+const obsidianSyncKey='focusos.obsidian-export.v1';
+let obsidianConfig;
+try{obsidianConfig=obsidianSyncSettings(JSON.parse(localStorage.getItem(obsidianSyncKey)||'{}'));}
+catch{obsidianConfig=obsidianSyncSettings();}
+const obsidianStatus={busy:false,error:'',ready:false,files:0,changed:0};
+let obsidianSyncTimer=null;
+function persistObsidianConfig(next) {
+  obsidianConfig=obsidianSyncSettings(next);
+  localStorage.setItem(obsidianSyncKey,JSON.stringify(obsidianConfig));
+}
+async function runObsidianExport(interactive=false) {
+  if(!obsidianConfig.enabled||obsidianStatus.busy)return;
+  const vault=handles.get('obsidian-sync');
+  if(!vault){obsidianStatus.error='请选择 Obsidian Vault 文件夹。';if(page==='obsidian-sync')render();return;}
+  obsidianStatus.busy=true;
+  try{
+    let access=await vault.queryPermission({mode:'readwrite'});
+    if(access!=='granted'&&interactive)access=await vault.requestPermission({mode:'readwrite'});
+    if(access!=='granted')throw Error('请在 Obsidian 同步页面重新授权写入权限。');
+    const snapshot=structuredClone(state);
+    const result=await writeObsidianTasks(vault,obsidianConfig,snapshot);
+    persistObsidianConfig({...obsidianConfig,lastAt:new Date().toISOString(),vaultName:vault.name});
+    obsidianStatus.files=result.files;obsidianStatus.changed=result.changed;obsidianStatus.error='';
+    if(interactive)toast('已同步 '+result.files+' 个任务文件，更新 '+result.changed+' 个');
+  }catch(error){
+    obsidianStatus.error=error.message;
+    if(interactive)toast('Obsidian 同步失败：'+error.message);
+  }finally{
+    obsidianStatus.busy=false;
+    if(page==='obsidian-sync')render();
+  }
+}
+function scheduleObsidianExport() {
+  if(!obsidianStatus.ready||!obsidianConfig.enabled||!handles.has('obsidian-sync'))return;
+  if(obsidianSyncTimer)return;
+  const elapsed=Date.now()-(Date.parse(obsidianConfig.lastAt)||0);
+  if(elapsed<obsidianConfig.intervalMinutes*60000)return;
+  obsidianSyncTimer=setTimeout(()=>{
+    obsidianSyncTimer=null;
+    if(!document.hidden)void runObsidianExport();
+  },1500);
+}
 let historyContext = null;
 function beginHistory(label) { historyContext = { label, before: structuredClone(state), at: Date.now() }; }
 let ideaCategoryFilter = '全部', inboxCategoryFilter = '全部';
@@ -27,7 +69,7 @@ let globalBoardGrouping = 'project', globalBoardSearch = '', globalBoardProject 
 let mode = '', editing = '', confirmAction = null, taskImport = null, projectFolderDraft = null, folderBatchDraft = null, newProjectDraft = null;
 const assistant = { intent: 'query', scope: 'day', date: dateKey(), provider: '', question: '', token: '', configuration: null, configError: '', busy: false, error: '', result: null };
 const app = document.querySelector('#app'), dialog = document.querySelector('#editor'), form = document.querySelector('#edit-form');
-const nav = [['home', '⌂', '总览'], ['project', '▦', '项目'], ['month', '◫', '月度规划'], ['week', '☷', '每周规划'], ['day', '☑', '今日任务'], ['global-board', '▥', '跨项目看板'], ['backlog', '◷', '待办库'], ['inbox', '＋', '收集箱'], ['inspiration', '✦', '灵感'], ['calendar', '▣', '日程'], ['notifications', '◉', '通知中心'], ['obsidian', '◇', 'Obsidian'], ['review', '▥', '统计复盘'], ['assistant', '✧', 'AI 助手'], ['experiments', '⚗', '科研实验'], ['experiment-templates', '▤', '实验模板'], ['operation-history', '↶', '操作历史'], ['settings', '⚙', '设置与数据']];
+const nav = [['home', '⌂', '总览'], ['project', '▦', '项目'], ['month', '◫', '月度规划'], ['week', '☷', '每周规划'], ['day', '☑', '今日任务'], ['global-board', '▥', '跨项目看板'], ['backlog', '◷', '待办库'], ['inbox', '＋', '收集箱'], ['inspiration', '✦', '灵感'], ['calendar', '▣', '日程'], ['notifications', '◉', '通知中心'], ['obsidian', '◇', 'Obsidian'], ['obsidian-sync', '⇄', 'Obsidian 同步'], ['review', '▥', '统计复盘'], ['assistant', '✧', 'AI 助手'], ['experiments', '⚗', '科研实验'], ['experiment-templates', '▤', '实验模板'], ['operation-history', '↶', '操作历史'], ['settings', '⚙', '设置与数据']];
 const services = workspaceServices({
   getState: () => state,
   apply: next => save(next, false),
@@ -47,7 +89,7 @@ function save(next = state, queueServices = true) {
     const context = historyContext;
     historyContext = null;
     if (context && Date.now() - context.at < 30000) journal.record(context.before, next, context.label);
-    if (queueServices) { services.scheduleSync(); services.scheduleReminders(); }
+    if (queueServices) { services.scheduleSync(); services.scheduleReminders(); scheduleObsidianExport(); }
     else workspaceChanged = true;
     return true; }
   catch { storageError = '更改尚未写入浏览器，请立即导出备份。'; toast(storageError); return false; }
@@ -869,7 +911,43 @@ function inboxPage() {
 function notesPage() {
   const visible = notes.filter(n => !n.missing && (!noteQuery || (n.title + n.path + n.body).toLowerCase().includes(noteQuery.toLowerCase())));
   const n = notes.find(n => n.id === selectedNote), vault = n && state.vaults.find(v => v.id === n.vaultId);
-  return `<div class="page-heading"><div><h2>Obsidian</h2><p>本地只读连接 · 原始 Markdown 文件由 Obsidian 编辑</p></div><div class="tool-actions">${button('导入每日任务', 'obsidian-import')}${button('＋ 连接 Vault', 'vault-connect', '', 'pill')}</div></div>${state.vaults.map(v => `<div class="vault-row"><strong>${esc(v.name)}</strong><span>${notes.filter(n => n.vaultId === v.id && !n.missing).length} 篇笔记</span>${button(busy ? '正在扫描…' : '授权并更新索引', 'vault-scan', v.id)}${button('断开并清除索引', 'vault-disconnect', v.id)}</div>`).join('')}<form id="note-search" class="filter-bar"><label>全文搜索<input name="query" value="${esc(noteQuery)}" placeholder="搜索标题、路径和正文"></label><button class="pill">搜索</button></form><div class="notes-layout"><section class="panel note-tree">${visible.map(note => button(esc(note.path), 'note', note.id, `note-row ${note.id === selectedNote ? 'selected' : ''}`)).join('') || empty('连接现有 Vault 后即可浏览笔记，目录结构会保留。')}</section><section class="panel note-preview">${n && !n.missing ? `<div class="panel-head"><h2>${esc(n.title)}</h2><a class="pill" href="${obsidianUri(vault?.name || '', n.path)}">在 Obsidian 中打开</a></div><small>${esc(n.path)}</small><div class="markdown">${markdown(n.body)}</div>` : empty(n?.missing ? '原文件不存在，请重新扫描并修复关联。' : '选择一篇笔记预览。')}</section></div><p class="section-copy">只索引 Markdown，跳过隐藏目录和超过 2 MB 的文件。支持基本 Markdown 与双向链接；插件语法、嵌入附件和公式渲染暂不提供。</p>`;
+  return `<div class="page-heading"><div><h2>Obsidian</h2><p>本地只读连接 · 原始 Markdown 文件由 Obsidian 编辑</p></div><div class="tool-actions">${button('导入每日任务', 'obsidian-import')}${button('反向同步设置','nav','obsidian-sync')}${button('＋ 连接 Vault', 'vault-connect', '', 'pill')}</div></div>${state.vaults.map(v => `<div class="vault-row"><strong>${esc(v.name)}</strong><span>${notes.filter(n => n.vaultId === v.id && !n.missing).length} 篇笔记</span>${button(busy ? '正在扫描…' : '授权并更新索引', 'vault-scan', v.id)}${button('断开并清除索引', 'vault-disconnect', v.id)}</div>`).join('')}<form id="note-search" class="filter-bar"><label>全文搜索<input name="query" value="${esc(noteQuery)}" placeholder="搜索标题、路径和正文"></label><button class="pill">搜索</button></form><div class="notes-layout"><section class="panel note-tree">${visible.map(note => button(esc(note.path), 'note', note.id, `note-row ${note.id === selectedNote ? 'selected' : ''}`)).join('') || empty('连接现有 Vault 后即可浏览笔记，目录结构会保留。')}</section><section class="panel note-preview">${n && !n.missing ? `<div class="panel-head"><h2>${esc(n.title)}</h2><a class="pill" href="${obsidianUri(vault?.name || '', n.path)}">在 Obsidian 中打开</a></div><small>${esc(n.path)}</small><div class="markdown">${markdown(n.body)}</div>` : empty(n?.missing ? '原文件不存在，请重新扫描并修复关联。' : '选择一篇笔记预览。')}</section></div><p class="section-copy">只索引 Markdown，跳过隐藏目录和超过 2 MB 的文件。支持基本 Markdown 与双向链接；插件语法、嵌入附件和公式渲染暂不提供。</p>`;
+}
+
+function obsidianSyncPage() {
+  const saved=obsidianConfig.lastAt?new Date(obsidianConfig.lastAt).toLocaleString('zh-CN'):'尚未同步';
+  const location=obsidianConfig.vaultName||'尚未选择 Vault';
+  const count=state.entities.filter(e=>['project','month','week','day'].includes(e.kind)).length+
+    state.boardTasks.length+state.entities.reduce((total,item)=>total+(item.steps||[]).length,0);
+  return `<div class="page-heading"><div><h2>Obsidian 任务同步</h2><p>统一导出项目、月度、每周、每日、看板任务及多级任务环节</p></div></div>
+  <section class="panel"><div class="panel-head"><h3>目标目录与同步规则</h3>
+    <span class="status">${obsidianConfig.enabled?'自动同步已启用':'同步已停用'}</span></div>
+    <form id="obsidian-sync-settings" class="obsidian-sync-form">
+      <label class="inline-check"><input type="checkbox" name="enabled"
+        ${obsidianConfig.enabled?'checked':''}>启用定期自动同步（默认开启）</label>
+      <p class="section-copy">首次使用需要选择并授权 Vault，之后在浏览器打开且获得授权时定期更新文件。</p>
+      <div class="tool-actions">${button('选择或更换 Vault','obsidian-sync-select','','pill')}
+      <strong>${esc(location)}</strong></div>
+      <label>Vault 内的同步子目录
+        <input name="relativePath" value="${esc(obsidianConfig.relativePath)}" maxlength="160"
+          placeholder="FocusOS/Tasks" required>
+      </label>
+      <label>自动同步周期（分钟，1–1440）
+        <input name="intervalMinutes" type="number" value="${obsidianConfig.intervalMinutes}" min="1" max="1440" required>
+      </label>
+      <button type="submit" class="pill">保存同步设置</button>
+    </form>
+    <div class="tool-actions">${button(obsidianStatus.busy?'正在同步…':'立即同步所有任务','obsidian-sync-now','','pill')}
+      <span>上次成功同步：${esc(saved)}</span></div>
+    <p class="section-copy">当前共 ${count} 项任务及环节。每次同步生成五份 Markdown，分别保存项目、月度、每周、每日及看板任务。每份文件都保留多级任务环节、完成情况、截止日期、提醒与关联项目。</p>
+    ${obsidianStatus.error?`<p class="warning" role="alert">${esc(obsidianStatus.error)}</p>`:''}
+  </section>
+  <section class="panel"><h3>文件管理说明</h3>
+    <p>所有文件只写入所选 Vault 的指定子目录。首次同步会建立专用 Markdown 文件，已有个人笔记及原始日记不会改变。</p>
+    <p>若检测到其他程序修改了自动生成的文件，FocusOS 将停止本次写入，以保护手动修改的内容。</p>
+    <p class="section-copy">自动同步需要网页保持运行。浏览器重新授权文件夹后，即可继续更新。此功能采用 FocusOS → Obsidian 的单向任务导出；原有的 Obsidian 每日任务导入功能继续保留。</p>
+    <div class="tool-actions">${[...obsidianTaskDocuments(state).keys()].map(x=>`<code>${esc(x)}</code>`).join('')}</div>
+  </section>`;
 }
 function reviewPage() {
   const r = reviewOverview(state, reviewKind, viewPeriod);
@@ -1314,7 +1392,7 @@ async function checkConnections(){
 }
 function render() {
   const today = dateKey(), done = state.entities.filter(e => e.kind === 'day' && e.status === 'done' && e.completedAt === today).length;
-  app.innerHTML = `<aside><div class="brand"><div class="avatar">F</div><div class="brand-text"><strong>FocusOS</strong><small>项目与规划工作台</small></div></div><nav>${nav.map(([id, icon, title]) => `<button data-action="nav" data-id="${id}" aria-label="${title}" class="${page === id ? 'active' : ''}"><span>${icon}</span><span class="nav-text">${title}</span></button>`).join('')}</nav><div class="sidebar-foot">${dataStatus()}</div></aside><main class="${page==='home'?'wb-home':''} ${dashboardEditing&&page==='home'?'wb-editing':''}"><header class="hero"><div><h1>你好，${esc(state.settings?.name || 'weiwei')} ☀</h1><p class="date-line">${new Date().toLocaleDateString('zh-CN', { dateStyle: 'full' })}</p><small>今天已完成 ${done} 项任务 · ${state.inbox.length} 项内容待整理</small></div><div class="header-actions"><form id="global-search"><input name="query" aria-label="全局搜索" placeholder="搜索项目、任务、笔记…" required><button type="submit" aria-label="搜索">⌕</button></form>${journal.canUndo ? button('↶ 撤销','history-undo') : ''}${button('快捷操作 Ctrl+K', 'command-open')}${button('＋ 快速记录', 'capture', '', 'pill')}</div></header>${loadError || storageError || localWarning ? `<div class="warning" role="alert">${esc(loadError || storageError || localWarning)}</div>` : ''}<div class="content">${selectedEntity ? detail() : page === 'home' ? dashboardPage() : kinds.includes(page) ? planPage(page) : page === 'backlog' ? backlogPage() : page === 'inbox' ? inboxPage() : page === 'inspiration' ? inspirationPage() : page === 'calendar' ? calendarPage() : page === 'obsidian' ? notesPage() : page === 'review' ? reviewPage() : page === 'assistant' ? assistantPage(state, assistant) : page === 'global-board' ? globalBoardPage() : page === 'experiments' ? experimentsPage() : page === 'experiment-templates' ? experimentTemplatesPage() : page === 'operation-history' ? operationHistoryPage() : page === 'notifications' ? notificationsPage() : page === 'search' ? searchPage() : page === 'trash' ? trashPage() : settingsPage()}</div><footer>FocusOS · 项目有方向，行动有记录</footer></main>`;
+  app.innerHTML = `<aside><div class="brand"><div class="avatar">F</div><div class="brand-text"><strong>FocusOS</strong><small>项目与规划工作台</small></div></div><nav>${nav.map(([id, icon, title]) => `<button data-action="nav" data-id="${id}" aria-label="${title}" class="${page === id ? 'active' : ''}"><span>${icon}</span><span class="nav-text">${title}</span></button>`).join('')}</nav><div class="sidebar-foot">${dataStatus()}</div></aside><main class="${page==='home'?'wb-home':''} ${dashboardEditing&&page==='home'?'wb-editing':''}"><header class="hero"><div><h1>你好，${esc(state.settings?.name || 'weiwei')} ☀</h1><p class="date-line">${new Date().toLocaleDateString('zh-CN', { dateStyle: 'full' })}</p><small>今天已完成 ${done} 项任务 · ${state.inbox.length} 项内容待整理</small></div><div class="header-actions"><form id="global-search"><input name="query" aria-label="全局搜索" placeholder="搜索项目、任务、笔记…" required><button type="submit" aria-label="搜索">⌕</button></form>${journal.canUndo ? button('↶ 撤销','history-undo') : ''}${button('快捷操作 Ctrl+K', 'command-open')}${button('＋ 快速记录', 'capture', '', 'pill')}</div></header>${loadError || storageError || localWarning ? `<div class="warning" role="alert">${esc(loadError || storageError || localWarning)}</div>` : ''}<div class="content">${selectedEntity ? detail() : page === 'home' ? dashboardPage() : kinds.includes(page) ? planPage(page) : page === 'backlog' ? backlogPage() : page === 'inbox' ? inboxPage() : page === 'inspiration' ? inspirationPage() : page === 'calendar' ? calendarPage() : page === 'obsidian' ? notesPage() : page === 'obsidian-sync' ? obsidianSyncPage() : page === 'review' ? reviewPage() : page === 'assistant' ? assistantPage(state, assistant) : page === 'global-board' ? globalBoardPage() : page === 'experiments' ? experimentsPage() : page === 'experiment-templates' ? experimentTemplatesPage() : page === 'operation-history' ? operationHistoryPage() : page === 'notifications' ? notificationsPage() : page === 'search' ? searchPage() : page === 'trash' ? trashPage() : settingsPage()}</div><footer>FocusOS · 项目有方向，行动有记录</footer></main>`;
   const bulkToolbar = app.querySelector('.bulk-tools');
   if (bulkToolbar) {
     const items = [...app.querySelectorAll('[data-bulk-id], [data-board-bulk-id], [data-other-id]')];
@@ -2418,6 +2496,7 @@ function refreshDay() {
 window.addEventListener('focus', () => { refreshDay(); services.scheduleSync(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshDay(); services.scheduleSync(); } });
 setInterval(refreshDay, 30000);
+setInterval(()=>{if(!document.hidden)scheduleObsidianExport();},60000);
 setInterval(async () => {
   if (page !== 'obsidian' || busy || document.hidden) return;
   for (const v of state.vaults) if (await permission(handles.get(`vault-${v.id}`))) await scanVault(v.id, false);
@@ -2430,7 +2509,9 @@ async function boot() {
   try {
     handles = new Map((await getAll('handles')).map(r => [r.id, r.handle])); notes = await getAll('notes');
     backups = (await getAll('backups')).sort((a, b) => b.at.localeCompare(a.at));
+    obsidianStatus.ready=true;
     render();
+    scheduleObsidianExport();
   } catch { localWarning = '本地文件索引存储不可用，规划仍可使用，建议导出 JSON 备份。'; render(); }
   checkReminders();
 }
