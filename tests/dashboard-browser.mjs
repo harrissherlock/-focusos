@@ -449,6 +449,22 @@ try {
   await clickAt('[data-action="history-redo"]');
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.some(x=>x.kind==='project'&&x.deadline==='2026-12-18'&&x.reminders?.length===2)"),true);
 
+  // Dated partial progress keeps the task active; percentages appear only after manual input.
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"day\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"daily-layout\"][data-id=\"list\"]').click()");
+  const progressTarget=await evaluate("document.querySelector('.work-card [data-action=\"progress-add\"]')?.dataset.id");
+  assert.ok(progressTarget?.startsWith('entity|'),'每日任务应当提供记录进展入口。');
+  await evaluate(`document.querySelector('[data-action="progress-add"][data-id="${progressTarget}"]').click()`);
+  await evaluate("document.querySelector('#edit-form [name=\"text\"]').value='已完成部分模型训练';document.querySelector('#edit-form').requestSubmit()");
+  const progressId=progressTarget.split('|')[1];
+  assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.id==='${progressId}')?.progressEntries?.[0]?.text`),'已完成部分模型训练');
+  assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.id==='${progressId}')?.status`),'active');
+  assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.id==='${progressId}')?.progressPercent`),null);
+  await evaluate(`document.querySelector('[data-action="progress-add"][data-id="${progressTarget}"]').click()`);
+  await evaluate("document.querySelector('#edit-form [name=\"text\"]').value='继续训练并分析结果';document.querySelector('#edit-form [name=\"percent\"]').value='45';document.querySelector('#edit-form').requestSubmit()");
+  assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.id==='${progressId}')?.progressPercent`),45);
+  assert.ok(await evaluate(`!!document.querySelector('[data-action="progress-add"][data-id="${progressTarget}"]').closest('.work-card').querySelector('progress')`));
+
   // Obsidian sync starts enabled and exports planning tasks into monthly notes.
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"obsidian-sync\"]').click()");
   assert.equal(await evaluate("document.querySelector('#obsidian-sync-settings [name=\"enabled\"]').checked"),true);
