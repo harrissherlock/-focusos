@@ -1,4 +1,4 @@
-import { kinds, labels, uid, dateKey, validateEntity, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, dayTaskOverview, scheduleTaskReminder, dueTaskReminders, saveInspiration, ideaCategories, ideaCategoryOf, categoryOf, categoryPaths, categoryMatches, categoryGroups, registerCategory, normalizeCategory, unclassifiedCategory, saveInbox, inboxConversionLink, taskStep, taskStepRows, taskStepPath, saveTaskStep, removeTaskStep, validDate, planningOverview, finishPlanning, reviewOverview, reviewDraft, savePeriodReview, boardColumns, boardTaskContext, dueBoardFollowUps, saveBoardTask, moveBoardTask, moveToTrash, restoreRecord } from './domain.js';
+import { kinds, labels, uid, dateKey, validateEntity, period, shiftPeriod, emptyState, migrate, children, descendants, projectOf, upsert, log, rollForward, setDone, suspend, resume, deferReview, archive, dueReviews, progress, wasInPeriod, validateState, dayTaskOverview, scheduleTaskReminder, dueTaskReminders, saveInspiration, ideaCategories, ideaCategoryOf, categoryOf, categoryPaths, categoryMatches, categoryGroups, registerCategory, normalizeCategory, unclassifiedCategory, saveInbox, inboxConversionLink, taskStep, taskStepRows, taskStepPath, projectStepPath, projectTasksInStep, saveTaskStep, removeTaskStep, validDate, planningOverview, finishPlanning, reviewOverview, reviewDraft, savePeriodReview, boardColumns, boardTaskContext, dueBoardFollowUps, saveBoardTask, moveBoardTask, moveToTrash, restoreRecord } from './domain.js';
 import { dashboardWidgets, defaultDashboard, dashboardConfig, updateDashboard, reorderDashboard, recordVisit, recentRecords, globalBoardItems, dependencies, setDependencies, blockedTasks, bulkChange, saveView, removeView, visibleNotifications, setNotificationStatus, applyAssistantOperations } from './workspace-enhancements.js';
 import { getAll, put, remove, permission, readMarkdownDirectory, reconcileNotes, obsidianUri, updateProjectHandles } from './local.js';
 import { escape as esc, markdown, safeUrl } from './markdown.js';
@@ -160,6 +160,7 @@ function prepareAssociation(data) {
 function taskStepForm(entityId, stepId = '', defaultParent = '') {
   const owner = entity(entityId), step = taskStep(state, entityId, stepId);
   if (!owner) throw new Error('请选择有效的任务或项目');
+  const isProject=owner.kind==='project';
   const invalid = new Set(stepId ? [stepId] : []);
   let before = -1;
   while (invalid.size !== before) {
@@ -168,29 +169,44 @@ function taskStepForm(entityId, stepId = '', defaultParent = '') {
   }
   const parentId = step ? step.parentId || '' : defaultParent;
   const parents = taskStepRows(owner).filter(row => !invalid.has(row.id));
-  openForm(step ? '编辑任务环节' : '添加任务环节',
+  openForm(step ? (isProject?'编辑任务子分类':'编辑任务环节') :
+      (isProject?'添加任务子分类':'添加任务环节'),
     `<input type="hidden" name="entityId" value="${esc(entityId)}">
-     ${field('环节名称', 'title', step?.title || '', 'text', true)}
+     ${field(isProject?'子分类名称':'环节名称', 'title', step?.title || '', 'text', true)}
      <label>所属位置<select name="parentId">
-      ${option('', owner.title + '（任务根目录）', parentId)}
+      ${option('', owner.title + (isProject?'（项目根目录）':'（任务根目录）'), parentId)}
       ${parents.map(row => option(row.id, '　'.repeat(Math.min(row.depth, 12)) + '↳ ' + row.title, parentId)).join('')}
-     </select></label>${field('截止日期（可选）','deadline',step?.deadline||'','date')}${reminderEditor(step?.reminders||[])}`, 
-    'task-step', stepId, '保存环节');
+     </select></label>
+     <label>${isProject?'子分类说明（可选）':'环节说明（可选）'}<textarea name="notes" rows="3" maxlength="5000">${esc(step?.notes||'')}</textarea></label>
+     ${field('截止日期（可选）','deadline',step?.deadline||'','date')}
+     ${reminderEditor(step?.reminders||[])}`,
+    'task-step', stepId, isProject?'保存子分类':'保存环节');
 }
 function taskPhaseTree(owner, parentId = '') {
   const steps = owner.steps || [];
+  const isProject=owner.kind==='project';
   return steps.filter(step => (step.parentId || '') === parentId).map(step => {
     const sub = steps.filter(child => child.parentId === step.id);
+    const linked=isProject?projectTasksInStep(state,owner.id,step.id).filter(e=>e.projectStepId===step.id):[];
     return `<div class="task-phase-node">
        <div class="task-phase-row">
-         <label class="inline-check"><input type="checkbox" data-step="${esc(step.id)}" data-owner="${esc(owner.id)}" aria-label="完成环节 ${esc(step.title)}" ${step.done ? 'checked' : ''}><span>▣ ${esc(step.title)}${step.deadline?' · 截止 '+esc(step.deadline):''}${step.reminders?.length?' · '+step.reminders.length+' 次提醒':''}</span></label>
+         <label class="inline-check"><input type="checkbox" data-step="${esc(step.id)}" data-owner="${esc(owner.id)}" aria-label="${isProject?'完成子分类':'完成环节'} ${esc(step.title)}" ${step.done ? 'checked' : ''}>
+           <span>▣ ${esc(step.title)}${step.deadline?' · 截止 '+esc(step.deadline):''}${step.reminders?.length?' · '+step.reminders.length+' 次提醒':''}</span></label>
          <div class="tool-actions">
-           ${enteredProgress(step)}${button('记录进展','progress-add','step|'+owner.id+'|'+step.id)}${button('进展历史','progress-history','step|'+owner.id+'|'+step.id)}${button('截止日期与提醒', 'reminder-settings', 'step|' + owner.id + '|' + step.id)}${button('＋ 下级环节', 'task-step-child', owner.id + '|' + step.id)}
+           ${button('记录进展','progress-add','step|'+owner.id+'|'+step.id)}
+           ${button('进展历史','progress-history','step|'+owner.id+'|'+step.id)}
+           ${button('截止日期与提醒','reminder-settings','step|' + owner.id + '|' + step.id)}
+           ${isProject?button('＋ 创建关联任务','project-step-task-new',owner.id+'|'+step.id):''}
+           ${button(isProject?'＋ 下级子分类':'＋ 下级环节', 'task-step-child', owner.id + '|' + step.id)}
            ${button('编辑', 'task-step-edit', owner.id + '|' + step.id)}
            ${button('删除', 'task-step-delete', owner.id + '|' + step.id, 'text-button danger-button')}
          </div>
        </div>
-       ${sub.length ? `<details open class="task-phase-branch"><summary>${sub.length} 个下级环节</summary><div>${taskPhaseTree(owner, step.id)}</div></details>` : ''}
+       ${step.notes?`<p class="section-copy">${esc(step.notes)}</p>`:''}
+       ${enteredProgress(step)}
+       ${isProject?`<div class="task-step-linked"><small>直接关联任务 ${linked.length} 项</small>
+         ${linked.map(item=>button(esc(item.title),'detail',item.id,'list-link')).join('')}</div>`:''}
+       ${sub.length ? `<details open class="task-phase-branch"><summary>${sub.length} 个下级${isProject?'子分类':'环节'}</summary><div>${taskPhaseTree(owner, step.id)}</div></details>` : ''}
      </div>`;
   }).join('');
 }
