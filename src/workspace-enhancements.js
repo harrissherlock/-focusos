@@ -108,6 +108,14 @@ export function bulkChange(state,ids,patch){
    }
    return updated;
  })};
+ if(['projectId','parentId'].includes(patch.field)){
+   next={...next,entities:next.entities.map(row=>{
+     if(!selected.has(row.id)||!row.projectStepId)return row;
+     const project=projectOf(next,row);
+     return project?.steps?.some(step=>step.id===row.projectStepId)?row:
+       {...row,projectStepId:''};
+   })};
+ }
  for(const row of next.entities.filter(e=>selected.has(e.id)))validateEntity(next,row);
  return next;
 }
