@@ -58,8 +58,8 @@ export function recentRecords(state){
     .filter(row=>row.kind==='entities'||row.kind==='boardTasks')
     .map(row=>({...row,record:state[row.kind]?.find(x=>x.id===row.id)}))
     .filter(({kind,record})=>record&&(kind==='entities'
-      ? !record.archived&&record.status==='active'
-      : record.stage!=='done'));
+      ? ['month','week','day'].includes(record.kind)&&!record.archived&&record.status==='active'
+      : !record.archived&&record.stage!=='done'));
 }
 
 function relatedProject(state,card){
