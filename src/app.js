@@ -658,6 +658,11 @@ function boardTaskForm(id = '', dailyTaskId = '') {
       ${candidates.map(item => option(item.id, item.title + ' · ' + item.period, parentId)).join('')}
     </select></label>
     <p id="board-link-summary" class="section-copy" aria-live="polite">${esc(boardLinkSummary(parentId))}</p>
+    <label>关联项目（可选）<select name="projectId">
+      ${option('','按每日任务继承或暂不关联',task?.projectId||'')}
+      ${state.entities.filter(e=>e.kind==='project'&&!e.archived).map(e=>option(e.id,e.title,task?.projectId||'')).join('')}
+    </select></label>
+    ${projectStepSelect(task?.projectStepId||'')}
     <div class="form-row">${field('看板日期', 'period', task?.period || start, 'date', true)}
       <label>优先级<select name="priority">${['重要', '一般', '随手'].map(value => option(value, value, task?.priority || '一般')).join('')}</select></label>
     </div>
@@ -670,6 +675,7 @@ function boardTaskForm(id = '', dailyTaskId = '') {
       ${field('跟进日期（可选）', 'followUpDate', task?.followUpDate || '', 'date')}
     </fieldset>
     ${task ? button('删除看板任务', 'board-delete', task.id, 'text-button danger-button') : ''}`, 'board-task', id);
+  refreshProjectStepSelect();
 }
 function deleteBoardTask(id) {
   const task = state.boardTasks.find(row => row.id === id);
