@@ -1561,7 +1561,34 @@ function saveImportedTasks(values) {
   navigate('day');
   toast(`已导入 ${tasks.length} 项每日任务。可在对应日期或待办库查看。`);
 }
-function editEntity(kind, id = '', parentId = '', inboxId = '') {
+function projectStepSelect(selected='') {
+  const projects=state.entities.filter(p=>p.kind==='project'&&
+    (!p.archived||(p.steps||[]).some(step=>step.id===selected)));
+  return `<label>所属项目子分类（可选）<select name="projectStepId" id="project-step-select">
+    ${option('','不关联项目子分类',selected)}
+    ${projects.flatMap(project=>taskStepRows(project).map(step=>
+      `<option value="${esc(step.id)}" data-project-id="${esc(project.id)}"
+        ${selected===step.id?'selected':''}>${esc(project.title+' / '+taskStepPath(state,project.id,step.id).join(' / '))}</option>`
+    )).join('')}
+    </select><small>选择项目后，可以将任务关联到该项目的具体子分类。</small></label>`;
+}
+function refreshProjectStepSelect() {
+  const select=form.querySelector('#project-step-select');
+  if(!select)return;
+  let projectId=form.elements.projectId?.value||'';
+  if(mode==='entity'&&!projectId&&form.elements.parentId?.value)
+    projectId=projectOf(state,entity(form.elements.parentId.value))?.id||'';
+  if(mode==='board-task'&&form.elements.dailyTaskId?.value) {
+    const dailyProject=boardTaskContext(state,form.elements.dailyTaskId.value).project?.id||'';
+    if(dailyProject&&form.elements.projectId)form.elements.projectId.value=dailyProject;
+    projectId=dailyProject||projectId;
+  }
+  for(const item of select.options)if(item.dataset.projectId)
+    item.disabled=item.dataset.projectId!==projectId;
+  if(select.selectedOptions[0]?.disabled)select.value='';
+  select.disabled=!projectId;
+}
+function editEntity(kind, id = '', parentId = '', inboxId = '', projectIdOverride='', projectStepIdOverride='') {
   const old = entity(id), incoming = state.inbox.find(i => i.id === inboxId);
   const linked = incoming && entity(incoming.entityId);
   const originalLink = incoming && !old ? inboxConversionLink(state, inboxId, kind) : {};
