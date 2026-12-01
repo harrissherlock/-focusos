@@ -51,7 +51,13 @@ export function saveTaskProgress(state,kind,ownerId,stepId,values,entryId='') {
   const records=row.progressEntries||[];
   const existing=entryId?records.find(e=>e.id===entryId):null;
   if(entryId&&!existing)throw Error('进展记录不存在。');
-  if(!text&&!nextSteps&&percent===null)throw Error('请填写进展说明或百分比。');
+  if(!text&&!nextSteps&&percent===null) {
+    if(manualTaskProgress(row)===null)throw Error('请填写进展说明或百分比。');
+    if(entryId)throw Error('编辑记录时请保留文字说明或百分比。');
+    row.progressPercent=null;
+    if(kind==='entity'&&row.kind==='project')row.manualProgress='';
+    return next;
+  }
   const entry={id:existing?.id||crypto.randomUUID(),date,text,nextSteps,percent};
   row.progressEntries=existing?records.map(e=>e.id===entryId?entry:e):[...records,entry];
   // A historical edit does not silently change the latest manually reported progress.
