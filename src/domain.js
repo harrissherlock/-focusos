@@ -1,3 +1,4 @@
+import { validateProgressFields } from './task-progress.js';
 
 export const defaultCategories = ['生活', '科研', '工作', '学习', '其他'];
 export const unclassifiedCategory = '未分类';
@@ -178,7 +179,7 @@ export function saveTaskStep(s, entityId, input) {
     visited.add(next);
     next = steps.find(step => step.id === next)?.parentId || '';
   }
-  const step = { id, title, done: old?.done || false, parentId,
+  const step = { ...old, id, title, done: old?.done || false, parentId,
     deadline: input.deadline ?? old?.deadline ?? '',
     reminders: input.reminders ?? old?.reminders ?? [] };
   checkTaskDates(step);
@@ -262,7 +263,8 @@ export function validateEntity(s, input, today = dateKey()) {
       }
     }
   }
-  if (e.steps) for (const step of e.steps) checkTaskDates(step);
+  if (e.steps) for (const step of e.steps) { checkTaskDates(step); validateProgressFields(step); }
+  validateProgressFields(e);
   if (e.projectId) {
     const project = s.entities.find(x => x.id === e.projectId && x.kind === 'project');
     if (e.kind === 'project' || !project) throw new Error('请选择有效的关联项目');
@@ -334,6 +336,7 @@ export function validateBoardTask(state, input) {
     task.waitingReason = task.waitingReason.trim();
   }
   checkTaskDates(task);
+  validateProgressFields(task);
   if (task.followUpDate !== undefined && task.followUpDate !== '' && !validDate(task.followUpDate)) {
     throw new Error('请选择有效的跟进日期。');
   }
