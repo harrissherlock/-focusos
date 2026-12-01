@@ -54,7 +54,12 @@ export function recordVisit(state,kind,id,when=new Date().toISOString()){
   return {...state,settings:{...state.settings,recent}};
 }
 export function recentRecords(state){
-  return (state.settings?.recent||[]).map(row=>({...row,record:state[row.kind]?.find(x=>x.id===row.id)})).filter(x=>x.record);
+  return (state.settings?.recent||[])
+    .filter(row=>row.kind==='entities'||row.kind==='boardTasks')
+    .map(row=>({...row,record:state[row.kind]?.find(x=>x.id===row.id)}))
+    .filter(({kind,record})=>record&&(kind==='entities'
+      ? !record.archived&&record.status==='active'
+      : record.stage!=='done'));
 }
 
 function relatedProject(state,card){
