@@ -34,6 +34,32 @@ test('recent work resumes an existing project and ignores removed records',()=>{
  assert.equal(s.settings.recent,undefined);
  assert.equal(recentRecords({...next,entities:[]}).length,0);
 });
+test('recent dashboard work displays only unfinished active projects and tasks',()=>{
+  let s=fixture();
+  s.inspirations=[{id:'idea-a',title:'Idea',category:''}];
+  for(const [kind,id] of [
+    ['entities','project-a'],['entities','daily-a'],['entities','daily-b'],
+    ['entities','month-a'],['entities','week-a'],
+    ['boardTasks','card-a'],['boardTasks','card-b'],['inspirations','idea-a']
+  ])s=recordVisit(s,kind,id);
+  const titles=()=>recentRecords(s).map(x=>x.record.title);
+  assert.ok(titles().includes('Write chapter'));
+  assert.ok(titles().includes('Research'));
+  assert.ok(titles().includes('Fix chart'));
+  assert.ok(titles().includes('Verify model'));
+  assert.ok(!titles().includes('Idea'));
+  s.entities.find(e=>e.id==='daily-a').status='done';
+  s.entities.find(e=>e.id==='project-a').status='done';
+  s.entities.find(e=>e.id==='daily-b').status='paused';
+  s.entities.find(e=>e.id==='month-a').archived=true;
+  s.boardTasks.find(e=>e.id==='card-a').stage='done';
+  assert.deepEqual(titles(),['Verify model','Weekly']);
+  s.boardTasks.find(e=>e.id==='card-b').stage='done';
+  s.entities.find(e=>e.id==='week-a').status='done';
+  assert.deepEqual(titles(),[]);
+  s.entities.find(e=>e.id==='daily-a').status='active';
+  assert.deepEqual(titles(),['Write chapter']);
+});
 test('cross project board is deduplicated and uses inherited project',()=>{
  const s=fixture();
  assert.deepEqual(globalBoardItems(s,{projectId:'project-a'}).map(x=>x.id),['card-a']);
