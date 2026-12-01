@@ -61,3 +61,17 @@ test('invalid percentages, dates and records are rejected',()=>{
   s.entities[0].progressPercent=-2;
   assert.throws(()=>validateState(s),/进度/);
 });
+
+test('clearing a manually entered percentage hides it without removing dated notes',()=>{
+  let s=sample();
+  s=saveTaskProgress(s,'entity','day','',fields('2026-11-30','阶段进展',60));
+  s=saveTaskProgress(s,'entity','day','',fields('2026-12-01','新的文字说明'));
+  const day=s.entities.find(x=>x.id==='day');
+  assert.equal(day.progressPercent,null);
+  assert.equal(day.progressEntries.length,2);
+  s=saveTaskProgress(s,'entity','day','',fields('2026-12-01','',75));
+  assert.equal(manualTaskProgress(s.entities.find(x=>x.id==='day')),75);
+  s=saveTaskProgress(s,'entity','day','',fields('2026-12-01',''));
+  assert.equal(manualTaskProgress(s.entities.find(x=>x.id==='day')),null);
+  assert.equal(s.entities.find(x=>x.id==='day').progressEntries.length,3);
+});
