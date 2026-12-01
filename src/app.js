@@ -869,6 +869,12 @@ function dayCompletionPanel(date, { daily, board }) {
   const paused = daily.filter(row => row.status === 'paused');
   const rows = [...completed, ...open, ...paused];
   const labelsForDay = { done: '已完成', open: '未完成', paused: '已暂缓' };
+  const progressToday=progressSummary(state,date,date).records;
+  const progressFor=(kind,id,stepId='')=>progressToday.filter(record=>
+    record.ownerKind===kind&&record.ownerId===id&&(!stepId||record.stepId===stepId))
+    .map(record=>`<div class="calendar-progress"><small>当日进展${record.entry.percent==null?'':' · 手动进度 '+record.entry.percent+'%'}</small>
+    ${record.entry.text?`<p>${esc(record.entry.text)}</p>`:''}${record.entry.nextSteps?`<small>下一步：${esc(record.entry.nextSteps)}</small>`:''}</div>`).join('');
+
   return `<section class="panel calendar-detail" aria-labelledby="calendar-detail-title">
     <div class="panel-head"><h2 id="calendar-detail-title">${esc(date)} 任务完成情况</h2></div>
     <p class="calendar-totals"><strong>已完成 ${completed.length} 项</strong><span>未完成 ${open.length} 项</span>${paused.length ? `<span>已暂缓 ${paused.length} 项</span>` : ''}</p>
@@ -876,10 +882,20 @@ function dayCompletionPanel(date, { daily, board }) {
       ${button(esc(task.title), 'detail', task.id, 'list-link')}
       <span class="badge ${status === 'done' ? 'calendar-done' : ''}">${labelsForDay[status]}</span>
       ${status !== 'done' && completedAt ? `<small>${esc(completedAt)} 完成</small>` : ''}
+      ${progressFor('entity',task.id)}
     </li>`).join('')}</ul>` : empty('当天没有每日任务记录。')}
     ${board.length ? `<section class="calendar-board"><h3>看板卡片</h3>
-      <ul class="calendar-task-list">${board.map(task => `<li><span>${esc(task.title)}</span><span class="badge ${task.completedAt === date ? 'calendar-done' : ''}">${task.completedAt === date ? '已完成' : task.stage === 'done' ? '未完成' : stageLabel(task.stage)}</span></li>`).join('')}</ul>
+      <ul class="calendar-task-list">${board.map(task => `<li><span>${esc(task.title)}</span><span class="badge ${task.completedAt === date ? 'calendar-done' : ''}">${task.completedAt === date ? '已完成' : task.stage === 'done' ? '未完成' : stageLabel(task.stage)}</span>${progressFor('board',task.id)}</li>`).join('')}</ul>
     </section>` : ''}
+    ${progressToday.filter(record=>record.ownerKind==='step'||record.ownerKind==='entity'&&
+      !daily.some(({task})=>task.id===record.ownerId)).length?
+      `<section class="calendar-progress-extra"><h3>其他任务的当日进展</h3>${
+      progressToday.filter(record=>record.ownerKind==='step'||record.ownerKind==='entity'&&
+      !daily.some(({task})=>task.id===record.ownerId)).map(record=>
+      `<div class="timeline"><strong>${esc(record.title)}</strong>
+        <small>${record.entry.percent==null?'':' 手动进度 '+record.entry.percent+'%'}</small>
+        ${record.entry.text?`<p>${esc(record.entry.text)}</p>`:''}
+        ${record.entry.nextSteps?`<p class="section-copy">下一步：${esc(record.entry.nextSteps)}</p>`:''}</div>`).join('')}</section>` : ''}
   </section>`;
 }
 function calendarPage() {
