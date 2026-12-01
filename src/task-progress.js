@@ -61,7 +61,7 @@ export function saveTaskProgress(state,kind,ownerId,stepId,values,entryId='') {
   const entry={id:existing?.id||crypto.randomUUID(),date,text,nextSteps,percent};
   row.progressEntries=existing?records.map(e=>e.id===entryId?entry:e):[...records,entry];
   // A historical edit does not silently change the latest manually reported progress.
-  const latest=[...row.progressEntries].sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id))[0];
+  const latest=[...row.progressEntries].reverse().sort((a,b)=>b.date.localeCompare(a.date))[0];
   row.progressPercent=latest?.percent??null;
   if(kind==='entity'&&row.kind==='project')row.manualProgress=row.progressPercent??'';
   validateProgressFields(row);
@@ -73,7 +73,7 @@ export function deleteTaskProgress(state,kind,ownerId,stepId,entryId) {
   const row=kind==='step'?owner?.steps?.find(s=>s.id===stepId):owner;
   if(!row || !(row.progressEntries||[]).some(e=>e.id===entryId))throw Error('进展记录不存在。');
   row.progressEntries=row.progressEntries.filter(e=>e.id!==entryId);
-  const latest=[...row.progressEntries].sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id))[0];
+  const latest=[...row.progressEntries].reverse().sort((a,b)=>b.date.localeCompare(a.date))[0];
   row.progressPercent=latest?.percent??null;
   if(kind==='entity'&&row.kind==='project')row.manualProgress=row.progressPercent??'';
   return next;
