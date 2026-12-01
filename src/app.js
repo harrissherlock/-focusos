@@ -359,7 +359,7 @@ function dashboardWidget(id,limit=5){
  }
  if(id==='projects'){
   return `<section class="panel wb-panel">${heading('项目进度',`${all.length} 个进行中的项目`,action('全部项目','nav','project'))}
-  ${entries.length?entries.map(e=>{const completed=progress(state,e).percent;return `<div class="wb-project-row"><div class="wb-project-line">${button(esc(e.title),'detail',e.id,'wb-row-title')}<span>${completed}%</span></div><progress value="${completed}" max="100"></progress></div>`;}).join(''):emptyText('还没有正在进行的项目。')}</section>`;
+  ${entries.length?entries.map(e=>{const completed=manualTaskProgress(e);return `<div class="wb-project-row"><div class="wb-project-line">${button(esc(e.title),'detail',e.id,'wb-row-title')}${completed===null?'':`<span>${completed}%</span>`}</div>${completed===null?'':`<progress value="${completed}" max="100"></progress>`}</div>`;}).join(''):emptyText('还没有正在进行的项目。')}</section>`;
  }
  if(id==='week'){
   return `<section class="panel wb-panel">${heading('本周计划','',action('查看规划','nav','week'))}
@@ -2376,6 +2376,7 @@ form.addEventListener('submit', async event => {
       if(!save(next))throw Error(storageError);
       dialog.close();render();toast('截止日期与提醒已保存');return;
     }
+    if(mode==='progress-history'){dialog.close();return;}
     if(mode==='task-progress'){
       const [kind,ownerId,stepId='',entryId='']=editing.split('|');
       const next=saveTaskProgress(state,kind,ownerId,stepId,data,entryId);
