@@ -1593,12 +1593,13 @@ function editEntity(kind, id = '', parentId = '', inboxId = '', projectIdOverrid
   const linked = incoming && entity(incoming.entityId);
   const originalLink = incoming && !old ? inboxConversionLink(state, inboxId, kind) : {};
   const item = old || { kind, title: incoming?.title || '', parentId: originalLink.parentId || parentId,
-    projectId: originalLink.projectId || '', sourceEntityId: originalLink.sourceEntityId || '',
+    projectId: projectIdOverride || originalLink.projectId || '', projectStepId: projectStepIdOverride || '', sourceEntityId: originalLink.sourceEntityId || '',
     sourceStepId: originalLink.sourceStepId || '', notes: incoming?.notes || '', period: period(kind, viewPeriod || dateKey()), priority: '一般', category: incoming?.category || '' };
   const parentKind = kinds[kinds.indexOf(item.kind) - 1];
   const projects = state.entities.filter(e => e.kind === 'project' && (!e.archived || e.id === item.projectId));
   newProjectDraft = item.kind === 'project' && !old ? { parent: null, choosing: false, saving: false } : null;
-  openForm(`${old ? '编辑' : '新建'}${labels[item.kind]}`, `${field('标题', 'title', item.title, 'text', true)}${categoryEditorFields(item.category || '')}${item.kind === 'project' && !old ? projectCreationFields() : ''}<input type="hidden" name="kind" value="${item.kind}"><input type="hidden" name="inboxId" value="${inboxId}"><input type="hidden" name="sourceEntityId" value="${esc(item.sourceEntityId || '')}"><input type="hidden" name="sourceStepId" value="${esc(item.sourceStepId || '')}">${linked ? `<p class="section-copy">原收集记录关联：${esc(associationLabel(incoming))}。来源关联会保留，可根据需要调整下方规划归属。</p>` : ''}${item.kind !== 'project' ? `<label>关联项目（可选）<select name="projectId">${option('', '继承上级项目或暂不关联', item.projectId || '')}${projects.map(p => option(p.id, p.title, item.projectId || '')).join('')}</select></label>` : ''}${parentKind ? `<label>关联${labels[parentKind]}（可选）<select name="parentId">${option('', '独立事项', item.parentId)}${state.entities.filter(e => e.kind === parentKind && !e.archived).map(e => option(e.id, `${e.title}${e.status === 'paused' ? '（已暂缓）' : ''}`, item.parentId)).join('')}</select></label>` : ''}${item.kind === 'month' ? field('所属月份', 'month', item.period.slice(0, 7), 'month', true) : item.kind === 'week' ? field('所属周（选择该周任意日期）', 'period', item.period, 'date', true) : item.kind === 'day' ? field('任务日期', 'period', item.period, 'date', true) : ''}<label>规划与说明<textarea name="notes" rows="5">${esc(item.notes)}</textarea></label><div class="form-row"><label>优先级<select name="priority">${['重要', '一般', '随手'].map(v => option(v, v, item.priority)).join('')}</select></label>${field('截止日期（可选）', 'deadline', item.deadline || '', 'date')}</div>${reminderEditor([...(item.reminders||[]),...(item.remindAt?[item.remindAt]:[])])}${item.kind === 'project' ? `${old ? field('本地目录路径（用于复制，可选）', 'folderPath', item.folderPath || '') : ''}<label>进度计算<select name="progressMode">${option('auto', '里程碑或下级事项', item.manualProgress !== '' && item.manualProgress != null ? 'manual' : 'auto')}${option('manual', '手动设置', item.manualProgress !== '' && item.manualProgress != null ? 'manual' : 'auto')}</select></label><label>手动进度（0–100）<input name="manualProgress" type="number" min="0" max="100" value="${item.manualProgress || 0}"></label>` : ''}`, 'entity', id);
+  openForm(`${old ? '编辑' : '新建'}${labels[item.kind]}`, `${field('标题', 'title', item.title, 'text', true)}${categoryEditorFields(item.category || '')}${item.kind === 'project' && !old ? projectCreationFields() : ''}<input type="hidden" name="kind" value="${item.kind}"><input type="hidden" name="inboxId" value="${inboxId}"><input type="hidden" name="sourceEntityId" value="${esc(item.sourceEntityId || '')}"><input type="hidden" name="sourceStepId" value="${esc(item.sourceStepId || '')}">${linked ? `<p class="section-copy">原收集记录关联：${esc(associationLabel(incoming))}。来源关联会保留，可根据需要调整下方规划归属。</p>` : ''}${item.kind !== 'project' ? `<label>关联项目（可选）<select name="projectId">${option('', '继承上级项目或暂不关联', item.projectId || '')}${projects.map(p => option(p.id, p.title, item.projectId || '')).join('')}</select></label>` : ''}${parentKind ? `<label>关联${labels[parentKind]}（可选）<select name="parentId">${option('', '独立事项', item.parentId)}${state.entities.filter(e => e.kind === parentKind && !e.archived).map(e => option(e.id, `${e.title}${e.status === 'paused' ? '（已暂缓）' : ''}`, item.parentId)).join('')}</select></label>` : ''}${item.kind !== 'project' ? projectStepSelect(item.projectStepId||'') : ''}${item.kind === 'month' ? field('所属月份', 'month', item.period.slice(0, 7), 'month', true) : item.kind === 'week' ? field('所属周（选择该周任意日期）', 'period', item.period, 'date', true) : item.kind === 'day' ? field('任务日期', 'period', item.period, 'date', true) : ''}<label>规划与说明<textarea name="notes" rows="5">${esc(item.notes)}</textarea></label><div class="form-row"><label>优先级<select name="priority">${['重要', '一般', '随手'].map(v => option(v, v, item.priority)).join('')}</select></label>${field('截止日期（可选）', 'deadline', item.deadline || '', 'date')}</div>${reminderEditor([...(item.reminders||[]),...(item.remindAt?[item.remindAt]:[])])}${item.kind === 'project' ? `${old ? field('本地目录路径（用于复制，可选）', 'folderPath', item.folderPath || '') : ''}<label>手动进度（可选）<input name="manualProgress" type="number" min="0" max="100" step="0.1" placeholder="留空不显示" value="${esc(manualTaskProgress(item)??'')}"></label>` : ''}`, 'entity', id);
+  refreshProjectStepSelect();
 }
 function pauseForm(id) {
   const e = entity(id), list = descendants(state, id).filter(x => x.status === 'active' && !x.archived);
@@ -2386,6 +2387,8 @@ form.addEventListener('click', event => {
 form.addEventListener('change', event => {
   const input = event.target;
   if (mode === 'entity' && input.name === 'projectStorageMode') updateProjectCreationControls();
+  if ((mode==='entity'&&['projectId','parentId'].includes(input.name))||
+      (mode==='board-task'&&['projectId','dailyTaskId'].includes(input.name)))refreshProjectStepSelect();
   if (['capture', 'inspiration'].includes(mode) && input.name === 'entityId') {
     form.elements.stepId.value = '';
     renderAssociationExplorer();
@@ -2528,10 +2531,13 @@ form.addEventListener('submit', async event => {
         return;
       }
       const old = entity(editing);
-      const { projectStorageMode, progressMode, ...record } = data;
+      const { projectStorageMode, ...record } = data;
       record.reminders=values.getAll('reminders').filter(Boolean);
       record.remindAt='';
-      const item = upsert(state, { ...old, ...record, id: editing || uid(), period: data.month ? data.month + '-01' : data.period, manualProgress: progressMode === 'manual' ? Number(data.manualProgress) : '' });
+      const manual=data.kind==='project'?(data.manualProgress===''?null:Number(data.manualProgress)):old?.progressPercent??null;
+      const item = upsert(state, { ...old, ...record, id: editing || uid(),
+        period: data.month ? data.month + '-01' : data.period,
+        ...(data.kind==='project'?{manualProgress:manual??'',progressPercent:manual}:{}) });
       if (data.inboxId) state.inbox = state.inbox.filter(i => i.id !== data.inboxId);
       if (item.kind !== 'day') log(state, item.id, `${old ? '更新' : '创建'}${labels[item.kind]}：${item.title}`, 'plan');
     } else if (mode === 'task-step') {
