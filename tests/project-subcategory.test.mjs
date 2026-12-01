@@ -38,9 +38,9 @@ test('tasks of every planning level and board cards link to an existing project 
   assert.equal(s.boardTasks[0].projectStepId,leaf);
   assert.equal(validateState(s).boardTasks.length,1);
   assert.throws(()=>upsert(s,{id:'invalid',kind:'day',title:'跨项目关联',period:'2026-12-01',
-    projectId:'other',projectStepId:leaf},'2026-12-01'),/项目子分类/);
+    projectId:'other',projectStepId:leaf},'2026-12-01'),/任务子分类/);
   assert.throws(()=>saveBoardTask(s,{id:'invalid-board',title:'错误关联',period:'2026-12-01',
-    projectId:'other',projectStepId:leaf},'2026-12-01'),/项目子分类/);
+    projectId:'other',projectStepId:leaf},'2026-12-01'),/任务子分类/);
 });
 test('project subcategory keeps progress and reminders after editing',()=>{
   let {s,leaf}=setup();
