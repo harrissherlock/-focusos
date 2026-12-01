@@ -463,18 +463,18 @@ try {
     throw Error(error.message+'；页面提示：'+warning);
   }
   const exportedFilename=await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(e=>e.title==='阅读论文').period.slice(0,7)+'.md'");
-  const exportedDay=await evaluate(`(async()=>{const r=await navigator.storage.getDirectory();const d=await(await r.getDirectoryHandle('研究同步')).getDirectoryHandle('Tasks');return(await(await d.getFileHandle(${JSON.stringify(exportedFilename)})).getFile()).text()})()`;
+  const exportedDay=await evaluate(`(async()=>{const r=await navigator.storage.getDirectory();const d=await(await r.getDirectoryHandle('研究同步')).getDirectoryHandle('Tasks');return(await(await d.getFileHandle(${JSON.stringify(exportedFilename)})).getFile()).text()})()`);
   assert.ok(exportedDay.includes('阅读论文')&&exportedDay.includes('<!-- focusos-id:'),'每日任务未正确导出。');
-  const exportedMonth=await evaluate(`(async()=>{const r=await navigator.storage.getDirectory();const d=await(await r.getDirectoryHandle('研究同步')).getDirectoryHandle('Tasks');return(await(await d.getFileHandle(${JSON.stringify(exportedFilename)})).getFile()).text()})()`;
+  const exportedMonth=await evaluate(`(async()=>{const r=await navigator.storage.getDirectory();const d=await(await r.getDirectoryHandle('研究同步')).getDirectoryHandle('Tasks');return(await(await d.getFileHandle(${JSON.stringify(exportedFilename)})).getFile()).text()})()`);
   assert.ok(exportedMonth.includes('数据标注调研')&&exportedMonth.includes('标注软件比较'),'多级任务环节未导出。');
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.obsidian-export.v1')).relativePath"),'研究同步/Tasks');
   await capture('obsidian-task-sync');
 
   // A manually changed generated note must remain untouched.
-  await evaluate(`(async()=>{const r=await navigator.storage.getDirectory();const d=await(await r.getDirectoryHandle('研究同步')).getDirectoryHandle('Tasks');const f=await d.getFileHandle(${JSON.stringify(exportedFilename)});const old=await(await f.getFile()).text();const w=await f.createWritable();await w.write(old+'手动添加的内容');await w.close();})()`;
+  await evaluate(`(async()=>{const r=await navigator.storage.getDirectory();const d=await(await r.getDirectoryHandle('研究同步')).getDirectoryHandle('Tasks');const f=await d.getFileHandle(${JSON.stringify(exportedFilename)});const old=await(await f.getFile()).text();const w=await f.createWritable();await w.write(old+'手动添加的内容');await w.close();})()`);
   await evaluate("document.querySelector('[data-action=\"obsidian-sync-now\"]').click()");
   await until(()=>evaluate("document.querySelector('.warning[role=\"alert\"]')?.textContent.includes('手动修改')"),'外部修改文件后没有阻止覆盖。',15000);
-  const protectedText=await evaluate(`(async()=>{const r=await navigator.storage.getDirectory();const d=await(await r.getDirectoryHandle('研究同步')).getDirectoryHandle('Tasks');return(await(await d.getFileHandle(${JSON.stringify(exportedFilename)})).getFile()).text()})()`;
+  const protectedText=await evaluate(`(async()=>{const r=await navigator.storage.getDirectory();const d=await(await r.getDirectoryHandle('研究同步')).getDirectoryHandle('Tasks');return(await(await d.getFileHandle(${JSON.stringify(exportedFilename)})).getFile()).text()})()`);
   assert.ok(protectedText.endsWith('手动添加的内容'),'同步覆盖了用户手动修改的笔记。');
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
   assert.ok(await evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth")<=4,'Obsidian 设置页移动端出现水平溢出。');
