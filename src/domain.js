@@ -1,4 +1,4 @@
-import { validateProgressFields } from './task-progress.js';
+import { validateProgressFields, progressSummary } from './task-progress.js';
 
 export const defaultCategories = ['生活', '科研', '工作', '学习', '其他'];
 export const unclassifiedCategory = '未分类';
@@ -873,9 +873,10 @@ export function reviewOverview(s, kind, date = dateKey()) {
   });
   const overdue = s.entities.filter(e => !e.archived && e.status === 'active' && e.kind === 'day' && (e.rollovers || 0) >= 3);
   const review = (s.periodReviews || []).find(r => r.kind === kind && r.period === start) || null;
-  return { kind, start, end, completed, boardCompleted, rollovers, paused, pending, overdue, review };
+  const taskProgress = progressSummary(s,start,end);
+  return { kind, start, end, completed, boardCompleted, rollovers, paused, pending, overdue, taskProgress, review };
 }
-export function reviewDraft({ completed, boardCompleted, rollovers, paused, pending }) {
+export function reviewDraft({ completed, boardCompleted, rollovers, paused, pending, taskProgress }) {
   const examples = (items, label) => {
     if (!items.length) return '';
     const titles = items.slice(0, 5).map(item => item.title.replace(/\s+/g, ' ').trim());
@@ -885,7 +886,11 @@ export function reviewDraft({ completed, boardCompleted, rollovers, paused, pend
   const summary = [
     `本期完成 ${completed.length} 项事项，另有 ${boardCompleted.length} 张看板卡片完成。`,
     examples(completed, '已完成事项'),
-    examples(boardCompleted, '已完成看板卡片')
+    examples(boardCompleted, '已完成看板卡片'),
+    taskProgress?.taskCount ? `本期有 ${taskProgress.taskCount} 项任务记录了执行进展。` : '',
+    ...(taskProgress?.records||[]).slice().sort((a,b)=>b.entry.date.localeCompare(a.entry.date))
+      .slice(0,8).map(record=>`${record.entry.date} · ${record.title}：${record.entry.text||record.entry.nextSteps||'已更新进度'}`)
+
   ].filter(Boolean).join('\n');
   const challenges = [
     `本期有 ${rollovers.length} 项事项顺延，${paused.length} 项事项移入待办库。`,
