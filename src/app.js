@@ -2281,6 +2281,19 @@ app.addEventListener('click', async event => {
 });
 form.addEventListener('click', event => {
   const action = event.target.closest('[data-action]')?.dataset.action;
+  if(mode==='progress-history'&&action==='progress-edit'){
+    const [kind,ownerId,stepId,entryId]=event.target.closest('[data-action]').dataset.id.split('|');
+    taskProgressForm([kind,ownerId,stepId].join('|'),entryId);
+    return;
+  }
+  if(mode==='progress-history'&&action==='progress-delete'){
+    const [kind,ownerId,stepId,entryId]=event.target.closest('[data-action]').dataset.id.split('|');
+    confirm('删除进展记录','确定删除这条任务进展记录吗？',()=>{
+      if(!save(deleteTaskProgress(state,kind,ownerId,stepId,entryId)))throw Error(storageError);
+      render();
+    },'删除记录');
+    return;
+  }
   if(mode==='template-picker'&&action==='experiment-template-use'){
     const [templateId,projectId='']=event.target.closest('[data-action]').dataset.id.split('|');
     dialog.close();experimentForm('',projectId,templateId==='blank'?'':templateId);
@@ -2382,7 +2395,7 @@ form.addEventListener('submit', async event => {
       if(!save(next))throw Error(storageError);
       dialog.close();render();toast('截止日期与提醒已保存');return;
     }
-    if(mode==='progress-history'){dialog.close();return;}
+    if(mode==='progress-history'){historyContext=null;dialog.close();return;}
     if(mode==='task-progress'){
       const [kind,ownerId,stepId='',entryId='']=editing.split('|');
       const next=saveTaskProgress(state,kind,ownerId,stepId,data,entryId);
