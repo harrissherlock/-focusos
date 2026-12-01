@@ -504,6 +504,7 @@ try {
   assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.id==='${progressId}')?.status`),'active');
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"home\"]').click()");
   assert.equal(await evaluate(`!!document.querySelector('[data-dashboard-widget="recent"] [data-action="detail"][data-id="${progressId}"]')`),true);
+  assert.equal(await evaluate(`!!document.querySelector('[data-dashboard-widget="recent"] [data-action="detail"][data-id="${projectId}"]')`),false);
 
   // Obsidian sync starts enabled and exports planning tasks into monthly notes.
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"obsidian-sync\"]').click()");
