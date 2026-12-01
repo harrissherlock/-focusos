@@ -134,3 +134,20 @@ test('Obsidian monthly and board notes contain dated progress without an estimat
   assert.doesNotMatch(docs.get('2026-11.md'),/整体进度/);
   assert.match(docs.get('看板任务.md'),/进展 2026-11-30 · 整体进度 45% · 模型评估/);
 });
+
+test('Obsidian export includes linked project subcategories, notes and step progress',()=>{
+  let state=sample();
+  state=saveTaskStep(state,'p',{title:'数据处理',notes:'数据清洗与初步分析'});
+  const stepId=state.entities.find(e=>e.id==='p').steps[0].id;
+  const daily=state.entities.find(e=>e.id==='d');
+  upsert(state,{...daily,projectStepId:stepId},'2026-11-30');
+  state=saveBoardTask(state,{id:'b',projectId:'p',projectStepId:stepId},'2026-11-30');
+  state=saveTaskProgress(state,'step','p',stepId,{date:'2026-11-30',
+    text:'完成数据清洗',nextSteps:'进行质量检查',percent:''});
+  const docs=obsidianTaskDocuments(state);
+  assert.match(docs.get('项目任务.md'),/数据处理/);
+  assert.match(docs.get('项目任务.md'),/数据清洗与初步分析/);
+  assert.match(docs.get('项目任务.md'),/完成数据清洗/);
+  assert.match(docs.get('2026-11.md'),/项目子分类: 数据处理/);
+  assert.match(docs.get('看板任务.md'),/项目子分类: 数据处理/);
+});
