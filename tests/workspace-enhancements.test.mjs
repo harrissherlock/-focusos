@@ -46,7 +46,8 @@ test('recent dashboard work displays only unfinished tasks and excludes projects
   assert.ok(titles().includes('Write chapter'));
   assert.ok(!titles().includes('Research'));
   assert.ok(!titles().includes('Software'));
-  assert.ok(!titles().includes('Monthly')===false);
+  assert.ok(titles().includes('Monthly'));
+  assert.ok(titles().includes('Weekly'));
   assert.ok(titles().includes('Fix chart'));
   assert.ok(titles().includes('Verify model'));
   assert.ok(!titles().includes('Idea'));
