@@ -383,6 +383,7 @@ try {
   await evaluate("document.querySelector('#edit-form select[name=\"parentCategory\"]').value='科研';document.querySelector('#edit-form input[name=\"name\"]').value='论文研究';document.querySelector('#edit-form').requestSubmit()");
   await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.categories.includes('科研/论文研究')"),'二级分类未保存。');
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"day\"]').click()");
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('.daily-view-switch [data-action=\"daily-layout\"]')].map(b=>b.textContent.trim())"),['每日任务','看板任务']);
   await evaluate("document.querySelector('[data-action=\"daily-layout\"][data-id=\"list\"]').click()");
   assert.equal(await evaluate("!!document.querySelector('[data-daily-category=\"科研\"]')"),true);
   assert.equal(await evaluate("document.querySelector('[data-daily-category=\"科研\"]').textContent.includes('尝试新的实验')"),true);
