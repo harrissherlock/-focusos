@@ -399,8 +399,8 @@ function dashboardWidget(id,limit=5){
   ${entries.length?entries.map(n=>`<div class="wb-mini-row"><div><strong>${esc(n.title)}</strong><small>${esc(n.detail)} · ${esc(n.date)}</small></div></div>`).join(''):emptyText('当前没有到期通知。')}</section>`;
  }
  if(id==='recent'){
-  return `<section class="panel wb-panel">${heading('继续上次工作','最近访问的事项')}
-  ${entries.length?entries.map(x=>`<div class="wb-mini-row">${button(esc(x.record.title),x.kind==='entities'?'detail':x.kind==='boardTasks'?'board-edit':'idea-edit',x.id,'wb-row-title')}</div>`).join(''):emptyText('打开项目或任务后会显示最近记录。')}</section>`;
+  return `<section class="panel wb-panel">${heading('继续上次工作','最近访问的未完成项目与任务')}
+  ${entries.length?entries.map(x=>`<div class="wb-mini-row">${button(esc(x.record.title),x.kind==='entities'?'detail':x.kind==='boardTasks'?'board-edit':'idea-edit',x.id,'wb-row-title')}</div>`).join(''):emptyText('最近没有访问过需要继续处理的项目或任务。')}</section>`;
  }
  return '';
 }
