@@ -994,12 +994,13 @@ function reviewPage() {
   const draft = stored || reviewDraft(r);
   const editLabel = stored ? '编辑复盘' : '编辑复盘初稿';
   const historical = (state.periodReviews || []).filter(x => x.kind === reviewKind).sort((a, b) => b.period.localeCompare(a.period)).slice(0, 6);
+  const achieved=progressSummary(state,r.start,r.end);
   const heading = reviewKind === 'week' ? titlePeriod('week', r.start) : r.start.slice(0, 7);
   return '<div class="page-heading"><div><h2>统计与复盘</h2><p>根据所选周期的任务记录生成复盘。</p></div></div>' +
     '<div class="tool-actions">' + button('周度复盘', 'review-kind', 'week', reviewKind === 'week' ? 'pill' : 'text-button') + button('月度复盘', 'review-kind', 'month', reviewKind === 'month' ? 'pill' : 'text-button') + '</div>' +
     '<label class="date-control">查看周期<input id="review-period" type="' + (reviewKind === 'week' ? 'date' : 'month') + '" value="' + (reviewKind === 'week' ? r.start : r.start.slice(0, 7)) + '"></label>' +
     '<h3>' + esc(heading) + '</h3>' +
-    '<div class="summary">' + [['完成事项',r.completed.length], ['本期顺延事项',r.rollovers.length], ['本期暂缓事项',r.paused.length], ['长期积压提醒',r.overdue.length]].map(([label, value]) => '<div class="summary-card"><b>' + value + '</b><p>' + label + '</p></div>').join('') + '</div>' +
+    '<div class="summary">' + [['完成事项',r.completed.length], ['本期顺延事项',r.rollovers.length], ['本期暂缓事项',r.paused.length], ['长期积压提醒',r.overdue.length],['本期有进展的任务',achieved.taskCount]].map(([label, value]) => '<div class="summary-card"><b>' + value + '</b><p>' + label + '</p></div>').join('') + '</div>' +
     '<section class="panel"><div class="panel-head"><h2>' + (stored ? '本期复盘记录' : '自动生成的复盘初稿') + '</h2>' + '<div class="tool-actions">' + button(editLabel, 'review-edit', '', 'pill') + button('用 AI 生成复盘', 'assistant-open-review') + '</div></div>' +
     `<h3>完成情况</h3><p class="long-text">${esc(draft.summary || '—')}</p>
     <h3>问题与改进</h3><p class="long-text">${esc(draft.challenges || '—')}</p>
@@ -1007,6 +1008,7 @@ function reviewPage() {
     (stored ? '<small>更新于 ' + esc(new Date(stored.updatedAt).toLocaleString('zh-CN')) + '</small>' : '') + '</section>' +
     '<div class="two-columns"><section class="panel"><h2>已完成事项</h2>' + (r.completed.map(e => button(esc(e.title) + ' · ' + esc(e.completedAt), 'detail', e.id, 'list-link')).join('') + r.boardCompleted.map(task => `<p class="section-copy">看板卡片 · ${esc(task.title)} · ${esc(task.completedAt)}</p>`).join('') || empty('本期暂无完成事项。')) + '</section>' +
     '<section class="panel"><h2>本期顺延及暂缓</h2>' + (r.rollovers.map(e => button('顺延：' + esc(e.title), 'detail', e.id, 'list-link')).join('') + r.paused.map(e => button('暂缓：' + esc(e.title), 'detail', e.id, 'list-link')).join('') || empty('本期没有顺延或暂缓事项。')) + '</section></div>' +
+    '<section class="panel"><h2>本期任务进展</h2>' + (achieved.records.slice().sort((a,b)=>b.entry.date.localeCompare(a.entry.date)).map(x=>'<div class="timeline"><small>'+esc(x.entry.date)+' · '+esc(x.title)+'</small>'+(x.entry.percent==null?'':'<small> · '+x.entry.percent+'%</small>')+(x.entry.text?'<p>'+esc(x.entry.text)+'</p>':'')+(x.entry.nextSteps?'<p class="section-copy">下一步：'+esc(x.entry.nextSteps)+'</p>':'')+'</div>').join('')||empty('本期尚无任务进展记录。'))+'</section>' +
     '<section class="panel"><h2>长期积压提醒</h2><p class="section-copy">连续顺延达到三个周期的未完成每日任务。</p>' +
     (r.overdue.map(e => button(esc(e.title) + ' · 已顺延 ' + e.rollovers + ' 次', 'detail', e.id, 'list-link')).join('') || empty('没有需要提醒的长期积压任务。')) + '</section>' +
     '<section class="panel"><h2>项目进展</h2>' + (state.entities.filter(e => e.kind === 'project' && !e.archived).map(e => { const p = progress(state, e); return '<div class="review-project">' + button(esc(e.title), 'detail', e.id) + (manualTaskProgress(e)===null?'':('<progress max="100" value="'+manualTaskProgress(e)+'"></progress><b>'+manualTaskProgress(e)+'%</b>'))+'</div>'; }).join('') || empty('建立项目后，可以在这里查看整体进展。')) + '</section>' +
