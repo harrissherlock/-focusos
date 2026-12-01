@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyState, upsert, saveTaskStep, saveBoardTask } from '../src/domain.js';
 import { obsidianTaskDocuments, obsidianSyncSettings, writeObsidianTasks } from '../src/obsidian-export.js';
+import { saveTaskProgress } from '../src/task-progress.js';
 
 class MockFile {
   constructor(name) { this.kind='file'; this.name=name; this.data=''; }
@@ -122,4 +123,14 @@ test('edited obsolete generated files block synchronization without changes',asy
   await assert.rejects(writeObsidianTasks(vault,config,sample()),/手动修改/);
   assert.equal((await folder.getFileHandle('2026-11.md')).data,before);
   assert.equal((await folder.getFileHandle('月度任务.md')).data,'私人内容');
+});
+
+test('Obsidian monthly and board notes contain dated progress without an estimated percentage',()=>{
+  let s=sample();
+  s=saveTaskProgress(s,'entity','d','',{date:'2026-11-30',text:'完成五十轮训练',nextSteps:'继续训练',percent:''});
+  s=saveTaskProgress(s,'board','b','',{date:'2026-11-30',text:'模型评估',nextSteps:'',percent:45});
+  const docs=obsidianTaskDocuments(s);
+  assert.match(docs.get('2026-11.md'),/进展 2026-11-30 · 完成五十轮训练 · 下一步 继续训练/);
+  assert.doesNotMatch(docs.get('2026-11.md'),/整体进度/);
+  assert.match(docs.get('看板任务.md'),/进展 2026-11-30 · 整体进度 45% · 模型评估/);
 });
