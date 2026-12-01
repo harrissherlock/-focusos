@@ -11,6 +11,7 @@ import { projectTimeline, saveExperiment, saveDeadlineReminders, scheduledRemind
 import { operationJournal } from './operation-history.js';
 import { defaultExperimentTemplates, customExperimentTemplates, templateById, saveCustomTemplate, deleteCustomTemplate, experimentFromTemplate } from './experiment-templates.js';
 import { obsidianTaskDocuments, obsidianSyncSettings, writeObsidianTasks } from './obsidian-export.js';
+import { manualTaskProgress, saveTaskProgress, deleteTaskProgress, progressSummary } from './task-progress.js';
 const KEY = 'focusos.v2';
 let state = emptyState(), loadError = '', storageError = '', lastSaved = '';
 try { const raw = localStorage.getItem(KEY); state = raw ? validateState(JSON.parse(raw)) : migrate(JSON.parse(localStorage.getItem('focusos.v1') || 'null')); }
@@ -184,7 +185,7 @@ function taskPhaseTree(owner, parentId = '') {
        <div class="task-phase-row">
          <label class="inline-check"><input type="checkbox" data-step="${esc(step.id)}" data-owner="${esc(owner.id)}" aria-label="完成环节 ${esc(step.title)}" ${step.done ? 'checked' : ''}><span>▣ ${esc(step.title)}${step.deadline?' · 截止 '+esc(step.deadline):''}${step.reminders?.length?' · '+step.reminders.length+' 次提醒':''}</span></label>
          <div class="tool-actions">
-           ${button('截止日期与提醒', 'reminder-settings', 'step|' + owner.id + '|' + step.id)}${button('＋ 下级环节', 'task-step-child', owner.id + '|' + step.id)}
+           ${enteredProgress(step)}${button('记录进展','progress-add','step|'+owner.id+'|'+step.id)}${button('进展历史','progress-history','step|'+owner.id+'|'+step.id)}${button('截止日期与提醒', 'reminder-settings', 'step|' + owner.id + '|' + step.id)}${button('＋ 下级环节', 'task-step-child', owner.id + '|' + step.id)}
            ${button('编辑', 'task-step-edit', owner.id + '|' + step.id)}
            ${button('删除', 'task-step-delete', owner.id + '|' + step.id, 'text-button danger-button')}
          </div>
@@ -276,11 +277,48 @@ function stageLabel(stage) {
 function itemStatus(e) {
   return statusText[e.status];
 }
+function enteredProgress(row) {
+  const value=manualTaskProgress(row);
+  return value===null?'':`<div class="progress-info"><span>手动记录的整体进度</span><b>${value}%</b></div><progress max="100" value="${value}"></progress>`;
+}
+function datedProgressRows(row,kind,ownerId,stepId='') {
+  const records=[...(row?.progressEntries||[])].sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
+  return records.map(entry=>`<div class="timeline">
+    <small>${esc(entry.date)}${entry.percent!==null&&entry.percent!==undefined?' · 手动进度 '+entry.percent+'%':''}</small>
+    ${entry.text?`<p class="long-text">${esc(entry.text)}</p>`:''}
+    ${entry.nextSteps?`<p class="section-copy">下一步：${esc(entry.nextSteps)}</p>`:''}
+    <div class="tool-actions">${button('编辑','progress-edit',[kind,ownerId,stepId,entry.id].join('|'))}
+    ${button('删除','progress-delete',[kind,ownerId,stepId,entry.id].join('|'),'text-button danger-button')}</div>
+  </div>`).join('')||empty('尚未记录进展。');
+}
+function taskProgressPanel(row,kind,ownerId,stepId='') {
+  return `<section class="panel"><div class="panel-head"><h2>任务进展记录</h2>
+    ${button('＋ 记录进展','progress-add',[kind,ownerId,stepId].join('|'),'pill')}</div>
+    ${enteredProgress(row)}${datedProgressRows(row,kind,ownerId,stepId)}</section>`;
+}
+function taskProgressForm(encoded,entryId='') {
+  const [kind,ownerId,stepId='']=encoded.split('|');
+  const owner=kind==='board'?state.boardTasks.find(x=>x.id===ownerId):entity(ownerId);
+  const row=kind==='step'?owner?.steps?.find(x=>x.id===stepId):owner;
+  if(!row)throw Error('任务不存在。');
+  const entry=(row.progressEntries||[]).find(x=>x.id===entryId);
+  const value=entry?(entry.percent??''):(manualTaskProgress(row)??'');
+  openForm(entry?'编辑任务进展':'记录任务进展',
+    `<p class="section-copy">${esc(row.title)} · 可仅填写文字进展，百分比完全由你手动设置。</p>
+    ${field('记录日期','date',entry?.date||dateKey(),'date',true)}
+    <label>本次完成的工作<textarea name="text" rows="4" maxlength="5000">${esc(entry?.text||'')}</textarea></label>
+    <label>下一步计划（可选）<textarea name="nextSteps" rows="3" maxlength="3000">${esc(entry?.nextSteps||'')}</textarea></label>
+    <label>任务整体进度（可选，留空则不显示进度）
+      <input type="number" name="percent" min="0" max="100" step="0.1" value="${esc(value)}" placeholder="不填写百分比">
+    </label>
+    <p class="section-copy">保存进展不会更改任务的完成状态，未完成任务仍按原有规则顺延。</p>`,
+    'task-progress',[kind,ownerId,stepId,entryId].join('|'),'保存进展');
+}
 function card(e, selecting = false) {
   const p = progress(state, e), parent = entity(e.parentId), project = projectOf(state, e);
   return `<article class="work-card ${e.status === 'done' ? 'done' : ''}"><div class="work-card-head ${e.kind}">${selecting
     ? `<input class="check" type="checkbox" data-bulk-id="${e.id}" aria-label="选择 ${esc(e.title)}" ${bulkSelected.has(e.id) ? 'checked' : ''}>`
-    : `<input class="check" type="checkbox" data-done="${e.id}" aria-label="完成 ${esc(e.title)}" title="${e.status === 'done' ? '取消完成' : '标记完成'}" ${e.status === 'done' ? 'checked' : ''} ${e.archived || e.status === 'paused' ? 'disabled' : ''}>`}<button class="task-title" data-action="detail" data-id="${e.id}">${esc(e.title)}</button><span class="status">${e.archived ? '已归档' : itemStatus(e)}</span></div><div class="work-body">${parent ? `<div class="breadcrumbs">${esc(labels[parent.kind])}：${esc(parent.title)}${parent.status === 'paused' ? '（已暂缓）' : ''}</div>` : ''}${e.notes ? `<p class="task-note">${esc(e.notes).slice(0, 350)}</p>` : ''}<div class="card-tags"><span>${esc(e.priority || '一般')}</span>${e.kind !== 'project' ? `<span>${esc(titlePeriod(e.kind, e.period))}</span>` : ''}${categoryOf(state, e) !== unclassifiedCategory ? `<span class="category-tag">${esc(categoryOf(state, e).replaceAll('/', ' / '))}</span>` : ''}${e.rollovers ? `<span class="carry">已顺延 ${e.rollovers} 个周期</span>` : ''}${e.deadline ? `<span>${e.deadline<dateKey()&&e.status!=='done'?'已逾期 · ':''}截止 ${esc(e.deadline)}</span>` : ''}</div>${e.kind !== 'day' ? `<div class="progress-info"><span>${p.label} · ${p.completed}/${p.total}${p.paused ? ` · 暂缓 ${p.paused}` : ''}</span><b>${p.percent}%</b></div><progress max="100" value="${p.percent}"></progress>` : ''}<div class="card-actions">${button('详情', 'detail', e.id)}${button(e.kind === 'project' ? '删除项目' : '删除任务', 'delete-entity', e.id, 'text-button danger-button')}${!e.archived ? button('编辑', 'edit', e.id) : ''}${e.status === 'active' && !e.archived ? button('暂缓', 'pause', e.id) : ''}${e.status === 'paused' && !e.archived ? button('重新安排', 'resume', e.id) : ''}${e.kind === 'project' ? button(e.folderName || e.folderPath ? '项目文件夹' : '关联项目文件夹', 'project-folder', e.id) + button(e.archived ? '恢复项目' : '归档', 'archive', e.id) : ''}</div>${project && e.kind !== 'project' ? `<small class="project-name">${esc(project.title)}</small>` : ''}</div></article>`;
+    : `<input class="check" type="checkbox" data-done="${e.id}" aria-label="完成 ${esc(e.title)}" title="${e.status === 'done' ? '取消完成' : '标记完成'}" ${e.status === 'done' ? 'checked' : ''} ${e.archived || e.status === 'paused' ? 'disabled' : ''}>`}<button class="task-title" data-action="detail" data-id="${e.id}">${esc(e.title)}</button><span class="status">${e.archived ? '已归档' : itemStatus(e)}</span></div><div class="work-body">${parent ? `<div class="breadcrumbs">${esc(labels[parent.kind])}：${esc(parent.title)}${parent.status === 'paused' ? '（已暂缓）' : ''}</div>` : ''}${e.notes ? `<p class="task-note">${esc(e.notes).slice(0, 350)}</p>` : ''}<div class="card-tags"><span>${esc(e.priority || '一般')}</span>${e.kind !== 'project' ? `<span>${esc(titlePeriod(e.kind, e.period))}</span>` : ''}${categoryOf(state, e) !== unclassifiedCategory ? `<span class="category-tag">${esc(categoryOf(state, e).replaceAll('/', ' / '))}</span>` : ''}${e.rollovers ? `<span class="carry">已顺延 ${e.rollovers} 个周期</span>` : ''}${e.deadline ? `<span>${e.deadline<dateKey()&&e.status!=='done'?'已逾期 · ':''}截止 ${esc(e.deadline)}</span>` : ''}</div>${enteredProgress(e)}<div class="card-actions">${button('详情', 'detail', e.id)}${button('记录进展','progress-add','entity|'+e.id+'|')}${button(e.kind === 'project' ? '删除项目' : '删除任务', 'delete-entity', e.id, 'text-button danger-button')}${!e.archived ? button('编辑', 'edit', e.id) : ''}${e.status === 'active' && !e.archived ? button('暂缓', 'pause', e.id) : ''}${e.status === 'paused' && !e.archived ? button('重新安排', 'resume', e.id) : ''}${e.kind === 'project' ? button(e.folderName || e.folderPath ? '项目文件夹' : '关联项目文件夹', 'project-folder', e.id) + button(e.archived ? '恢复项目' : '归档', 'archive', e.id) : ''}</div>${project && e.kind !== 'project' ? `<small class="project-name">${esc(project.title)}</small>` : ''}</div></article>`;
 }
 function dashboardWidgetData(id,today=dateKey()){
   const active=state.entities.filter(e=>!e.archived&&e.status==='active');
@@ -565,7 +603,7 @@ function dailyBoardCard(task, canMove, selecting = false) {
       ${task.stage === 'waiting' && task.followUpDate ? `<span>跟进日期 <time datetime="${esc(task.followUpDate)}">${esc(task.followUpDate)}</time></span>` : ''}
       ${task.stage === 'waiting' && task.waitingReason ? `<span>${esc(task.waitingReason)}</span>` : ''}
     </div>
-    ${button('截止日期与提醒','reminder-settings','board|'+task.id)}${button('前置任务','task-dependencies',task.id)}${dependencyBadge(task)}${canMove ? `<select data-daily-stage="${id}" aria-label="更改 ${esc(task.title)} 的看板状态">
+    ${enteredProgress(task)}${(task.progressEntries||[]).length?`<small>已记录 ${task.progressEntries.length} 条进展</small>`:''}${button('记录进展','progress-add','board|'+task.id+'|')}${button('进展历史','progress-history','board|'+task.id+'|')}${button('截止日期与提醒','reminder-settings','board|'+task.id)}${button('前置任务','task-dependencies',task.id)}${dependencyBadge(task)}${canMove ? `<select data-daily-stage="${id}" aria-label="更改 ${esc(task.title)} 的看板状态">
       ${boardColumns.map(([value, label]) => option(value, label, task.stage)).join('')}
     </select>` : `<span class="badge">${stageLabel(task.stage)}</span>`}
   </article>`;
@@ -798,8 +836,8 @@ function detail() {
   const e = entity(selectedEntity); if (!e) { selectedEntity = ''; return overview(); }
   const p = progress(state, e), childKind = kinds[kinds.indexOf(e.kind) + 1];
   const associated = state.links.filter(l => l.entityId === e.id);
-  return `<div class="page-heading"><div><p>${labels[e.kind]}详情</p><h2>${esc(e.title)}</h2></div><div class="tool-actions">${button('返回列表', 'back')}${button('复制事项链接', 'copy-link', e.id)}${button('编辑', 'edit', e.id, 'pill')}${button('截止日期与提醒','reminder-settings','entity|'+e.id)}${button(e.kind === 'project' ? '删除项目' : '删除任务', 'delete-entity', e.id, 'text-button danger-button')}</div></div><div class="two-columns"><section class="panel"><div class="status-line"><span class="badge">${itemStatus(e)}</span>${e.kind !== 'day' || e.steps?.length ? `<b>${p.percent}%</b><span>${p.label}</span>` : ''}</div><p class="section-copy">分类：${esc(categoryOf(state,e).replaceAll('/', ' / '))}</p>${e.deadline?`<p class="section-copy">截止日期：${esc(e.deadline)}</p>`:''}${(e.reminders?.length||e.remindAt)?`<p class="section-copy">已设置 ${new Set([...(e.reminders||[]),e.remindAt].filter(Boolean)).size} 次提醒</p>`:''}${e.obsidianTask && e.notes ? `<div class="markdown">${markdown(e.notes)}</div>` : e.notes || e.kind !== 'day' ? `<p class="long-text">${esc(e.notes || '添加目标、阶段和预期成果，让规划更清晰。')}</p>` : ''}${e.kind !== 'project' ? `<p class="section-copy">当前周期 ${esc(e.period)} · 原始周期 ${esc(e.originalPeriod)} · 顺延 ${e.rollovers || 0} 次</p>` : ''}${entity(e.sourceEntityId) ? `<p class="section-copy">原收集记录关联：${button(esc(associationLabel({entityId: e.sourceEntityId, stepId: e.sourceStepId || ''})), 'detail', e.sourceEntityId)}</p>` : ''}${e.kind === 'project' ? projectFolder(e) : taskSource(e)}<div class="tool-actions">${e.status === 'active' ? button('移入待办库', 'pause', e.id) : e.status === 'paused' ? button('重新安排', 'resume', e.id) : ''}${button(e.archived ? '取消归档' : '归档事项', 'archive', e.id)}</div></section><section class="panel"><div class="panel-head"><h2>关联笔记</h2>${button('＋ 关联', 'link-note', e.id, 'pill')}</div>${associated.map(l => { const n = notes.find(n => n.id === l.noteId); return `<div class="note-association">${button(esc(n?.title || l.path || '关联笔记'), 'note', l.noteId)}<small>${n?.missing ? '文件缺失，请重新关联' : esc(n?.path || l.path || '索引尚未加载')}</small>${button('解除', 'unlink-note', l.id)}</div>`; }).join('') || empty('可关联 Obsidian 中的项目文档。')}</section></div>${e.kind === 'project' ? `<section class="panel"><div class="panel-head"><h2>阶段与里程碑</h2>${button('＋ 里程碑', 'milestone', e.id, 'pill')}</div>${(e.milestones || []).map(m => `<div class="milestone"><input type="checkbox" data-milestone="${m.id}" data-parent="${e.id}" aria-label="完成里程碑 ${esc(m.title)}" ${m.done ? 'checked' : ''}><div><strong>${esc(m.title)}</strong><small>${esc(m.date || '未设置日期')} · 权重 ${m.weight}</small></div>${button('编辑', 'edit-milestone', m.id)}${button('删除', 'delete-milestone', m.id)}</div>`).join('') || empty('为重要阶段设置里程碑，可根据权重计算项目进度。')}</section>` : ''}${`<section class="panel"><div class="panel-head"><div><h2>${e.kind === 'project' ? '项目子分类' : '任务环节'}</h2><p class="section-copy">支持多级目录，每个环节可以继续拆分。</p></div>${button('＋ 添加环节', 'task-step-add', e.id, 'pill')}</div>
-    <div class="task-phase-tree">${taskPhaseTree(e) || empty('尚未添加下级环节。')}</div></section>`}${childKind ? `<section class="panel"><div class="panel-head"><h2>关联${labels[childKind]}</h2>${button('＋ 创建', 'child', e.id, 'pill')}</div><div class="work-grid">${children(state, e.id).map(e => card(e)).join('')}</div>${!children(state, e.id).length ? empty('尚未创建下级事项。') : ''}</section>` : ''}${taskDependencyPanel(e)}${e.kind==='project'?projectTimelinePanel(e)+projectExperimentsPanel(e):''}${e.kind === 'day' ? boardLinksForDaily(e) : progressHistory(e)}<section class="panel"><div class="panel-head"><h2>关联灵感</h2>${button('＋ 记录灵感', 'idea-new', e.id, 'pill')}</div>${inspirationCards(state.inspirations.filter(idea => idea.entityId === e.id)) || empty('暂无关联灵感。')}</section>`;
+  return `<div class="page-heading"><div><p>${labels[e.kind]}详情</p><h2>${esc(e.title)}</h2></div><div class="tool-actions">${button('返回列表', 'back')}${button('复制事项链接', 'copy-link', e.id)}${button('编辑', 'edit', e.id, 'pill')}${button('记录进展','progress-add','entity|'+e.id+'|')}${button('截止日期与提醒','reminder-settings','entity|'+e.id)}${button(e.kind === 'project' ? '删除项目' : '删除任务', 'delete-entity', e.id, 'text-button danger-button')}</div></div><div class="two-columns"><section class="panel"><div class="status-line"><span class="badge">${itemStatus(e)}</span>${manualTaskProgress(e)!==null?`<b>${manualTaskProgress(e)}%</b><span>手动进度</span>`:''}</div><p class="section-copy">分类：${esc(categoryOf(state,e).replaceAll('/', ' / '))}</p>${e.deadline?`<p class="section-copy">截止日期：${esc(e.deadline)}</p>`:''}${(e.reminders?.length||e.remindAt)?`<p class="section-copy">已设置 ${new Set([...(e.reminders||[]),e.remindAt].filter(Boolean)).size} 次提醒</p>`:''}${e.obsidianTask && e.notes ? `<div class="markdown">${markdown(e.notes)}</div>` : e.notes || e.kind !== 'day' ? `<p class="long-text">${esc(e.notes || '添加目标、阶段和预期成果，让规划更清晰。')}</p>` : ''}${e.kind !== 'project' ? `<p class="section-copy">当前周期 ${esc(e.period)} · 原始周期 ${esc(e.originalPeriod)} · 顺延 ${e.rollovers || 0} 次</p>` : ''}${entity(e.sourceEntityId) ? `<p class="section-copy">原收集记录关联：${button(esc(associationLabel({entityId: e.sourceEntityId, stepId: e.sourceStepId || ''})), 'detail', e.sourceEntityId)}</p>` : ''}${e.kind === 'project' ? projectFolder(e) : taskSource(e)}<div class="tool-actions">${e.status === 'active' ? button('移入待办库', 'pause', e.id) : e.status === 'paused' ? button('重新安排', 'resume', e.id) : ''}${button(e.archived ? '取消归档' : '归档事项', 'archive', e.id)}</div></section><section class="panel"><div class="panel-head"><h2>关联笔记</h2>${button('＋ 关联', 'link-note', e.id, 'pill')}</div>${associated.map(l => { const n = notes.find(n => n.id === l.noteId); return `<div class="note-association">${button(esc(n?.title || l.path || '关联笔记'), 'note', l.noteId)}<small>${n?.missing ? '文件缺失，请重新关联' : esc(n?.path || l.path || '索引尚未加载')}</small>${button('解除', 'unlink-note', l.id)}</div>`; }).join('') || empty('可关联 Obsidian 中的项目文档。')}</section></div>${e.kind === 'project' ? `<section class="panel"><div class="panel-head"><h2>阶段与里程碑</h2>${button('＋ 里程碑', 'milestone', e.id, 'pill')}</div>${(e.milestones || []).map(m => `<div class="milestone"><input type="checkbox" data-milestone="${m.id}" data-parent="${e.id}" aria-label="完成里程碑 ${esc(m.title)}" ${m.done ? 'checked' : ''}><div><strong>${esc(m.title)}</strong><small>${esc(m.date || '未设置日期')} · 权重 ${m.weight}</small></div>${button('编辑', 'edit-milestone', m.id)}${button('删除', 'delete-milestone', m.id)}</div>`).join('') || empty('为重要阶段设置里程碑，可根据权重计算项目进度。')}</section>` : ''}${`<section class="panel"><div class="panel-head"><div><h2>${e.kind === 'project' ? '项目子分类' : '任务环节'}</h2><p class="section-copy">支持多级目录，每个环节可以继续拆分。</p></div>${button('＋ 添加环节', 'task-step-add', e.id, 'pill')}</div>
+    <div class="task-phase-tree">${taskPhaseTree(e) || empty('尚未添加下级环节。')}</div></section>`}${childKind ? `<section class="panel"><div class="panel-head"><h2>关联${labels[childKind]}</h2>${button('＋ 创建', 'child', e.id, 'pill')}</div><div class="work-grid">${children(state, e.id).map(e => card(e)).join('')}</div>${!children(state, e.id).length ? empty('尚未创建下级事项。') : ''}</section>` : ''}${taskProgressPanel(e,'entity',e.id)}${taskDependencyPanel(e)}${e.kind==='project'?projectTimelinePanel(e)+projectExperimentsPanel(e):''}${e.kind === 'day' ? boardLinksForDaily(e) : progressHistory(e)}<section class="panel"><div class="panel-head"><h2>关联灵感</h2>${button('＋ 记录灵感', 'idea-new', e.id, 'pill')}</div>${inspirationCards(state.inspirations.filter(idea => idea.entityId === e.id)) || empty('暂无关联灵感。')}</section>`;
 }
 function progressHistory(e) {
   const logs = state.logs.filter(l => l.entityId === e.id || projectOf(state, entity(l.entityId))?.id === e.id).sort((a, b) => b.at.localeCompare(a.at));
@@ -971,7 +1009,7 @@ function reviewPage() {
     '<section class="panel"><h2>本期顺延及暂缓</h2>' + (r.rollovers.map(e => button('顺延：' + esc(e.title), 'detail', e.id, 'list-link')).join('') + r.paused.map(e => button('暂缓：' + esc(e.title), 'detail', e.id, 'list-link')).join('') || empty('本期没有顺延或暂缓事项。')) + '</section></div>' +
     '<section class="panel"><h2>长期积压提醒</h2><p class="section-copy">连续顺延达到三个周期的未完成每日任务。</p>' +
     (r.overdue.map(e => button(esc(e.title) + ' · 已顺延 ' + e.rollovers + ' 次', 'detail', e.id, 'list-link')).join('') || empty('没有需要提醒的长期积压任务。')) + '</section>' +
-    '<section class="panel"><h2>项目进展</h2>' + (state.entities.filter(e => e.kind === 'project' && !e.archived).map(e => { const p = progress(state, e); return '<div class="review-project">' + button(esc(e.title), 'detail', e.id) + '<progress max="100" value="' + p.percent + '"></progress><b>' + p.percent + '%</b></div>'; }).join('') || empty('建立项目后，可以在这里查看整体进展。')) + '</section>' +
+    '<section class="panel"><h2>项目进展</h2>' + (state.entities.filter(e => e.kind === 'project' && !e.archived).map(e => { const p = progress(state, e); return '<div class="review-project">' + button(esc(e.title), 'detail', e.id) + (manualTaskProgress(e)===null?'':('<progress max="100" value="'+manualTaskProgress(e)+'"></progress><b>'+manualTaskProgress(e)+'%</b>'))+'</div>'; }).join('') || empty('建立项目后，可以在这里查看整体进展。')) + '</section>' +
     (historical.length ? '<section class="panel"><h2>历史复盘</h2>' + historical.map(x => button(esc(titlePeriod(x.kind, x.period)), 'review-period', x.kind + '|' + x.period, 'list-link')).join('') + '</section>' : '');
 }
 function reviewForm(suggestion = null, kind = reviewKind, date = viewPeriod) {
@@ -1123,8 +1161,7 @@ function projectTimelinePanel(project) {
   const data=projectTimeline(state,project.id);
   return `<section class="panel project-timeline" aria-label="项目时间线与进度">
     <div class="panel-head"><div><h2>项目时间线与进度</h2><p class="section-copy">按截止日期、里程碑和实验日期展示项目进展</p></div>
-    <strong>${data.percent}%</strong></div>
-    <progress max="100" value="${data.percent}"></progress>
+    ${enteredProgress(project)}</div>
     <div class="timeline-summary">
       <span>关联任务 ${data.tasks} 项</span>
       <span>即将到期 ${data.upcoming} 项</span>
@@ -1136,7 +1173,7 @@ function projectTimelinePanel(project) {
       <time datetime="${esc(item.date)}">${esc(item.date)}</time>
       <div><strong>${esc(item.title)}</strong>
       <small>${esc({project:'项目',task:'任务',step:'任务环节',milestone:'里程碑',experiment:'科研实验'}[item.kind])}
-        ${item.completed?' · 已完成':item.overdue?' · 已逾期':''}${item.progress!=null?' · 进度 '+item.progress+'%':''}</small></div>
+        ${item.completed?' · 已完成':item.overdue?' · 已逾期':''}</small></div>
       ${['task','project'].includes(item.kind)?button('查看','detail',item.id):item.kind==='experiment'?button('查看','experiment-edit',item.id):''}
     </div>`).join('')||empty('可为项目、任务或里程碑设置日期，随后在这里查看时间线。')}
     </div>
@@ -2023,6 +2060,25 @@ app.addEventListener('click', async event => {
       }
     }
     else if (action === 'board-new') boardTaskForm('', id);
+    else if(action==='progress-add')taskProgressForm(id);
+    else if(action==='progress-edit'){
+      const [kind,ownerId,stepId,entryId]=id.split('|');
+      taskProgressForm([kind,ownerId,stepId].join('|'),entryId);
+    }
+    else if(action==='progress-history'){
+      const [kind,ownerId,stepId='']=id.split('|');
+      const owner=kind==='board'?state.boardTasks.find(x=>x.id===ownerId):entity(ownerId);
+      const row=kind==='step'?owner?.steps?.find(x=>x.id===stepId):owner;
+      if(!row)throw Error('任务不存在。');
+      openForm('进展历史：'+row.title,`<div class="progress-history-list">${enteredProgress(row)}${datedProgressRows(row,kind,ownerId,stepId)}</div>`,'progress-history','','关闭');
+    }
+    else if(action==='progress-delete'){
+      const [kind,ownerId,stepId,entryId]=id.split('|');
+      confirm('删除进展记录','确定删除这条任务进展记录吗？',()=>{
+        if(!save(deleteTaskProgress(state,kind,ownerId,stepId,entryId)))throw Error(storageError);
+        render();
+      },'删除记录');
+    }
     else if (action === 'board-edit') { save(recordVisit(state,'boardTasks',id)); boardTaskForm(id); }
     else if (action === 'edit') editEntity(entity(id).kind, id);
     else if (action === 'detail') { save(recordVisit(state,'entities',id)); selectedEntity = id; history.replaceState(null,'','#item='+encodeURIComponent(id)); render(); }
@@ -2317,6 +2373,12 @@ form.addEventListener('submit', async event => {
       const next=saveDeadlineReminders(state,kind,recordId,stepId,{deadline:data.deadline,reminders});
       if(!save(next))throw Error(storageError);
       dialog.close();render();toast('截止日期与提醒已保存');return;
+    }
+    if(mode==='task-progress'){
+      const [kind,ownerId,stepId='',entryId='']=editing.split('|');
+      const next=saveTaskProgress(state,kind,ownerId,stepId,data,entryId);
+      if(!save(next))throw Error(storageError);
+      dialog.close();render();toast('进展记录已保存');return;
     }
     if(mode==='experiment-template'){
       const defaults=Object.fromEntries(['objective','dataset','codeRef','parameters','results','conclusion']
