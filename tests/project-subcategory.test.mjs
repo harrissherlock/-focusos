@@ -6,6 +6,7 @@ import {
   archive, projectOf
 } from '../src/domain.js';
 import { saveTaskProgress, manualTaskProgress } from '../src/task-progress.js';
+import { bulkChange } from '../src/workspace-enhancements.js';
 
 function setup() {
   let s=emptyState();
@@ -95,5 +96,26 @@ test('archiving a project produces readable activity history while preserving as
   archive(s,'p',false);
   assert.equal(s.entities.find(e=>e.id==='p').history.at(-1).action,'unarchive');
   assert.equal(s.entities.find(e=>e.id==='day').projectStepId,leaf);
+  assert.equal(validateState(s).entities.length,3);
+});
+
+test('bulk reassignment clears subcategories from the former project',()=>{
+  let {s,leaf}=setup();
+  upsert(s,{id:'day',kind:'day',title:'模型训练',period:'2026-12-01',
+    projectId:'p',projectStepId:leaf},'2026-12-01');
+  s=bulkChange(s,['day'],{field:'projectId',value:'other'});
+  const day=s.entities.find(e=>e.id==='day');
+  assert.equal(day.projectId,'other');
+  assert.equal(day.projectStepId,'');
+  assert.equal(validateState(s).entities.length,3);
+});
+test('removing an entire category hierarchy unlinks descendants without deleting tasks',()=>{
+  let {s,root,leaf}=setup();
+  upsert(s,{id:'day',kind:'day',title:'模型训练',period:'2026-12-01',
+    projectId:'p',projectStepId:leaf},'2026-12-01');
+  s=removeTaskStep(s,'p',root);
+  assert.equal(s.entities.find(e=>e.id==='day').projectStepId,'');
+  assert.equal(s.entities.find(e=>e.id==='day').title,'模型训练');
+  assert.equal(s.entities.find(e=>e.id==='p').steps.length,0);
   assert.equal(validateState(s).entities.length,3);
 });
