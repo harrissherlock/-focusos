@@ -449,6 +449,33 @@ try {
   await clickAt('[data-action="history-redo"]');
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.some(x=>x.kind==='project'&&x.deadline==='2026-12-18'&&x.reminders?.length===2)"),true);
 
+  // Project subcategories have their own editor, link to new tasks and share the progress timeline.
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"project\"]').click()");
+  await evaluate('document.querySelector('+JSON.stringify('[data-action="detail"][data-id="'+projectId+'"]')+').click()');
+  assert.equal(await evaluate("!!document.querySelector('.panel h2')&&document.body.textContent.includes('项目动态')"),true);
+  assert.equal(await evaluate("document.body.textContent.includes('操作历史与日志')"),false);
+  await evaluate("document.querySelector('[data-action=\"task-step-add\"]').click()");
+  assert.equal(await evaluate("document.querySelector('#editor-title').textContent"),'添加任务子分类');
+  await evaluate("document.querySelector('#edit-form [name=\"title\"]').value='数据分析';document.querySelector('#edit-form [name=\"notes\"]').value='记录数据分析进展';document.querySelector('#edit-form').requestSubmit()");
+  const projectStepId=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(e=>e.kind==='project')?.steps?.find(s=>s.title==='数据分析')?.id"),'项目任务子分类未保存');
+  assert.ok(await evaluate("document.body.textContent.includes('记录数据分析进展')"));
+  await evaluate('document.querySelector('+JSON.stringify('[data-action="project-step-task-new"][data-id="'+projectId+'|'+projectStepId+'"]')+').click()');
+  assert.equal(await evaluate("document.querySelector('#edit-form [name=\"projectId\"]').value"),projectId);
+  assert.equal(await evaluate("document.querySelector('#edit-form [name=\"projectStepId\"]').value"),projectStepId);
+  await evaluate("document.querySelector('#edit-form [name=\"title\"]').value='子分类关联测试任务';document.querySelector('#edit-form').requestSubmit()");
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(e=>e.title==='子分类关联测试任务')?.projectStepId"),projectStepId);
+  assert.ok(await evaluate("document.querySelector('.task-step-linked')?.textContent.includes('子分类关联测试任务')"));
+  await evaluate('document.querySelector('+JSON.stringify('[data-action="progress-add"][data-id="step|'+projectId+'|'+projectStepId+'"]')+').click()');
+  await evaluate("document.querySelector('#edit-form [name=\"text\"]').value='已经完成第一阶段数据清洗';document.querySelector('#edit-form [name=\"percent\"]').value='40';document.querySelector('#edit-form').requestSubmit()");
+  assert.ok(await evaluate("document.querySelector('[aria-label=\"项目动态\"]')?.textContent.includes('已经完成第一阶段数据清洗')"));
+  await evaluate("document.querySelector('[data-action=\"activity-filter\"][data-id=\"operation\"]').click()");
+  assert.equal(await evaluate("document.querySelector('[aria-label=\"项目动态\"]')?.textContent.includes('已经完成第一阶段数据清洗')"),false);
+  await evaluate("document.querySelector('[data-action=\"activity-filter\"][data-id=\"progress\"]').click()");
+  assert.equal(await evaluate("document.querySelector('[aria-label=\"项目动态\"]')?.textContent.includes('已经完成第一阶段数据清洗')"),true);
+  await evaluate('document.querySelector('+JSON.stringify('[data-action="progress-history"][data-id="step|'+projectId+'|'+projectStepId+'"]')+').click()');
+  assert.ok(await evaluate("document.querySelector('#edit-form')?.textContent.includes('已经完成第一阶段数据清洗')"));
+  await evaluate("document.querySelector('#edit-form [data-action=\"close\"]').click()");
+
   // Dated partial progress keeps the task active; percentages appear only after manual input.
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"day\"]').click()");
   await evaluate("document.querySelector('[data-action=\"daily-layout\"][data-id=\"list\"]').click()");
