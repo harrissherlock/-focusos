@@ -34,7 +34,7 @@ test('recent work resumes an existing project and ignores removed records',()=>{
  assert.equal(s.settings.recent,undefined);
  assert.equal(recentRecords({...next,entities:[]}).length,0);
 });
-test('recent dashboard work displays only unfinished active projects and tasks',()=>{
+test('recent dashboard work displays only unfinished tasks and excludes projects',()=>{
   let s=fixture();
   s.inspirations=[{id:'idea-a',title:'Idea',category:''}];
   for(const [kind,id] of [
@@ -44,7 +44,9 @@ test('recent dashboard work displays only unfinished active projects and tasks',
   ])s=recordVisit(s,kind,id);
   const titles=()=>recentRecords(s).map(x=>x.record.title);
   assert.ok(titles().includes('Write chapter'));
-  assert.ok(titles().includes('Research'));
+  assert.ok(!titles().includes('Research'));
+  assert.ok(!titles().includes('Software'));
+  assert.ok(!titles().includes('Monthly')===false);
   assert.ok(titles().includes('Fix chart'));
   assert.ok(titles().includes('Verify model'));
   assert.ok(!titles().includes('Idea'));
