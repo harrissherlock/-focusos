@@ -492,6 +492,19 @@ try {
   assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.id==='${progressId}')?.progressPercent`),45);
   assert.ok(await evaluate(`!!document.querySelector('[data-action="progress-add"][data-id="${progressTarget}"]').closest('.work-card').querySelector('progress')`));
 
+  // Recent work on the dashboard includes only active unfinished tasks.
+  await evaluate(`document.querySelector('[data-action="detail"][data-id="${progressId}"]').click()`);
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"day\"]').click()");
+  await evaluate(`document.querySelector('[data-done="${progressId}"]').click()`);
+  assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.id==='${progressId}')?.status`),'done');
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"home\"]').click()");
+  assert.equal(await evaluate(`!!document.querySelector('[data-dashboard-widget="recent"] [data-action="detail"][data-id="${progressId}"]')`),false);
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"day\"]').click()");
+  await evaluate(`document.querySelector('[data-done="${progressId}"]').click()`);
+  assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.id==='${progressId}')?.status`),'active');
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"home\"]').click()");
+  assert.equal(await evaluate(`!!document.querySelector('[data-dashboard-widget="recent"] [data-action="detail"][data-id="${progressId}"]')`),true);
+
   // Obsidian sync starts enabled and exports planning tasks into monthly notes.
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"obsidian-sync\"]').click()");
   assert.equal(await evaluate("document.querySelector('#obsidian-sync-settings [name=\"enabled\"]').checked"),true);
