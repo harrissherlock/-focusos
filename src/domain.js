@@ -443,6 +443,7 @@ export function withoutDailyTask(state, id) {
 
 export function withoutEntities(state, ids) {
   const removed = new Set(ids);
+  const removedProjects=new Set(state.entities.filter(e=>e.kind==='project'&&removed.has(e.id)).map(e=>e.id));
   for (const id of removed) {
     if (!state.entities.some(item => item.id === id)) throw new Error('存在无效事项');
   }
@@ -452,11 +453,18 @@ export function withoutEntities(state, ids) {
       ...item,
       ...(removed.has(item.parentId) ? { parentId: '' } : {}),
       ...(removed.has(item.projectId) ? { projectId: '' } : {}),
+      ...(removedProjects.has(projectOf(state,item)?.id) ? { projectStepId: '' } : {}),
       ...(removed.has(item.suspendedBy) ? { suspendedBy: '' } : {}),
       ...(removed.has(item.sourceEntityId) ? { sourceEntityId: '', sourceStepId: '' } : {})
     })),
-    boardTasks: (state.boardTasks || []).map(task =>
-      removed.has(task.dailyTaskId) ? { ...task, dailyTaskId: '' } : task),
+    boardTasks: (state.boardTasks || []).map(task => ({
+      ...task,
+      ...(removed.has(task.dailyTaskId) ? { dailyTaskId: '' } : {}),
+      ...(removed.has(task.projectId) ? { projectId: '' } : {}),
+      ...(removedProjects.has(task.projectId||
+        projectOf(state,state.entities.find(e=>e.id===task.dailyTaskId))?.id)?
+        {projectStepId:''}:{})
+    })),
     experiments: (state.experiments || []).map(item => ({
       ...item,
       ...(removed.has(item.projectId) ? { projectId: '', taskId: '' } : {}),
@@ -473,7 +481,7 @@ const recoverable = ['entities', 'boardTasks', 'events', 'inbox', 'inspirations'
 const relations = {
   entities: { parentId: 'entities', projectId: 'entities', suspendedBy: 'entities', sourceEntityId: 'entities' },
   inbox: { entityId: 'entities' },
-  boardTasks: { dailyTaskId: 'entities' },
+  boardTasks: { dailyTaskId: 'entities', projectId: 'entities' },
   inspirations: { entityId: 'entities' },
   experiments: { projectId: 'entities', taskId: 'entities' }
 };
@@ -488,6 +496,13 @@ function detachUnavailable(state, collection, record) {
   }
   if ('stepId' in next && !next.entityId) next.stepId = '';
   if ('sourceStepId' in next && !next.sourceEntityId) next.sourceStepId = '';
+  if(next.projectStepId){
+    const project=collection==='boardTasks'
+      ? state.entities.find(x=>x.id===next.projectId)||
+          projectOf(state,state.entities.find(x=>x.id===next.dailyTaskId))
+      : projectOf(state,next);
+    if(!project?.steps?.some(step=>step.id===next.projectStepId))next.projectStepId='';
+  }
   return next;
 }
 
@@ -519,7 +534,15 @@ export function moveToTrash(state, collection, ids, deletedAt = new Date().toISO
         .filter(item => source === 'entities'
           ? item.sourceEntityId === record.id && item.sourceStepId
           : item.entityId === record.id && item.stepId)
-        .map(item => ({ collection: source, id: item.id, stepId: source === 'entities' ? item.sourceStepId : item.stepId }))),
+        .map(item => ({ collection: source, id: item.id, stepId: source === 'entities' ? item.sourceStepId : item.stepId })))
+        .concat(record.kind==='project'?[
+          ...state.entities.filter(item=>item.id!==record.id&&item.projectStepId&&
+            projectOf(state,item)?.id===record.id)
+            .map(item=>({collection:'entities',id:item.id,stepId:item.projectStepId,field:'projectStepId'})),
+          ...(state.boardTasks||[]).filter(item=>item.projectStepId&&
+            (item.projectId||projectOf(state,state.entities.find(x=>x.id===item.dailyTaskId))?.id)===record.id)
+            .map(item=>({collection:'boardTasks',id:item.id,stepId:item.projectStepId,field:'projectStepId'}))
+        ]:[]),
       logs: state.logs.filter(item => item.entityId === record.id),
       links: state.links.filter(item => item.entityId === record.id)
     } : {})
@@ -552,6 +575,12 @@ export function restoreRecord(state, id) {
       next[source] = next[source].map(reattach).map(item => {
         const stepLink = (entry.stepLinks || []).find(link => link.collection === source && link.id === item.id);
         if (!stepLink || !taskStep(next, record.id, stepLink.stepId)) return item;
+        if(stepLink.field==='projectStepId') {
+          const projectId=source==='boardTasks'?(item.projectId||
+            projectOf(next,next.entities.find(x=>x.id===item.dailyTaskId))?.id):
+            projectOf(next,item)?.id;
+          return projectId===record.id?{...item,projectStepId:stepLink.stepId}:item;
+        }
         if (source === 'entities' && item.sourceEntityId === record.id) return { ...item, sourceStepId: stepLink.stepId };
         return item.entityId === record.id ? { ...item, stepId: stepLink.stepId } : item;
       });
@@ -592,7 +621,7 @@ function validateTrash(state) {
       if (!Array.isArray(entry.references) || !Array.isArray(entry.logs) ||
           (entry.links != null && !Array.isArray(entry.links)) ||
           (entry.stepLinks != null && (!Array.isArray(entry.stepLinks) || entry.stepLinks.some(link =>
-            !link || !['inbox', 'inspirations', 'entities'].includes(link.collection) ||
+            !link || !['inbox', 'inspirations', 'entities', 'boardTasks'].includes(link.collection) ||
             !validRecordId(link.id) || !taskStep({ entities: [record] }, record.id, link.stepId)))) ||
           entry.references.some(ref => !ref || !validRecordId(ref.id) ||
             !Object.hasOwn(relations[ref.collection] || {}, ref.field)) ||
@@ -633,7 +662,12 @@ export function deferReview(s, id, today = dateKey()) {
   for (const e of s.entities.filter(e => e.id === id || e.suspendedBy === id)) if (e.status === 'paused') e.reviewAt = reviewDate(root.kind, today);
 }
 export function archive(s, id, value = true) {
-  for (const e of [s.entities.find(e => e.id === id), ...descendants(s, id)].filter(Boolean)) e.archived = value;
+  for (const e of [s.entities.find(e => e.id === id), ...descendants(s, id)].filter(Boolean)) {
+    if(e.archived===value)continue;
+    e.archived=value;
+    e.history ||= [];
+    e.history.push({action:value?'archive':'unarchive',at:dateKey(),period:e.period});
+  }
 }
 export function dueReviews(s, today = dateKey()) {
   return s.entities.filter(e => !e.archived && e.status === 'paused' && e.reviewAt <= today && (!e.suspendedBy || e.suspendedBy === e.id || !s.entities.some(p => p.id === e.suspendedBy && p.status === 'paused' && !p.archived)));
