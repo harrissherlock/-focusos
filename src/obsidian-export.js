@@ -20,6 +20,14 @@ function metadata(row, kind, state) {
   if(kind==='board'&&row.dailyTaskId)attrs.push('关联每日任务: '+(state.entities.find(e=>e.id===row.dailyTaskId)?.title||row.dailyTaskId));
   return attrs.length?' · '+attrs.map(md).join(' · '):'';
 }
+function progressLines(row,depth=1) {
+  const indent='  '.repeat(depth);
+  return (row.progressEntries||[]).slice().sort((a,b)=>a.date.localeCompare(b.date)).flatMap(entry=>[
+    indent+'- 进展 '+md(entry.date)+(entry.percent==null?'':' · 整体进度 '+entry.percent+'%')+
+      (entry.text?' · '+md(entry.text):'')+
+      (entry.nextSteps?' · 下一步 '+md(entry.nextSteps):'')
+  ]);
+}
 function childSteps(steps,parentId,depth,visited=new Set()) {
   return steps.filter(s=>(s.parentId||'')===parentId).flatMap(step=>{
     if(visited.has(step.id))return[];
@@ -29,6 +37,7 @@ function childSteps(steps,parentId,depth,visited=new Set()) {
       .filter(Boolean).map(md).join(' · ');
     return ['  '.repeat(depth)+ '- ['+state+'] '+md(step.title)+(suffix?' · '+suffix:'')+
       ' <!-- focusos-step:'+step.id+' -->',
+      ...progressLines(step,depth+1),
       ...childSteps(steps,step.id,depth+1,visited)];
   });
 }
@@ -40,13 +49,14 @@ function entityLines(state,kind,subset=state.entities) {
       return ['- ['+checkbox+'] '+md(row.title)+metadata(row,kind,state)+
         (row.archived?' · 已归档':'')+' <!-- focusos-id:'+row.id+' -->',
         ...(row.notes?[note(row.notes)]:[]),
+        ...progressLines(row),
         ...childSteps(row.steps||[],'',1)];
     });
 }
 function boardLines(state) {
   return (state.boardTasks||[]).slice().sort((a,b)=>a.period.localeCompare(b.period))
-    .map(row=>'- ['+(row.stage==='done'?'x':' ')+'] '+md(row.title)+metadata(row,'board',state)+
-      ' · 状态: '+md(row.stage)+' <!-- focusos-board:'+row.id+' -->');
+    .flatMap(row=>['- ['+(row.stage==='done'?'x':' ')+'] '+md(row.title)+metadata(row,'board',state)+
+      ' · 状态: '+md(row.stage)+' <!-- focusos-board:'+row.id+' -->',...progressLines(row)]);
 }
 export function obsidianTaskDocuments(state) {
   const output=new Map();
