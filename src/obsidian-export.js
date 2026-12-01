@@ -1,4 +1,4 @@
-import { categoryOf } from './domain.js';
+import { categoryOf, projectOf, taskStepPath } from './domain.js';
 const header = '<!-- FocusOS automated task export; sha256:';
 const legacyFiles = new Set(['月度任务.md','每周任务.md','每日任务.md']);
 const monthFile = name => /^\d{4}-(?:0[1-9]|1[0-2])\.md$/.test(name);
@@ -17,6 +17,12 @@ function metadata(row, kind, state) {
   attrs.push('分类: '+categoryOf(state,row));
   if(row.parentId)attrs.push('上级: '+(state.entities.find(e=>e.id===row.parentId)?.title||row.parentId));
   if(row.projectId)attrs.push('项目: '+(state.entities.find(e=>e.id===row.projectId)?.title||row.projectId));
+  if(row.projectStepId){
+    const projectId=row.projectId||
+      (kind==='board'?projectOf(state,state.entities.find(e=>e.id===row.dailyTaskId))?.id:
+        projectOf(state,row)?.id);
+    if(projectId)attrs.push('项目子分类: '+taskStepPath(state,projectId,row.projectStepId).join(' / '));
+  }
   if(kind==='board'&&row.dailyTaskId)attrs.push('关联每日任务: '+(state.entities.find(e=>e.id===row.dailyTaskId)?.title||row.dailyTaskId));
   return attrs.length?' · '+attrs.map(md).join(' · '):'';
 }
@@ -37,6 +43,7 @@ function childSteps(steps,parentId,depth,visited=new Set()) {
       .filter(Boolean).map(md).join(' · ');
     return ['  '.repeat(depth)+ '- ['+state+'] '+md(step.title)+(suffix?' · '+suffix:'')+
       ' <!-- focusos-step:'+step.id+' -->',
+      ...(step.notes?[...step.notes.split(/\r?\n/).map(line=>'  '.repeat(depth+1)+'> '+md(line))]:[]),
       ...progressLines(step,depth+1),
       ...childSteps(steps,step.id,depth+1,visited)];
   });
