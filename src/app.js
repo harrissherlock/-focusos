@@ -2371,13 +2371,18 @@ app.addEventListener('click', async event => {
       const step = taskStep(state, ownerId, stepId);
       if (step) confirm(entity(ownerId)?.kind==='project'?'删除任务子分类':'删除任务环节',
         `删除「${step.title}」及其全部下级内容？已关联的任务和记录将自动改为关联上一级子分类或所属项目。`,
-        () => { if (!save(removeTaskStep(state, ownerId, stepId))) throw new Error(storageError); render(); }, '确认删除');
+          () => {
+          const next=removeTaskStep(state, ownerId, stepId);
+          if(entity(ownerId)?.kind==='project')log(next,ownerId,'删除任务子分类：'+step.title,'plan');
+          if (!save(next)) throw new Error(storageError);
+          render();
+        }, '确认删除');
     }
     else if (action === 'milestone') milestoneForm(id);
     else if (action === 'edit-milestone') milestoneForm(selectedEntity, id);
     else if (action === 'delete-milestone') confirm('删除里程碑', '确认移除这个里程碑？项目进度将重新计算。', () => { entity(selectedEntity).milestones = entity(selectedEntity).milestones.filter(m => m.id !== id); commit(); });
-    else if (action === 'log' || action === 'edit-log') { const old = state.logs.find(l => l.id === id); openForm(old ? '编辑进展' : '记录进展', `<label>内容<textarea name="text" rows="6" required>${esc(old?.text || '')}</textarea></label><input type="hidden" name="entityId" value="${old?.entityId || id}">`, 'log', old?.id || ''); }
-    else if (action === 'delete-log') confirm('删除进展记录', '确认移除这条记录？', () => { state.logs = state.logs.filter(l => l.id !== id); commit(); });
+    else if (action === 'log' || action === 'edit-log') { const old = state.logs.find(l => l.id === id); openForm(old ? '编辑日志' : '新增日志', `<label>内容<textarea name="text" rows="6" required>${esc(old?.text || '')}</textarea></label><input type="hidden" name="entityId" value="${old?.entityId || id}">`, 'log', old?.id || ''); }
+    else if (action === 'delete-log') confirm('删除日志', '确认移除这条记录？', () => { state.logs = state.logs.filter(l => l.id !== id); commit(); });
     else if (action === 'calendar-day' && validDate(id)) {
       if (viewPeriod.slice(0, 7) !== id.slice(0, 7)) resetBulkSelection();
       viewPeriod = id;
@@ -2632,6 +2637,8 @@ form.addEventListener('submit', async event => {
       if (item.kind !== 'day') log(state, item.id, `${old ? '更新' : '创建'}${labels[item.kind]}：${item.title}`, 'plan');
     } else if (mode === 'task-step') {
       const next = saveTaskStep(state, data.entityId, { id: editing, title: data.title, parentId: data.parentId, notes:data.notes, deadline:data.deadline||'',reminders:values.getAll('reminders').filter(Boolean) });
+      if(entity(data.entityId)?.kind==='project')
+        log(next,data.entityId,(editing?'更新任务子分类：':'新增任务子分类：')+data.title.trim(),'plan');
       if (!save(next)) throw new Error(storageError || '环节未保存');
       dialog.close(); render(); toast(entity(data.entityId)?.kind==='project'?'任务子分类已保存':'任务环节已保存'); return;
     } else if (mode === 'assistant-reminder') {
@@ -2785,7 +2792,14 @@ app.addEventListener('change', async event => {
       render();
       app.querySelector(selector)?.focus();
     }
-    else if(el.dataset.step){const e=entity(el.dataset.owner),step=e.steps.find(s=>s.id===el.dataset.step);step.done=el.checked;commit();}
+    else if(el.dataset.step){
+      const e=entity(el.dataset.owner),step=e.steps.find(s=>s.id===el.dataset.step);
+      step.done=el.checked;
+      if(e.kind==='project')log(state,e.id,
+        (step.done?'完成任务子分类：':'重新开始任务子分类：')+
+        taskStepPath(state,e.id,step.id).join(' / '),'status');
+      commit();
+    }
     else if (el.dataset.dailyStage) saveDailyMove(el.dataset.dailyStage, el.value, true);
     else if (el.dataset.done) {
       const id = el.dataset.done;
