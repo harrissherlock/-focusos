@@ -189,6 +189,9 @@ function taskPhaseTree(owner, parentId = '') {
   return steps.filter(step => (step.parentId || '') === parentId).map(step => {
     const sub = steps.filter(child => child.parentId === step.id);
     const linked=isProject?projectTasksInStep(state,owner.id,step.id).filter(e=>e.projectStepId===step.id):[];
+    const linkedBoards=isProject?state.boardTasks.filter(card=>
+      (card.projectId||projectOf(state,entity(card.dailyTaskId))?.id)===owner.id&&
+      (card.projectStepId||entity(card.dailyTaskId)?.projectStepId)===step.id):[];
     return `<div class="task-phase-node">
        <div class="task-phase-row">
          <label class="inline-check"><input type="checkbox" data-step="${esc(step.id)}" data-owner="${esc(owner.id)}" aria-label="${isProject?'完成子分类':'完成环节'} ${esc(step.title)}" ${step.done ? 'checked' : ''}>
@@ -205,8 +208,8 @@ function taskPhaseTree(owner, parentId = '') {
        </div>
        ${step.notes?`<p class="section-copy">${esc(step.notes)}</p>`:''}
        ${enteredProgress(step)}
-       ${isProject?`<div class="task-step-linked"><small>直接关联任务 ${linked.length} 项</small>
-         ${linked.map(item=>button(esc(item.title),'detail',item.id,'list-link')).join('')}</div>`:''}
+       ${isProject?`<div class="task-step-linked"><small>关联规划任务 ${linked.length} 项 · 看板任务 ${linkedBoards.length} 项</small>
+         ${linked.map(item=>button(esc(item.title),'detail',item.id,'list-link')).join('')}${linkedBoards.map(card=>button('看板：'+esc(card.title),'board-edit',card.id,'list-link')).join('')}</div>`:''}
        ${sub.length ? `<details open class="task-phase-branch"><summary>${sub.length} 个下级${isProject?'子分类':'环节'}</summary><div>${taskPhaseTree(owner, step.id)}</div></details>` : ''}
      </div>`;
   }).join('');
