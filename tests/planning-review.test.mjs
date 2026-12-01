@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyState, upsert, rollForward, suspend, setDone, migrate, validateState, planningOverview, finishPlanning, reviewOverview, reviewDraft, savePeriodReview, dayTaskOverview, saveBoardTask } from '../src/domain.js';
+import { saveTaskProgress } from '../src/task-progress.js';
 
 test('weekly planning reads existing carried tasks and due daily backlog', () => {
   const s = emptyState();
@@ -137,4 +138,14 @@ test('review input length and unsupported periods are rejected', () => {
   const s = emptyState();
   assert.throws(() => savePeriodReview(s, 'week', '2026-11-10', { summary: 'x'.repeat(5001) }), /5000/);
   assert.throws(() => planningOverview(s, 'day', '2026-11-10'), /周期无效/);
+});
+
+test('weekly review includes written partial progress from unfinished tasks',()=>{
+  let state=emptyState();
+  upsert(state,{id:'daily',kind:'day',title:'模型训练',period:'2026-11-30'},'2026-11-30');
+  state=saveTaskProgress(state,'entity','daily','',{date:'2026-12-01',text:'完成五十轮模型训练',nextSteps:'继续训练',percent:''});
+  const overview=reviewOverview(state,'week','2026-12-01');
+  assert.equal(overview.taskProgress.taskCount,1);
+  assert.equal(overview.completed.length,0);
+  assert.match(reviewDraft(overview).summary,/完成五十轮模型训练/);
 });
