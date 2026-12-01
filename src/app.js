@@ -282,7 +282,7 @@ function enteredProgress(row) {
   return value===null?'':`<div class="progress-info"><span>手动记录的整体进度</span><b>${value}%</b></div><progress max="100" value="${value}"></progress>`;
 }
 function latestProgressNote(row) {
-  const latest=[...(row.progressEntries||[])].sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id))[0];
+  const latest=[...(row.progressEntries||[])].reverse().sort((a,b)=>b.date.localeCompare(a.date))[0];
   if(!latest)return '';
   const description=latest.text||latest.nextSteps;
   return description?`<p class="task-note"><small>最近进展 · ${esc(latest.date)}</small> ${esc(description.slice(0,160))}</p>`:'';
