@@ -537,7 +537,7 @@ function dailyViewBar(isToday) {
   const selected = dailyLayout();
   return `<div class="daily-view-bar">
     <div class="daily-view-switch" role="group" aria-label="任务视图">
-      ${[['board', '看板任务'], ['list', '每日任务']].map(([id, label]) => `
+      ${[['list', '每日任务'], ['board', '看板任务']].map(([id, label]) => `
         <button type="button" data-action="daily-layout" data-id="${id}" aria-pressed="${selected === id}">${label}</button>`).join('')}
     </div>
     ${selected === 'list' ? `<div class="daily-category-switch" role="group" aria-label="每日任务分类展示">${button('按分类分组', 'daily-group', 'category', state.settings.dailyGroupByCategory !== false ? 'pill' : 'text-button')}${button('普通列表', 'daily-group', 'flat', state.settings.dailyGroupByCategory === false ? 'pill' : 'text-button')}</div>` : ''}
