@@ -149,6 +149,26 @@ export function taskStepRows(owner) {
   walk('', 0);
   return result;
 }
+export function projectStepPath(state, projectId, stepId) {
+  return taskStepPath(state, projectId, stepId).join(' / ');
+}
+export function projectStepFor(state, record) {
+  if (!record?.projectStepId) return null;
+  const project=record.kind==='project'?record:projectOf(state,record);
+  return project?.steps?.find(step=>step.id===record.projectStepId)||null;
+}
+export function projectTasksInStep(state,projectId,stepId) {
+  const project=state.entities.find(e=>e.id===projectId&&e.kind==='project');
+  if(!project)return[];
+  const descendants=new Set([stepId]);
+  let size=-1;
+  while(descendants.size!==size) {
+    size=descendants.size;
+    for(const step of project.steps||[])if(descendants.has(step.parentId))descendants.add(step.id);
+  }
+  return state.entities.filter(e=>e.kind!=='project'&&
+    projectOf(state,e)?.id===projectId&&descendants.has(e.projectStepId));
+}
 export function taskStepPath(s, entityId, stepId) {
   const task = s.entities.find(item => item.id === entityId);
   if (!task || !stepId) return [];
@@ -179,7 +199,9 @@ export function saveTaskStep(s, entityId, input) {
     visited.add(next);
     next = steps.find(step => step.id === next)?.parentId || '';
   }
-  const step = { ...old, id, title, done: old?.done || false, parentId,
+  const notes = input.notes === undefined ? (old?.notes || '') : String(input.notes);
+  if(notes.length>5000)throw new Error('子分类说明最多填写 5000 个字符');
+  const step = { ...old, id, title, done: old?.done || false, parentId, notes,
     deadline: input.deadline ?? old?.deadline ?? '',
     reminders: input.reminders ?? old?.reminders ?? [] };
   checkTaskDates(step);
@@ -205,7 +227,14 @@ export function removeTaskStep(s, entityId, stepId) {
     ...s,
     entities: s.entities.map(item => item.id === entityId
       ? { ...item, steps: (item.steps || []).filter(step => !removed.has(step.id)) }
-      : adjust(item, 'sourceEntityId', 'sourceStepId')),
+      : owner.kind==='project' && removed.has(item.projectStepId) &&
+          projectOf(s,item)?.id===entityId
+        ? { ...adjust(item,'sourceEntityId','sourceStepId'), projectStepId:fallback }
+        : adjust(item, 'sourceEntityId', 'sourceStepId')),
+    boardTasks: (s.boardTasks||[]).map(row=>owner.kind==='project'&&
+      removed.has(row.projectStepId)&&
+      ((row.projectId||projectOf(s,s.entities.find(e=>e.id===row.dailyTaskId))?.id)===entityId)
+      ? {...row,projectStepId:fallback}:row),
     inbox: s.inbox.map(row => adjust(row, 'entityId', 'stepId')),
     inspirations: s.inspirations.map(row => adjust(row, 'entityId', 'stepId'))
   };
@@ -263,7 +292,10 @@ export function validateEntity(s, input, today = dateKey()) {
       }
     }
   }
-  if (e.steps) for (const step of e.steps) { checkTaskDates(step); validateProgressFields(step); }
+  if (e.steps) for (const step of e.steps) {
+    checkTaskDates(step); validateProgressFields(step);
+    if(step.notes!=null&&(typeof step.notes!=='string'||step.notes.length>5000))throw new Error('子分类说明无效');
+  }
   validateProgressFields(e);
   if (e.projectId) {
     const project = s.entities.find(x => x.id === e.projectId && x.kind === 'project');
@@ -272,6 +304,12 @@ export function validateEntity(s, input, today = dateKey()) {
   if (e.parentId) {
     const parent = s.entities.find(x => x.id === e.parentId);
     if (!parent || kinds.indexOf(parent.kind) !== kinds.indexOf(e.kind) - 1 || parent.id === e.id) throw new Error('请选择上一级关联事项');
+  }
+  e.projectStepId ||= '';
+  if(e.projectStepId) {
+    const project=projectOf(s,e);
+    if(e.kind==='project'||!project||!project.steps?.some(step=>step.id===e.projectStepId))
+      throw new Error('请选择所关联项目下的有效任务子分类');
   }
   e.period = e.kind === 'project' ? '' : period(e.kind, e.period || today);
   e.originalPeriod ||= e.period;
@@ -331,6 +369,15 @@ export function validateBoardTask(state, input) {
   if (!boardColumns.some(([id]) => id === task.stage)) throw new Error('看板状态无效。');
   if (task.stage === 'done' ? !validDate(task.completedAt) : task.completedAt !== '') throw new Error('看板任务完成日期无效。');
   if (task.dailyTaskId !== '' && !boardTaskContext(state, task.dailyTaskId).daily) throw new Error('请选择一条每日任务关联。');
+  task.projectId ||= '';
+  task.projectStepId ||= '';
+  const linkedProject=task.dailyTaskId?boardTaskContext(state,task.dailyTaskId).project:null;
+  const project=task.projectId?state.entities.find(e=>e.id===task.projectId&&e.kind==='project'):linkedProject;
+  if(task.projectId&&!project)throw new Error('关联项目无效');
+  if(task.projectId&&linkedProject&&linkedProject.id!==task.projectId)
+    throw new Error('看板任务的项目应与关联每日任务一致');
+  if(task.projectStepId&&(!project||!project.steps?.some(e=>e.id===task.projectStepId)))
+    throw new Error('请选择所关联项目下的有效任务子分类');
   if (task.waitingReason !== undefined) {
     if (typeof task.waitingReason !== 'string' || task.waitingReason.length > 200) throw new Error('等待原因最多可填写 200 个字符。');
     task.waitingReason = task.waitingReason.trim();
