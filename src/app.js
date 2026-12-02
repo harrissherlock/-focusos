@@ -13,7 +13,7 @@ import { defaultExperimentTemplates, customExperimentTemplates, templateById, sa
 import { obsidianTaskDocuments, obsidianSyncSettings, writeObsidianTasks } from './obsidian-export.js';
 import { manualTaskProgress, saveTaskProgress, deleteTaskProgress, progressSummary } from './task-progress.js';
 import { saveSoftwareProject, saveSoftwareFeature, deleteSoftwareFeature,
-  saveSoftwareSummary, softwareCounts, softwareOverview,
+  saveSoftwareSummary, softwareCounts, softwareOverview, ensureFocusOSSoftware,
   softwareStatuses, featureStatuses, featurePriorities } from './software-development.js';
 import { githubTimeline, githubHistorySummary } from './software-history.js';
 import { softwareOverviewHtml,softwareDetailHtml,softwareProjectFormHtml,
@@ -3666,7 +3666,7 @@ setInterval(async () => {
   for (const v of state.vaults) if (await permission(handles.get(`vault-${v.id}`))) await scanVault(v.id, false);
 }, 120000);
 async function boot() {
-  if (!loadError) { rollForward(state); save(); checkpoint(); }
+  if (!loadError) { state=ensureFocusOSSoftware(state); rollForward(state); save(); checkpoint(); }
   const deepLink=location.hash.match(/^#item=(.*)$/);if(deepLink){const id=decodeURIComponent(deepLink[1]);if(entity(id)){selectedEntity=id;page=entity(id).kind;}}
   render();
   void services.setupDesktop();
