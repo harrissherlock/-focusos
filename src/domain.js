@@ -1,5 +1,6 @@
 import { validateProgressFields, progressSummary } from './task-progress.js';
 import { validateReimbursement, reconcileReimbursementLinks } from './reimbursements.js';
+import { validateSoftwareProject, reconcileSoftwareReferences } from './software-development.js';
 
 export const defaultCategories = ['生活', '科研', '工作', '学习', '其他'];
 export const unclassifiedCategory = '未分类';
@@ -117,7 +118,7 @@ export function periodDistance(kind, from, to) {
 }
 export const reviewDate = (kind, today = dateKey()) => shiftPeriod(kind === 'day' ? 'week' : 'month', period(kind === 'day' ? 'week' : 'month', today));
 export function emptyState() {
-  return { version: 2, entities: [], boardTasks: [], events: [], inbox: [], inspirations: [], experiments: [], experimentTemplates: [], reimbursements: [], trash: [], logs: [], vaults: [], links: [], periodReviews: [], planningSessions: [], settings: { name: 'weiwei', categories: [] }, legacy: null };
+  return { version: 2, entities: [], boardTasks: [], events: [], inbox: [], inspirations: [], experiments: [], experimentTemplates: [], reimbursements: [], softwareProjects: [], trash: [], logs: [], vaults: [], links: [], periodReviews: [], planningSessions: [], settings: { name: 'weiwei', categories: [] }, legacy: null };
 }
 export function migrate(old, today = dateKey()) {
   if (old?.version === 2) return validateState(old);
@@ -326,6 +327,7 @@ export function upsert(s, input, today = dateKey()) {
   if (index < 0) s.entities.push(e); else s.entities[index] = e;
   registerCategory(s, e.category);
   s.reimbursements=reconcileReimbursementLinks(s).reimbursements;
+  s.softwareProjects=reconcileSoftwareReferences(s).softwareProjects;
   return e;
 }
 export function log(s, entityId, text, type = 'manual', at = new Date().toISOString()) {
@@ -401,7 +403,7 @@ export function saveBoardTask(state, input, today = dateKey()) {
   const tasks = existing ? state.boardTasks.map(row => row.id === task.id ? task : row) : [...state.boardTasks, task];
   const next = { ...state, boardTasks: tasks };
   registerCategory(next, task.category);
-  return reconcileReimbursementLinks(next);
+  return reconcileSoftwareReferences(reconcileReimbursementLinks(next));
 }
 
 export function moveBoardTask(state, id, stage, today = dateKey()) {
@@ -469,6 +471,12 @@ export function withoutEntities(state, ids) {
         projectOf(state,state.entities.find(e=>e.id===task.dailyTaskId))?.id)?
         {projectStepId:''}:{})
     })),
+    softwareProjects: (state.softwareProjects||[]).map(software=>({
+      ...software,
+      ...(removed.has(software.projectId)?{projectId:''}:{}),
+      features: software.features.map(feature=>removed.has(feature.taskRef?.slice(7))&&
+        feature.taskRef?.startsWith('entity:')?{...feature,taskRef:''}:feature)
+    })),
     reimbursements: (state.reimbursements||[]).map(row=>({
       ...row,
       ...(removed.has(row.projectId)?{projectId:'',projectStepId:''}:{}),
@@ -486,14 +494,15 @@ export function withoutEntities(state, ids) {
   };
 }
 
-const recoverable = ['entities', 'boardTasks', 'events', 'inbox', 'inspirations', 'experiments', 'reimbursements'];
+const recoverable = ['entities', 'boardTasks', 'events', 'inbox', 'inspirations', 'experiments', 'reimbursements', 'softwareProjects'];
 const relations = {
   entities: { parentId: 'entities', projectId: 'entities', suspendedBy: 'entities', sourceEntityId: 'entities' },
   inbox: { entityId: 'entities' },
   boardTasks: { dailyTaskId: 'entities', projectId: 'entities' },
   inspirations: { entityId: 'entities' },
   experiments: { projectId: 'entities', taskId: 'entities' },
-  reimbursements: {projectId:'entities',entityId:'entities',boardTaskId:'boardTasks'}
+  reimbursements: {projectId:'entities',entityId:'entities',boardTaskId:'boardTasks'},
+  softwareProjects: { projectId:'entities' }
 };
 const itemKey = (collection, id) => collection + ':' + id;
 const validRecordId = id => typeof id === 'string' && /^[a-zA-Z0-9-]+$/.test(id);
@@ -506,8 +515,16 @@ function detachUnavailable(state, collection, record) {
   }
   if ('stepId' in next && !next.entityId) next.stepId = '';
   if ('sourceStepId' in next && !next.sourceEntityId) next.sourceStepId = '';
+  if(collection==='softwareProjects') {
+    next.features=(next.features||[]).map(feature=>{
+      const [kind,id]=feature.taskRef?.split(':')||[];
+      return kind==='entity'&&!state.entities.some(e=>e.id===id&&e.kind!=='project')||
+        kind==='board'&&!state.boardTasks.some(e=>e.id===id)
+        ? {...feature,taskRef:''}:feature;
+    });
+  }
   if(next.projectStepId){
-    const project=collection==='reimbursements'
+    const project=collection='reimbursements'
       ? state.entities.find(x=>x.id===next.projectId)
       : collection==='boardTasks'
       ? state.entities.find(x=>x.id===next.projectId)||
@@ -540,7 +557,12 @@ export function moveToTrash(state, collection, ids, deletedAt = new Date().toISO
     : collection==='boardTasks'
       ? {...state,boardTasks:state.boardTasks.filter(row=>!selected.has(row.id)),
          reimbursements:(state.reimbursements||[]).map(row=>selected.has(row.boardTaskId)?
-           {...row,boardTaskId:''}:row)}
+           {...row,boardTaskId:''}:row),
+         softwareProjects:(state.softwareProjects||[]).map(software=>({
+           ...software,features:software.features.map(feature=>
+             feature.taskRef?.startsWith('board:')&&selected.has(feature.taskRef.slice(6))?
+               {...feature,taskRef:''}:feature)
+         }))}
       : { ...state, [collection]: state[collection].filter(item => !selected.has(item.id)) };
   const entries = records.map(record => ({
     id: itemKey(collection, record.id), collection, record: structuredClone(record), deletedAt,
@@ -617,7 +639,7 @@ export function restoreRecord(state, id) {
       !item.references.some(ref => ref.collection === collection && ref.id === record.id && ref.field === field)
       ? { ...item, references: [...item.references, { collection, id: record.id, field }] } : item);
   }
-  return validateState(next);
+  return validateState(reconcileSoftwareReferences(next));
 }
 
 export function keepDeletedRecords(state) {
@@ -934,6 +956,16 @@ export function validateState(value) {
     if(reimbursementIds.has(row.id))throw Error('报销记录标识重复。');
     reimbursementIds.add(row.id);
     return row;
+  });
+  s.softwareProjects ??= [];
+  if(!Array.isArray(s.softwareProjects)||s.softwareProjects.length>1000)
+    throw Error('软件开发记录结构无效。');
+  const softwareIds=new Set();
+  s.softwareProjects=s.softwareProjects.map(item=>{
+    const record=validateSoftwareProject(s,item);
+    if(softwareIds.has(record.id))throw Error('软件记录标识重复。');
+    softwareIds.add(record.id);
+    return record;
   });
   s.trash ??= [];
   validateTrash(s);
