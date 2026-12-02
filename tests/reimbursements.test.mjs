@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  emptyState,upsert,saveTaskStep,saveBoardTask,validateState,moveToTrash,restoreRecord
+  emptyState,upsert,saveTaskStep,removeTaskStep,saveBoardTask,validateState,moveToTrash,restoreRecord
 } from '../src/domain.js';
 import {
   saveReimbursement,validateReimbursement,batchReimbursementStatus,relatedReimbursements,
@@ -124,4 +124,34 @@ test('reimbursement moves to trash and can be restored with its history',()=>{
   s=restoreRecord(s,'reimbursements:expense-one');
   assert.equal(s.reimbursements[0].folderPath,'D:/报销');
   assert.equal(s.reimbursements[0].history.length,1);
+});
+
+test('removing a project subcategory reassigns reimbursement to the retained parent',()=>{
+  let {s,step}=setup();
+  s=saveReimbursement(s,{id:'expense-one',title:'仪器配件',projectId:'project-one',
+    projectStepId:step,entityId:'day-one'},today,instant);
+  s=removeTaskStep(s,'project-one',step);
+  assert.equal(s.reimbursements[0].projectId,'project-one');
+  assert.equal(s.reimbursements[0].projectStepId,'');
+  assert.equal(s.reimbursements[0].entityId,'day-one');
+  assert.equal(validateState(s).reimbursements.length,1);
+});
+test('moving a task between projects does not silently reassign an existing expense',()=>{
+  let {s}=setup();
+  s=saveReimbursement(s,{id:'expense-one',title:'旧项目实验配件',
+    entityId:'day-one',projectId:'project-one'},today,instant);
+  const day=s.entities.find(e=>e.id==='day-one');
+  upsert(s,{...day,projectId:'project-two',projectStepId:''},today);
+  assert.equal(s.reimbursements[0].projectId,'project-one');
+  assert.equal(s.reimbursements[0].entityId,'');
+  assert.equal(validateState(s).reimbursements.length,1);
+});
+test('changing a linked board task project retains expense origin and removes inconsistent task link',()=>{
+  let {s}=setup();
+  s=saveReimbursement(s,{id:'expense-one',title:'实验材料',
+    boardTaskId:'board-one',projectId:'project-one'},today,instant);
+  s=saveBoardTask(s,{id:'board-one',dailyTaskId:'',projectId:'project-two'},today);
+  assert.equal(s.reimbursements[0].projectId,'project-one');
+  assert.equal(s.reimbursements[0].boardTaskId,'');
+  assert.equal(validateState(s).reimbursements.length,1);
 });
