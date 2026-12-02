@@ -400,7 +400,9 @@ try {
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"day\"]').click()");
   assert.equal(await evaluate("document.querySelector('[data-action=\"daily-layout\"]')"),null);
   assert.equal(await evaluate("document.querySelector('.daily-board')"),null);
-  assert.ok(await evaluate("document.querySelector('[data-action=\"daily-group\"][data-id=\"category\"]')!==null"));
+  assert.equal(await evaluate("document.querySelectorAll('[data-action=\"daily-group\"]').length"),0);
+  assert.equal(await evaluate("document.querySelectorAll('.daily-task-view-toolbar button').length"),2);
+  assert.equal(await evaluate("document.querySelector('#filters').getBoundingClientRect().top < document.querySelector('.task-summary-switch').getBoundingClientRect().top"),true);
 
   assert.equal(await evaluate("!!document.querySelector('[data-daily-category=\"科研\"]')"),true);
   assert.equal(await evaluate("document.querySelector('[data-daily-category=\"科研\"]').textContent.includes('尝试新的实验')"),true);
@@ -414,10 +416,13 @@ try {
   await evaluate("document.querySelector('#filters select[name=\"categoryFilter\"]').value='科研';document.querySelector('#filters').requestSubmit()");
   assert.equal(await evaluate("document.querySelectorAll('[data-daily-category=\"生活\"]').length"),0);
   assert.equal(await evaluate("!!document.querySelector('[data-category-path=\"科研/论文研究\"]')"),true);
-  await evaluate("document.querySelector('[data-action=\"daily-group\"][data-id=\"flat\"]').click()");
-  assert.equal(await evaluate("document.querySelectorAll('.category-daily-groups').length"),0);
-  assert.equal(await evaluate("document.querySelector('.work-grid').textContent.includes('阅读论文')"),true);
-  await evaluate("document.querySelector('[data-action=\"daily-group\"][data-id=\"category\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"task-view-mode\"][data-id=\"day|rows\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.daily-grouped-list').length > 0"),true);
+  assert.equal(await evaluate("document.querySelectorAll('.category-daily-groups').length"),1);
+  assert.equal(await evaluate("document.querySelector('[data-action=\"task-view-mode\"][data-id=\"day|rows\"]').getAttribute('aria-pressed')"),'true');
+  await evaluate("document.querySelector('[data-action=\"task-view-mode\"][data-id=\"day|cards\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.daily-grouped-list').length"),0);
+  assert.equal(await evaluate("document.querySelectorAll('.category-daily-groups').length"),1);
   await send('Page.reload',{ignoreCache:true});
   await until(()=>evaluate("document.readyState==='complete'&&!!document.querySelector('[data-action=\"nav\"][data-id=\"day\"]')"),'分类视图刷新后无法打开。');
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"day\"]').click()");
@@ -712,6 +717,7 @@ try {
     await evaluate("document.querySelector('.task-summary-switch [data-id=\"all\"]').click()");
     await evaluate("document.querySelector('[data-action=\"task-view-mode\"][data-id=\""+kind+"|rows\"]').click()");
     assert.ok(await evaluate("document.querySelector('.task-list')!==null"));
+    if(kind==='day')assert.equal(await evaluate("document.querySelectorAll('.category-daily-groups').length"),1);
     await evaluate("document.querySelector('[data-action=\"task-view-mode\"][data-id=\""+kind+"|cards\"]').click()");
     assert.ok(await evaluate("document.querySelector('.task-list')===null"));
   }
