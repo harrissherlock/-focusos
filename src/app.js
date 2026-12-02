@@ -172,7 +172,7 @@ function bulkTools(list, scope) {
   return `<section class="panel bulk-tools" aria-label="批量操作"><label class="inline-check"><input type="checkbox" data-select-all ${count > 0 && count === list.length ? 'checked' : ''}>全选当前列表（${list.length}）</label><strong role="status">已选 ${count} 项</strong>${actions}${scope !== 'project' && scope !== 'backlog' && !archiveView ? button('批量调整归属', 'bulk-edit') : ''}${button('批量删除', 'bulk-delete', '', 'text-button danger-button')}${button('退出批量操作', 'bulk-close')}</section>`;
 }
 function boardView(kind) {
-  return kind === 'day' && !archiveView && dailyLayout() === 'board';
+  return false;
 }
 function toolbar(kind) {
   const board = boardView(kind);
@@ -193,7 +193,7 @@ function dailyCategorizedCards(list, selecting) {
     <header class="daily-category-header"><h3>${esc(group.root)}</h3><span>${group.count} 项</span></header>
     ${group.sections.map(section => `<div class="daily-category-subsection" data-category-path="${esc(section.path)}">
       ${section.path !== group.root ? `<h4>${esc(section.path.split('/').slice(1).join(' / '))} <span>${section.items.length} 项</span></h4>` : ''}
-      <div class="work-grid">${section.items.map(item => card(item, selecting)).join('')}</div>
+      <div class="work-grid ${dailyLayout() === 'list' ? 'daily-list-grid' : ''}">${section.items.map(item => card(item, selecting)).join('')}</div>
     </div>`).join('')}
   </section>`).join('')}</div>`;
 }
@@ -445,15 +445,21 @@ function savedViewsBar(){
 function planPage(kind) {
   const list = state.entities.filter(e => e.kind === kind && !!e.archived === archiveView && (kind === 'project' || archiveView || wasInPeriod(e, viewPeriod)) && (!query || (e.title + e.notes).toLowerCase().includes(query.toLowerCase())) && (statusFilter === 'all' || e.status === statusFilter) && (priorityFilter === 'all' || e.priority === priorityFilter) && (!parentFilter || projectOf(state, e)?.id === parentFilter) && categoryMatches(categoryOf(state, e), categoryFilter));
   const current = kind !== 'project' && viewPeriod === period(kind);
-  if (boardView(kind)) {
-    const items = state.boardTasks.filter(boardTaskMatches);
-    return `${toolbar(kind)}${dailyViewBar(current)}${filters(kind)}${savedViewsBar()}${boardBulkTools(items, current)}${dailyBoard(items, current)}`;
-  }
   const selecting = bulkScope === kind;
   const planning = !archiveView ? `${current ? reviewBanner() : ''}${planningPanel(kind)}${current && kind !== 'day' ? '<div class="planning-hint"><strong>本期规划</strong><span>检查顺延事项，处理暂缓提醒，再补充本期重点。月度和每周事项无须分配执行日期。</span></div>' : ''}` : '';
   const emptyList = list.length ? '' : archiveView ? empty('当前范围没有已归档的事项。') : empty('当前范围没有事项。', 'new-' + kind);
-  return `${toolbar(kind)}${planning}${kind === 'day' && !archiveView ? dailyViewBar(current) : ''}${filters(kind)}${savedViewsBar()}${bulkTools(list, kind)}
-    ${kind === 'day' && state.settings.dailyGroupByCategory !== false && !archiveView ? dailyCategorizedCards(list, selecting) : `<div class="work-grid">${list.map(e => card(e, selecting)).join('')}</div>`}${emptyList}`;
+  const allDaily = kind === 'day' && !archiveView
+    ? state.entities.filter(e => e.kind === 'day' && !e.archived && wasInPeriod(e, viewPeriod))
+    : [];
+  const dailyStats = kind === 'day' && !archiveView
+    ? `<section class="daily-task-stats" aria-label="每日任务统计">
+        <div><strong>${allDaily.length}</strong><span>总待办</span></div>
+        <div><strong>${allDaily.filter(e => e.status === 'done').length}</strong><span>已完成</span></div>
+        <div><strong>${allDaily.filter(e => e.status !== 'done').length}</strong><span>未完成</span></div>
+      </section>` : '';
+  return `${toolbar(kind)}${filters(kind)}${savedViewsBar()}${dailyStats}${planning}${bulkTools(list, kind)}
+    ${kind === 'day' && !archiveView ? dailyViewBar() : ''}
+    ${kind === 'day' && !archiveView ? dailyCategorizedCards(list, selecting) : `<div class="work-grid">${list.map(e => card(e, selecting)).join('')}</div>`}${emptyList}`;
 }
 function globalBoardPage(){
  const list=globalBoardItems(state,{projectId:globalBoardProject,search:globalBoardSearch}).filter(task => categoryMatches(categoryOf(state, task), globalBoardCategory));
@@ -479,18 +485,17 @@ function boardTaskMatches(task) {
   return !query || terms.includes(query.toLowerCase());
 }
 function dailyLayout() {
-  return state.settings.dailyLayout === 'list' ? 'list' : 'board';
+  return state.settings.dailyLayout === 'list' ? 'list' : 'grid';
 }
-function dailyViewBar(isToday) {
+function dailyViewBar() {
   const selected = dailyLayout();
-  return `<div class="daily-view-bar">
-    <div class="daily-view-switch" role="group" aria-label="任务视图">
-      ${[['board', '看板任务'], ['list', '每日任务']].map(([id, label]) => `
-        <button type="button" data-action="daily-layout" data-id="${id}" aria-pressed="${selected === id}">${label}</button>`).join('')}
-    </div>
-    ${selected === 'list' ? `<div class="daily-category-switch" role="group" aria-label="每日任务分类展示">${button('按分类分组', 'daily-group', 'category', state.settings.dailyGroupByCategory !== false ? 'pill' : 'text-button')}${button('普通列表', 'daily-group', 'flat', state.settings.dailyGroupByCategory === false ? 'pill' : 'text-button')}</div>` : ''}
-    ${selected === 'board' ? `<p class="section-copy">${isToday ? '拖动卡片或用状态菜单更新进度。' : '正在查看所选日期的看板任务。'}</p>` : ''}
-  </div>`;
+  const icons = {
+    grid: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>',
+    list: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h12M9 12h12M9 18h12"/><path d="M3 6h2M3 12h2M3 18h2"/></svg>'
+  };
+  return `<div class="daily-task-view-toolbar"><div class="daily-view-switch" role="group" aria-label="每日任务展示方式">
+    ${[['grid', '图块展示'], ['list', '列表展示']].map(([id, label]) => `<button type="button" data-action="daily-layout" data-id="${id}" aria-label="${label}" title="${label}" aria-pressed="${selected === id}">${icons[id]}</button>`).join('')}
+  </div></div>`;
 }
 function boardBulkTools(items, current) {
  if (bulkScope !== 'board') return batchToggle('board', items);
@@ -1694,10 +1699,8 @@ app.addEventListener('click', async event => {
       if (question) { question.value = assistant.question; question.focus(); }
     }
     else if (action === 'new' || action?.startsWith('new-')) editEntity(id || action.slice(4));
-    else if (action === 'daily-layout' && ['board', 'list'].includes(id)) {
+    else if (action === 'daily-layout' && ['grid', 'list'].includes(id)) {
       if (save({ ...state, settings: { ...state.settings, dailyLayout: id } })) {
-        statusFilter = 'all';
-        resetBulkSelection();
         render();
         app.querySelector(`[data-action="daily-layout"][data-id="${id}"]`)?.focus();
       }
@@ -1811,7 +1814,6 @@ app.addEventListener('click', async event => {
     else if (action === 'dashboard-reset') { if(!save(updateDashboard(state,{order:[...defaultDashboard],hidden:[],pinned:[],widths:{},heights:{},showEmpty:false,limit:5})))throw Error(storageError);refreshDashboardLayout(); }
     else if (action === 'dashboard-move') { const [wid,delta]=id.split('|'); const cfg=dashboardConfig(state),order=[...cfg.order],at=order.indexOf(wid),next=at+Number(delta);if(at>=0&&next>=0&&next<order.length){[order[at],order[next]]=[order[next],order[at]];if(!save(updateDashboard(state,{order})))throw Error(storageError);refreshDashboardLayout();} }
     else if (action === 'global-group') {globalBoardGrouping=id;render();}
-    else if (action === 'daily-group') {if(!save({...state,settings:{...state.settings,dailyGroupByCategory:id==='category'}}))throw Error(storageError);render();}
     else if (action === 'notify-read'||action === 'notify-snooze') {commitNotification(id,action==='notify-read'?'read':'snooze');}
     else if (action === 'view-save') openForm('保存当前视图',field('视图名称','name','', 'text',true),'save-view');
     else if (action === 'view-open') openSavedView(id);
