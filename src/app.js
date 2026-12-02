@@ -18,6 +18,8 @@ import { saveSoftwareProject, saveSoftwareFeature, deleteSoftwareFeature,
 import { githubTimeline, githubHistorySummary } from './software-history.js';
 import { softwareOverviewHtml,softwareDetailHtml,softwareProjectFormHtml,
   softwareFeatureFormHtml } from './software-ui.js';
+import {taskColor,taskView,saveTaskDisplay,periodTaskSummary,filterPlanMetric,
+  defaultTaskTypeColors} from './task-display.js';
 import { reimbursementStatuses, reimbursementCurrencies, reimbursementProjectId,
   saveReimbursement, batchReimbursementStatus, relatedReimbursements,
   reimbursementSummary, dueReimbursementReminders } from './reimbursements.js';
@@ -36,7 +38,7 @@ let reimbursementDateStart='',reimbursementDateEnd='';
 let selectedSoftware='',softwareSection='overview',softwareTimelineOpen=false,
   softwareRange='7',softwareFrom='',softwareTo='',softwareFolderDraft=null;
 const softwareHistoryCache=new Map(),softwareHistoryLoading=new Set();
-let softwareHistoryMode='timeline';
+let softwareHistoryMode='timeline',planMetricFilter='all';
 const journal = operationJournal(localStorage);
 const obsidianSyncKey='focusos.obsidian-export.v1';
 let obsidianConfig;
@@ -237,7 +239,7 @@ function resetBulkSelection() {
   boardSelected.clear();
   otherSelected.clear();
 }
-function navigate(target) { selectedSoftware='';softwareSection='overview';softwareTimelineOpen=false;selectedReimbursement='';reimbursementBulkMode=false;reimbursementSelected.clear();activityFilter='all';resetBulkSelection(); history.replaceState(null,'',location.pathname); page = target; selectedEntity = ''; archiveView = false; viewPeriod = period(kinds.includes(page) ? page : 'day'); query = ''; statusFilter = 'all'; priorityFilter = 'all'; parentFilter = ''; categoryFilter = ''; render(); if (target === 'assistant') void loadAssistantConfiguration();
+function navigate(target) { planMetricFilter='all';selectedSoftware='';softwareSection='overview';softwareTimelineOpen=false;selectedReimbursement='';reimbursementBulkMode=false;reimbursementSelected.clear();activityFilter='all';resetBulkSelection(); history.replaceState(null,'',location.pathname); page = target; selectedEntity = ''; archiveView = false; viewPeriod = period(kinds.includes(page) ? page : 'day'); query = ''; statusFilter = 'all'; priorityFilter = 'all'; parentFilter = ''; categoryFilter = ''; render(); if (target === 'assistant') void loadAssistantConfiguration();
   if(target==='software')void loadSoftwareOverviewHistories(); }
 async function saveSnapshot(id = uid()) {
   await put('backups', { id, at: new Date().toISOString(), state: structuredClone(state) });
@@ -263,6 +265,71 @@ function bulkTools(list, scope) {
 }
 function boardView(kind) {
   return kind === 'day' && !archiveView && dailyLayout() === 'board';
+}
+function taskAccent(row) {
+  const category=categoryOf(state,row);
+  return taskColor(state.settings,row.kind==='project'?'project':row.stage?'board':row.kind,category);
+}
+function taskAccentStyle(row) {
+  return ' style="--task-accent:'+taskAccent(row)+'"';
+}
+function taskModeSwitch(kind) {
+  const current=taskView(state.settings,kind);
+  return '<div class="task-mode-switch" role="group" aria-label="任务显示方式">'+
+    [['cards','图块展示'],['rows','列表展示']].map(([id,name])=>
+      button(name,'task-view-mode',kind+'|'+id,current===id?'pill':'text-button')).join('')+'</div>';
+}
+function planTaskTotals(kind,rows,isBoard=false) {
+  const counts=periodTaskSummary(rows,isBoard?row=>row.stage==='done':row=>row.status==='done');
+  return '<div class="task-summary-switch" role="group" aria-label="任务数量概览">'+
+    [['all','总待办',counts.total],['done','已完成',counts.done],['open','未完成',counts.open]]
+    .map(([id,title,num])=>'<button type="button" data-action="plan-summary" data-id="'+id+
+      '" aria-pressed="'+(planMetricFilter===id)+'"><strong>'+num+'</strong><small>'+title+'</small></button>')
+    .join('')+'</div>';
+}
+function taskCompactRow(e,selecting=false) {
+  const project=projectOf(state,e),cat=categoryOf(state,e);
+  return '<div class="task-compact-row"'+taskAccentStyle(e)+'>'+
+    (selecting?'<input type="checkbox" data-bulk-id="'+esc(e.id)+'" aria-label="选择 '+esc(e.title)+
+      '" '+(bulkSelected.has(e.id)?'checked':'')+'>':
+      '<input class="check" type="checkbox" data-done="'+esc(e.id)+'" aria-label="完成 '+esc(e.title)+
+      '" '+(e.status==='done'?'checked':'')+(e.archived||e.status==='paused'?' disabled':'')+'>')+
+    '<div class="task-compact-main">'+button(e.title,'detail',e.id,'task-compact-title')+
+    '<small>'+esc(labels[e.kind])+(cat!==unclassifiedCategory?' · '+esc(cat.replaceAll('/',' / ')):'')+
+    (project?' · '+esc(project.title):'')+(e.deadline?' · 截止 '+esc(e.deadline):'')+'</small></div>'+
+    '<span class="badge">'+esc(e.archived?'已归档':itemStatus(e))+'</span>'+
+    '<div class="tool-actions">'+button('记录进展','progress-add','entity|'+e.id+'|')+
+    button('编辑','edit',e.id)+'</div></div>';
+}
+function boardCompactRow(task,canMove,selecting=false) {
+  const {daily,project}=boardTaskContext(state,task.dailyTaskId);
+  return '<div class="task-compact-row"'+taskAccentStyle(task)+'>'+
+    (selecting?'<input type="checkbox" data-board-bulk-id="'+esc(task.id)+'" aria-label="选择看板任务 '+
+      esc(task.title)+'" '+(boardSelected.has(task.id)?'checked':'')+'>':'')+
+    '<div class="task-compact-main">'+button(task.title,'board-edit',task.id,'task-compact-title')+
+    '<small>看板任务 · '+esc(categoryOf(state,task).replaceAll('/',' / '))+
+    (project?' · '+esc(project.title):'')+
+    (daily?' · '+esc(daily.title):'')+'</small></div>'+
+    (canMove?'<select data-daily-stage="'+esc(task.id)+'" aria-label="修改看板状态">'+
+      boardColumns.map(([id,label])=>option(id,label,task.stage)).join('')+'</select>':
+      '<span class="badge">'+esc(stageLabel(task.stage))+'</span>')+
+    '<div class="tool-actions">'+button('记录进展','progress-add','board|'+task.id+'|')+
+    button('编辑','board-edit',task.id)+'</div></div>';
+}
+function taskDisplaySettingsPanel(){
+  const names={project:'项目',month:'月度任务',week:'每周任务',day:'每日任务',board:'看板任务'};
+  const categories=categoryPaths(state).filter(path=>path!==unclassifiedCategory);
+  return '<section class="panel" aria-label="任务颜色设置"><div class="panel-head"><h2>任务显示与颜色</h2>'+
+    button('恢复默认颜色','task-colors-reset')+'</div>'+
+    '<p class="section-copy">按任务类型设置默认颜色，也可以为分类设置独立颜色。分类颜色会优先用于对应任务。</p>'+
+    '<div class="task-color-settings">'+Object.entries(names).map(([id,name])=>
+      '<label>'+name+'<input type="color" data-task-type-color="'+id+'" value="'+
+      taskColor({taskTypeColors:state.settings.taskTypeColors},id)+'"></label>').join('')+'</div>'+
+    (categories.length?'<h3>按分类设置颜色</h3><div class="task-color-settings">'+
+      categories.map(path=>'<label>'+esc(path.replaceAll('/',' / '))+
+        '<input type="color" data-task-category-color="'+esc(path)+
+        '" value="'+esc(state.settings.taskCategoryColors?.[path]||defaultTaskTypeColors.day)+'"></label>').join('')+
+      '</div>':'')+'</section>';
 }
 function toolbar(kind) {
   const board = boardView(kind);
@@ -1757,7 +1824,7 @@ function localConnectionsPage(){
  return `<section class="panel"><div class="panel-head"><h2>本地关联检查</h2>${button('检查关联','connection-check')}</div><p>仅检查文件夹是否仍获得授权，不读取项目文件。</p>${status}</section>`;
 }
 function settingsPage() {
-  return `<div class="page-heading"><div><h2>设置与数据</h2><p>个人资料、备份与本地访问权限</p></div></div><section class="panel"><div class="panel-head"><h2>个人资料</h2>${button('修改显示名称', 'profile', '', 'pill')}</div><p class="section-copy">当前名称：${esc(state.settings.name || 'weiwei')}</p></section>${categoryManagement()}<section class="panel"><h2>数据备份</h2><p class="section-copy">每日首次打开时保存一份本机备份，最多保留十份。备份包含规划和关联信息，不包含笔记正文及目录权限。</p><div class="tool-actions">${button('导出 JSON', 'export', '', 'pill')}${button('导出原始存储', 'export-raw')}${button('导入备份', 'import')}${button('立即备份', 'checkpoint')}</div><input id="import-file" type="file" accept=".json,application/json" hidden>${backups.map(b => `<div class="history-row"><span>${esc(new Date(b.at).toLocaleString('zh-CN'))}</span>${button('恢复', 'restore-backup', b.id)}</div>`).join('')}</section><section class="panel"><div class="panel-head"><h2>回收站</h2>${button('打开回收站', 'nav', 'trash', 'pill')}</div><p class="section-copy">可逐条恢复已删除的记录。当前有 ${state.trash.length} 条。</p></section>${syncSettings()}${localConnectionsPage()}<section class="panel"><h2>提醒与本地访问</h2><div class="tool-actions">${button('启用浏览器通知', 'notification')}${button('清除本地笔记缓存', 'clear-notes')}</div>${desktopSettings()}<p class="section-copy">目录权限保存在本机浏览器。</p></section>`;
+  return `<div class="page-heading"><div><h2>设置与数据</h2><p>个人资料、备份与本地访问权限</p></div></div><section class="panel"><div class="panel-head"><h2>个人资料</h2>${button('修改显示名称', 'profile', '', 'pill')}</div><p class="section-copy">当前名称：${esc(state.settings.name || 'weiwei')}</p></section>${categoryManagement()}${taskDisplaySettingsPanel()}<section class="panel"><h2>数据备份</h2><p class="section-copy">每日首次打开时保存一份本机备份，最多保留十份。备份包含规划和关联信息，不包含笔记正文及目录权限。</p><div class="tool-actions">${button('导出 JSON', 'export', '', 'pill')}${button('导出原始存储', 'export-raw')}${button('导入备份', 'import')}${button('立即备份', 'checkpoint')}</div><input id="import-file" type="file" accept=".json,application/json" hidden>${backups.map(b => `<div class="history-row"><span>${esc(new Date(b.at).toLocaleString('zh-CN'))}</span>${button('恢复', 'restore-backup', b.id)}</div>`).join('')}</section><section class="panel"><div class="panel-head"><h2>回收站</h2>${button('打开回收站', 'nav', 'trash', 'pill')}</div><p class="section-copy">可逐条恢复已删除的记录。当前有 ${state.trash.length} 条。</p></section>${syncSettings()}${localConnectionsPage()}<section class="panel"><h2>提醒与本地访问</h2><div class="tool-actions">${button('启用浏览器通知', 'notification')}${button('清除本地笔记缓存', 'clear-notes')}</div>${desktopSettings()}<p class="section-copy">目录权限保存在本机浏览器。</p></section>`;
 }
 function renderAssistant() {
   if (page === 'assistant' && !selectedEntity) render();
