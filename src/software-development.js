@@ -15,9 +15,8 @@ function repositoryName(input) {
 }
 export const normalizeSoftwareRepository = repositoryName;
 export function validateSoftwareProject(state,input) {
-  input=input?{folderName:'',folderPath:'',...input}:input;
   if(!input||!validId(input.id)||!limit(input.title,200)||!input.title.trim()||
-      !limit(input.description,5000)||!limit(input.folderName,200)||!limit(input.folderPath,2048)||
+      !limit(input.description,5000)||
       !limit(input.branch,150)||!limit(input.projectId,150)||
       !softwareStatuses.some(([id])=>id===input.status) ||
       !validTime(input.createdAt)||!validTime(input.updatedAt) ||
@@ -53,7 +52,8 @@ export function validateSoftwareProject(state,input) {
       throw Error('软件开发总结无效。');
     summaryIds.add(item.id);
   }
-  return {...input,title:input.title.trim(),repository:repo};
+  const {folderName,folderPath,...record}=input;
+  return {...record,title:input.title.trim(),repository:repo};
 }
 export function saveSoftwareProject(state,input,now=new Date().toISOString()) {
   const old=(state.softwareProjects||[]).find(x=>x.id===input.id);
@@ -62,8 +62,6 @@ export function saveSoftwareProject(state,input,now=new Date().toISOString()) {
     description:String(input.description??old?.description??''),
     repository:input.repository??old?.repository??'',
     branch:String(input.branch??old?.branch??'main').trim()||'main',
-    folderName:input.folderName??old?.folderName??'',
-    folderPath:input.folderPath??old?.folderPath??'',
     projectId:input.projectId??old?.projectId??'',
     status:input.status??old?.status??'active',
     features:old?.features||[],summaries:old?.summaries||[],
