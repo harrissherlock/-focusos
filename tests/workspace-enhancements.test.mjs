@@ -16,6 +16,19 @@ function fixture(){
  return s;
 }
 
+test('inbox is part of the configurable dashboard and preserved when preferences are saved',()=>{
+ const s=fixture();
+ assert.ok(defaultDashboard.includes('inbox'));
+ const initial=dashboardConfig(s);
+ assert.ok(initial.order.includes('inbox'));
+ const changed=updateDashboard(s,{widths:{inbox:8},pinned:['inbox']});
+ assert.equal(dashboardConfig(JSON.parse(JSON.stringify(changed))).widths.inbox,8);
+ assert.ok(dashboardConfig(changed).pinned.includes('inbox'));
+ const hidden=updateDashboard(changed,{hidden:['inbox'],pinned:[]});
+ assert.ok(dashboardConfig(hidden).hidden.includes('inbox'));
+ assert.ok(!dashboardConfig(s).hidden.includes('inbox'));
+});
+
 test('dashboard preferences keep stable order and validate visibility',()=>{
  const s=fixture(),config=dashboardConfig(s);
  assert.ok(config.order.includes('followups'));
