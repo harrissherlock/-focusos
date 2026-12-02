@@ -284,7 +284,7 @@ function taskModeSwitch(kind) {
       '</div></div>';
   }
   return '<div class="task-mode-switch" role="group" aria-label="任务显示方式">'+
-    [['cards','图块展示'],['rows','列表展示']].map(([id,name)=>
+    [['cards','图块展示'],['rows','列表展示']].map(([id,name])=>
       button(name,'task-view-mode',kind+'|'+id,current===id?'pill':'text-button')).join('')+'</div>';
 }
 function planTaskTotals(kind,rows,isBoard=false) {
