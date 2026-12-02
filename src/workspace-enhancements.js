@@ -1,9 +1,10 @@
 import { boardTaskContext, dateKey, period, projectOf, uid, suspend, validateEntity } from './domain.js';
+import { dueReimbursementReminders } from './reimbursements.js';
 
 export const dashboardWidgets = [
   ['today','今日任务'],['followups','待跟进'],['projects','项目进度'],
   ['week','本周计划'],['events','近期日程'],['inspirations','最近灵感'],
-  ['notifications','通知中心'],['recent','继续上次工作']
+  ['notifications','通知中心'],['recent','继续上次工作'],['reimbursements','待报销']
 ];
 export const defaultDashboard = dashboardWidgets.map(([id])=>id);
 const validWidgets = new Set(defaultDashboard);
@@ -146,6 +147,10 @@ export function inboxNotifications(state,now=new Date()){
  for(const card of state.boardTasks||[]){
    if(card.stage==='waiting'&&card.followUpDate&&card.followUpDate<=today)
      list.push({id:'followup:'+card.id+':'+card.followUpDate,source:card.id,kind:'followup',title:card.title,detail:'等待跟进',date:card.followUpDate});
+ }
+ for(const reminder of dueReimbursementReminders(state,now)){
+   list.push({id:reminder.id,source:reminder.source,kind:'reimbursement',
+     title:reminder.title,detail:'报销提醒',date:reminder.time.slice(0,10)});
  }
  for(const event of state.events||[]){
    if(event.done||event.date>today)continue;
