@@ -1292,6 +1292,285 @@ function projectTimelinePanel(project) {
     </div>
   </section>`;
 }
+
+function reimbursementTitle(row) {
+  return reimbursementStatuses.find(([id])=>id===row.status)?.[1]||'待报销';
+}
+function reimbursementAmount(row) {
+  return row.amount===null?'金额未填写':new Intl.NumberFormat('zh-CN',{
+    minimumFractionDigits:row.currency==='JPY'?0:2,
+    maximumFractionDigits:2
+  }).format(row.amount)+' '+row.currency;
+}
+function reimbursementTaskChoices() {
+  const entities=state.entities.filter(e=>e.kind!=='project'&&!e.archived).map(e=>({
+    id:'entity:'+e.id,title:labels[e.kind]+' · '+e.title,
+    projectId:projectOf(state,e)?.id||''
+  }));
+  const boards=(state.boardTasks||[]).filter(b=>b.stage!=='done').map(b=>({
+    id:'board:'+b.id,title:'看板任务 · '+b.title,
+    projectId:reimbursementProjectId(state,{boardTaskId:b.id,projectId:''})
+  }));
+  return [...entities,...boards];
+}
+function reimbursementTaskLink(row) {
+  return row.entityId?'entity:'+row.entityId:row.boardTaskId?'board:'+row.boardTaskId:'';
+}
+function reimbursementForm(id='',relation='') {
+  const old=(state.reimbursements||[]).find(e=>e.id===id);
+  const [kind='',ownerId='']=relation.split('|');
+  const related=kind==='project'?{projectId:ownerId}:kind==='board'?{boardTaskId:ownerId}:
+    kind==='entity'?{entityId:ownerId}:{};
+  const projectId=old?.projectId||related.projectId||reimbursementProjectId(state,related);
+  const row=old||{title:'',amount:null,currency:'CNY',expenseDate:dateKey(),
+    status:'pending',projectId,projectStepId:'',notes:'',folderPath:'',folderName:'',
+    deadline:'',reminders:[],materialsPrepared:false,...related};
+  reimbursementFolderDraft=null;
+  openForm(old?'编辑报销记录':'新建报销记录',`
+    ${field('报销事项名称','title',row.title,'text',true)}
+    <div class="form-row">
+      <label>报销金额（可选）<input type="number" name="amount" min="0" max="1000000000000" step="0.01"
+        value="${row.amount??''}" placeholder="可暂不填写"></label>
+      <label>币种<select name="currency">
+        ${reimbursementCurrencies.map(c=>option(c,c,row.currency)).join('')}
+      </select></label>
+    </div>
+    <div class="form-row">
+      ${field('费用发生日期（可选）','expenseDate',row.expenseDate||'','date')}
+      <label>报销状态<select name="status">
+        ${reimbursementStatuses.map(([status,label])=>option(status,label,row.status)).join('')}
+      </select></label>
+    </div>
+    <label>关联项目（可选）<select name="projectId" id="reimbursement-project">
+      ${option('','不关联项目',projectId)}
+      ${state.entities.filter(e=>e.kind==='project'&&(!e.archived||e.id===projectId))
+        .map(e=>option(e.id,e.title,projectId)).join('')}
+    </select></label>
+    <label>关联任务（可选）<select name="taskLink" id="reimbursement-task"
+      data-initial-value="${esc(reimbursementTaskLink(row))}"></select>
+      <small>支持月度、每周、每日任务和看板任务，每条报销记录可直接关联一项任务。</small>
+    </label>
+    <label>所属项目子分类（可选）<select name="projectStepId" id="reimbursement-step"
+      data-initial-value="${esc(row.projectStepId||'')}"></select></label>
+    <fieldset class="reminder-editor"><legend>本地报销材料</legend>
+      <div class="tool-actions">
+        ${button('选择本地文件夹','reimbursement-folder-pick','','pill')}
+        <span id="reimbursement-folder-label" role="status">${esc(row.folderName||'尚未关联文件夹')}</span>
+      </div>
+      <input type="hidden" name="folderName" value="${esc(row.folderName||'')}">
+      <label>完整文件夹路径（可选，便于复制）
+        <input name="folderPath" maxlength="2048" value="${esc(row.folderPath||'')}"
+          placeholder="例如 D:\\科研\\报销材料\\发票"></label>
+      <p class="section-copy">本地材料保留在原始文件夹；浏览器访问需要授权。选择文件夹后会保存目录关联。</p>
+    </fieldset>
+    <label class="inline-check"><input type="checkbox" name="materialsPrepared"
+      ${row.materialsPrepared?'checked':''}> 报销材料已准备齐全</label>
+    ${field('报销截止日期（可选）','deadline',row.deadline||'','date')}
+    ${reminderEditor(row.reminders||[])}
+    <label>备注<textarea name="notes" maxlength="5000" rows="4">${esc(row.notes||'')}</textarea></label>
+  `,'reimbursement',id,'保存报销记录');
+  refreshReimbursementChoices();
+}
+function refreshReimbursementChoices(changed='') {
+  if(mode!=='reimbursement')return;
+  const projectId=form.elements.projectId?.value||'';
+  const task=form.querySelector('#reimbursement-task'),step=form.querySelector('#reimbursement-step');
+  const taskValue=(changed==='project'?'':task.value||task.dataset.initialValue||'');
+  task.dataset.initialValue='';
+  const eligible=reimbursementTaskChoices().filter(item=>!projectId||item.projectId===projectId);
+  task.replaceChildren(new Option('不关联任务',''));
+  for(const item of eligible)
+    task.add(new Option(item.title,item.id));
+  task.value=eligible.some(item=>item.id===taskValue)?taskValue:'';
+  const selectedStep=changed==='project'?'':step.value||step.dataset.initialValue||'';
+  step.dataset.initialValue='';
+  const project=state.entities.find(e=>e.id===projectId&&e.kind==='project');
+  const steps=project?taskStepRows(project):[];
+  step.replaceChildren(new Option(!project?'请先选择项目':steps.length?'不关联项目子分类':'该项目暂无子分类',''));
+  for(const item of steps)step.add(new Option(taskStepPath(state,project.id,item.id).join(' / '),item.id));
+  step.value=steps.some(item=>item.id===selectedStep)?selectedStep:'';
+  step.disabled=!steps.length;
+}
+function reimbursementCompact(row) {
+  const projectId=reimbursementProjectId(state,row);
+  const project=state.entities.find(e=>e.id===projectId);
+  const task=state.entities.find(e=>e.id===row.entityId)||state.boardTasks.find(e=>e.id===row.boardTaskId);
+  return `<article class="reimbursement-row">
+    <div class="reimbursement-main">
+      ${reimbursementBulkMode?`<input type="checkbox" data-reimbursement-select="${esc(row.id)}"
+        aria-label="选择报销记录 ${esc(row.title)}" ${reimbursementSelected.has(row.id)?'checked':''}>`:''}
+      <div class="reimbursement-text">
+        ${button(esc(row.title),'reimbursement-open',row.id,'wb-row-title')}
+        <small>${esc([project?.title,task?.title,row.folderName].filter(Boolean).join(' · ')||
+          '未关联项目或任务')}${row.deadline?' · 截止 '+esc(row.deadline):''}</small>
+      </div>
+    </div>
+    <div class="reimbursement-meta"><strong>${esc(reimbursementAmount(row))}</strong>
+      <span class="badge">${esc(reimbursementTitle(row))}</span></div>
+  </article>`;
+}
+function reimbursementsPage() {
+  const stats=reimbursementSummary(state);
+  const records=(state.reimbursements||[]).filter(row=>
+    (reimbursementStatusFilter==='all'||row.status===reimbursementStatusFilter)&&
+    (!reimbursementProjectFilter||reimbursementProjectId(state,row)===reimbursementProjectFilter)&&
+    (!reimbursementSearch||(row.title+' '+row.notes).toLowerCase().includes(reimbursementSearch.toLowerCase())))
+    .sort((a,b)=>(b.expenseDate||b.createdAt||'').localeCompare(a.expenseDate||a.createdAt||''));
+  return `<div class="page-heading"><div><h2>报销记录</h2>
+    <p>集中管理待报销事项、关联任务和本地材料。</p></div>
+    ${button('＋ 新建报销','reimbursement-new','','pill')}</div>
+    <div class="reimbursement-stats">${reimbursementStatuses.map(([id,label])=>
+      `<button type="button" data-action="reimbursement-filter" data-id="${id}"
+        aria-pressed="${reimbursementStatusFilter===id}"><strong>${stats[id]}</strong><small>${label}</small></button>`).join('')}
+    </div>
+    <section class="panel">
+      <div class="reimbursement-controls">
+        <div class="daily-view-switch">
+          ${[['all','全部'],...reimbursementStatuses].map(([value,label])=>
+            `<button type="button" data-action="reimbursement-filter" data-id="${value}"
+              aria-pressed="${reimbursementStatusFilter===value}">${label}</button>`).join('')}
+        </div>
+        <label>关联项目<select id="reimbursement-filter-project">
+          ${option('','全部项目',reimbursementProjectFilter)}
+          ${state.entities.filter(e=>e.kind==='project').map(e=>option(e.id,e.title,reimbursementProjectFilter)).join('')}
+        </select></label>
+        <label>搜索事项<input id="reimbursement-filter-search" value="${esc(reimbursementSearch)}"
+          placeholder="名称或备注"></label>
+        ${button(reimbursementBulkMode?'退出批量操作':'批量操作','reimbursement-bulk-toggle')}
+      </div>
+      ${reimbursementBulkMode?`<div class="reimbursement-bulk-actions">
+        <label class="inline-check"><input type="checkbox" data-reimbursement-select-all
+          ${records.length&&records.every(row=>reimbursementSelected.has(row.id))?'checked':''}>
+          全选当前结果</label><span>已选 ${records.filter(row=>reimbursementSelected.has(row.id)).length} 项</span>
+        ${reimbursementStatuses.map(([id,label])=>button('标记'+label,'reimbursement-bulk-status',id)).join('')}
+        ${button('批量删除','reimbursement-bulk-delete','','text-button danger-button')}
+      </div>`:''}
+      ${records.length?records.map(reimbursementCompact).join(''):empty('没有符合条件的报销事项。')}
+    </section>`;
+}
+function reimbursementRelations(e) {
+  const rows=e.kind==='project'?relatedReimbursements(state,{projectId:e.id}):
+    relatedReimbursements(state,{entityId:e.id});
+  return `<section class="panel"><div class="panel-head"><h2>关联报销 · ${rows.length}</h2>
+    ${button('＋ 新建报销','reimbursement-new',(e.kind==='project'?'project':'entity')+'|'+e.id,'pill')}
+    </div>${rows.length?rows.map(row=>`<div class="reimbursement-related">
+      ${button(esc(row.title),'reimbursement-open',row.id)}
+      <small>${esc(reimbursementAmount(row))} · ${esc(reimbursementTitle(row))}</small></div>`).join(''):
+      empty('尚未关联报销记录。')}</section>`;
+}
+function reimbursementDetail() {
+  const row=(state.reimbursements||[]).find(e=>e.id===selectedReimbursement);
+  if(!row){selectedReimbursement='';return reimbursementsPage();}
+  const project=state.entities.find(e=>e.id===reimbursementProjectId(state,row));
+  const task=state.entities.find(e=>e.id===row.entityId);
+  const board=state.boardTasks.find(e=>e.id===row.boardTaskId);
+  const folder=handles.get('reimbursement-'+row.id);
+  const files=reimbursementFolderFiles.get(row.id)||[];
+  const history=[...(row.history||[])].sort((a,b)=>b.at.localeCompare(a.at));
+  return `<div class="page-heading"><div><p>报销记录详情</p><h2>${esc(row.title)}</h2></div>
+    <div class="tool-actions">
+      ${button('返回报销记录','reimbursement-back')}
+      ${button('编辑','reimbursement-edit',row.id,'pill')}
+      ${button('删除','reimbursement-delete',row.id,'text-button danger-button')}
+    </div></div>
+    <div class="two-columns">
+      <section class="panel"><div class="reimbursement-detail-head">
+        <strong>${esc(reimbursementAmount(row))}</strong><span class="badge">${esc(reimbursementTitle(row))}</span></div>
+        ${row.expenseDate?`<p>费用发生日期：${esc(row.expenseDate)}</p>`:''}
+        ${row.submittedAt?`<p>提交日期：${esc(row.submittedAt)}</p>`:''}
+        ${row.reimbursedAt?`<p>报销完成日期：${esc(row.reimbursedAt)}</p>`:''}
+        ${row.deadline?`<p>报销截止日期：${esc(row.deadline)}</p>`:''}
+        <p>材料状态：${row.materialsPrepared?'已准备齐全':'待准备'}</p>
+        ${row.notes?`<p class="long-text">${esc(row.notes)}</p>`:''}
+        <div class="tool-actions">
+          ${button(row.materialsPrepared?'标记材料待准备':'标记材料已齐全','reimbursement-ready',row.id)}
+          ${reimbursementStatuses.filter(([id])=>id!==row.status)
+            .map(([id,label])=>button('标记'+label,'reimbursement-status',row.id+'|'+id)).join('')}
+        </div>
+      </section>
+      <section class="panel"><h2>关联信息</h2>
+        ${project?`<p>项目：${button(esc(project.title),'detail',project.id)}</p>`:''}
+        ${row.projectStepId&&project?`<p>项目子分类：${esc(projectStepPath(state,project.id,row.projectStepId))}</p>`:''}
+        ${task?`<p>任务：${button(esc(task.title),'detail',task.id)}</p>`:''}
+        ${board?`<p>看板任务：${button(esc(board.title),'board-edit',board.id)}</p>`:''}
+        ${!project&&!task&&!board?'<p class="section-copy">尚未关联项目或任务。</p>':''}
+        <p>已设置 ${row.reminders.length} 次提醒。</p>
+      </section>
+    </div>
+    <section class="panel reimbursement-folder-panel"><div class="panel-head">
+      <h2>本地报销材料</h2>${button('选择文件夹','reimbursement-folder',row.id,'pill')}</div>
+      <p>${esc(row.folderName||'尚未关联文件夹')}${!folder&&row.folderName?' · 当前设备需要重新选择文件夹':''}</p>
+      ${row.folderPath?`<p><code>${esc(row.folderPath)}</code>
+        ${button('复制路径','reimbursement-copy-path',row.id)}</p>`:''}
+      <div class="tool-actions">
+        ${folder?button('查看文件夹内容','reimbursement-folder-files',row.id):''}
+        ${row.folderName||row.folderPath?button('解除文件夹关联','reimbursement-unlink-folder',row.id):''}
+      </div>
+      ${files.length?`<ul class="reimbursement-files">
+        ${files.map(item=>`<li>
+          ${item.kind==='file'?button('📄 '+esc(item.name),'reimbursement-file-open',
+            row.id+'|'+encodeURIComponent(item.name)):esc('📁 '+item.name)}</li>`).join('')}
+        </ul>`:''}
+      <p class="section-copy">仅查看本地文件，不会上传或修改原始材料。</p>
+    </section>
+    <section class="panel"><h2>报销状态历史</h2>
+      ${history.map(entry=>`<div class="timeline"><small>${esc(entry.date)}</small>
+        <p>${esc(reimbursementStatuses.find(([id])=>id===entry.status)?.[1]||entry.status)}</p></div>`).join('')||
+        empty('尚无状态变更记录。')}</section>`;
+}
+async function reimbursementPickFolder(recordId='') {
+  if(!window.showDirectoryPicker)throw Error('当前浏览器不支持文件夹访问，请使用 Edge 或 Chrome。');
+  const handle=await window.showDirectoryPicker({mode:'read'});
+  if(recordId) {
+    const record=(state.reimbursements||[]).find(row=>row.id===recordId);
+    if(!record)throw Error('报销记录不存在。');
+    await put('handles',{id:'reimbursement-'+recordId,handle});
+    handles.set('reimbursement-'+recordId,handle);
+    if(!save(saveReimbursement(state,{id:recordId,folderName:handle.name,
+       folderPath:record.folderName===handle.name?record.folderPath:''})))throw Error(storageError);
+    reimbursementFolderFiles.delete(recordId);
+    render();
+    toast('本地材料文件夹已关联');
+    return;
+  }
+  reimbursementFolderDraft=handle;
+  form.elements.folderName.value=handle.name;
+  form.querySelector('#reimbursement-folder-label').textContent=handle.name+'（已选择）';
+}
+async function reimbursementReadFolder(id) {
+  const handle=handles.get('reimbursement-'+id);
+  if(!handle)throw Error('请重新选择本地文件夹。');
+  let access=typeof handle.queryPermission==='function'?
+    await handle.queryPermission({mode:'read'}):'granted';
+  if(access!=='granted'&&typeof handle.requestPermission==='function')
+    access=await handle.requestPermission({mode:'read'});
+  if(access!=='granted')throw Error('需要授权读取本地报销材料。');
+  const files=[];
+  for await(const item of handle.values()) {
+    if(files.length>=100)break;
+    if(item.name.startsWith('.'))continue;
+    files.push({name:item.name,kind:item.kind});
+  }
+  files.sort((a,b)=>a.kind.localeCompare(b.kind)||a.name.localeCompare(b.name,'zh-CN'));
+  reimbursementFolderFiles.set(id,files);
+  if(selectedReimbursement===id)render();
+}
+async function reimbursementOpenFile(encoded) {
+  const [id,name]=encoded.split('|');
+  const handle=handles.get('reimbursement-'+id);
+  if(!handle)throw Error('请重新选择材料文件夹。');
+  const fileName=decodeURIComponent(name||'');
+  if(!fileName||fileName.includes('/')||fileName.includes('\\')||fileName==='..')
+    throw Error('文件名称无效。');
+  const file=await(await handle.getFileHandle(fileName)).getFile();
+  const url=URL.createObjectURL(file);
+  const target=window.open(url,'_blank','noopener');
+  if(!target) {
+    const link=document.createElement('a');link.href=url;link.download=file.name;link.click();
+  }
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+
 function projectExperimentsPanel(project) {
   const list=(state.experiments||[]).filter(item=>item.projectId===project.id);
   return `<section class="panel"><div class="panel-head"><h2>科研实验 · ${list.length}</h2>
