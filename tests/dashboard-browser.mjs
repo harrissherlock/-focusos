@@ -1,0 +1,434 @@
+import assert from 'node:assert/strict';
+import {spawn,spawnSync} from 'node:child_process';
+import {mkdtemp,mkdir,readFile,rm,writeFile} from 'node:fs/promises';
+import {createServer} from 'node:net';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const root=fileURLToPath(new URL('../',import.meta.url));
+const chrome=process.env.CHROME_BIN ||
+  ['google-chrome','google-chrome-stable','chromium','chromium-browser']
+    .find(name=>spawnSync('which',[name],{stdio:'ignore'}).status===0);
+if(!chrome)throw Error('找不到 Chromium 或 Google Chrome。');
+
+function port(){
+  return new Promise((resolve,reject)=>{
+    const server=createServer();
+    server.once('error',reject);
+    server.listen(0,'127.0.0.1',()=>{const p=server.address().port;server.close(()=>resolve(p));});
+  });
+}
+async function until(callback,message,timeout=15000){
+  const expires=Date.now()+timeout;
+  while(Date.now()<expires){
+    try {const value=await callback();if(value)return value;}catch{}
+    await new Promise(resolve=>setTimeout(resolve,130));
+  }
+  throw Error(message);
+}
+const serverPort=await port();
+const profile=await mkdtemp(join(tmpdir(),'focusos-dashboard-'));
+const app=spawn(process.execPath,['scripts.mjs','serve','--port',String(serverPort)],{cwd:root,stdio:'ignore'});
+let chromeProcess,ws;
+try {
+  const url='http://127.0.0.1:'+serverPort+'/';
+  await until(async()=>{const r=await fetch(url);return r.ok;},'FocusOS 服务启动失败。');
+  chromeProcess=spawn(chrome,['--headless=new','--no-sandbox','--disable-gpu',
+    '--disable-dev-shm-usage','--remote-allow-origins=*','--remote-debugging-port=0',
+    '--user-data-dir='+profile,'about:blank'],{stdio:'ignore'});
+  const debug=await until(async()=>{
+    const contents=await readFile(join(profile,'DevToolsActivePort'),'utf8');
+    return Number(contents.split('\n')[0]);
+  },'浏览器调试端口不可用。');
+  const target=await until(async()=>{
+    const data=await (await fetch('http://127.0.0.1:'+debug+'/json')).json();
+    return data.find(row=>row.type==='page')?.webSocketDebuggerUrl;
+  },'未找到浏览器页面。');
+  ws=new WebSocket(target);
+  await new Promise((resolve,reject)=>{
+    ws.addEventListener('open',resolve,{once:true});
+    ws.addEventListener('error',reject,{once:true});
+  });
+  const pending=new Map();let serial=0;
+  ws.addEventListener('message',event=>{
+    const message=JSON.parse(event.data);
+    if(!message.id||!pending.has(message.id))return;
+    const {resolve,reject}=pending.get(message.id);pending.delete(message.id);
+    if(message.error)reject(Error(message.error.message));else resolve(message.result);
+  });
+  function send(method,params={}){
+    const id=++serial;
+    return new Promise((resolve,reject)=>{
+      pending.set(id,{resolve,reject});
+      ws.send(JSON.stringify({id,method,params}));
+    });
+  }
+  async function evaluate(expression){
+    const result=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+    if(result.exceptionDetails)throw Error(result.exceptionDetails.text);
+    return result.result.value;
+  }
+  async function clickAt(selector){
+    const bounds=await evaluate(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});if(!el)return null;el.scrollIntoView({block:'nearest'});const r=el.getBoundingClientRect();const x=r.left+r.width/2,y=r.top+r.height/2;return {x,y,visible:r.width>0&&r.height>0&&x>=0&&x<innerWidth&&y>=0&&y<innerHeight,hit:document.elementFromPoint(x,y)?.closest(${JSON.stringify(selector)})===el};})()`);
+    assert.ok(bounds?.visible,`控件没有出现在可视区域：${selector}`);
+    assert.ok(bounds.hit,`控件被其他页面元素遮挡：${selector}`);
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:bounds.x,y:bounds.y});
+    await send('Input.dispatchMouseEvent',{type:'mousePressed',x:bounds.x,y:bounds.y,button:'left',clickCount:1});
+    await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:bounds.x,y:bounds.y,button:'left',clickCount:1});
+  }
+  await send('Page.enable');
+  await send('Runtime.enable');
+  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  await send('Page.navigate',{url});
+  await until(()=>evaluate("document.readyState==='complete'&&!!document.querySelector('[data-action=\"dashboard-config\"]')"),'首页未正常打开。');
+  const capture=async name=>{
+    if(process.env.CAPTURE_DASHBOARD!=='1')return;
+    const image=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true});
+    await mkdir(join(root,'tests','artifacts'),{recursive:true});
+    await writeFile(join(root,'tests','artifacts',name+'.png'),Buffer.from(image.data,'base64'));
+  };
+  assert.equal(await evaluate("document.querySelectorAll('.summary-card').length"),0);
+  assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),0);
+  assert.equal(await evaluate("!!document.querySelector('.wb-welcome-panel')"),true);
+  assert.equal(await evaluate("document.querySelectorAll('.wb-welcome-panel').length"),1);
+  assert.ok(await evaluate("(()=>{const grid=document.querySelector('.wb-smart-grid').getBoundingClientRect(),card=document.querySelector('.wb-welcome-panel').getBoundingClientRect();return card.width>=Math.min(600,grid.width*.7)&&card.right<=grid.right+2&&card.left>=grid.left-2})()"),'空白总览的欢迎卡片宽度不足或超出网格。');
+  assert.ok(await evaluate("document.querySelector('.wb-welcome-copy h3').getBoundingClientRect().height<90"),'欢迎卡片标题发生异常纵向换行。');
+  assert.equal(await evaluate("!!document.querySelector('.wb-overview-strip')"),false);
+  assert.ok(await evaluate("document.querySelector('.wb-smart-grid').getBoundingClientRect().top-document.querySelector('.wb-overview-heading').getBoundingClientRect().bottom<90"),'工作台顶部存在过大的空白。');
+  await capture('dashboard-empty-desktop');
+
+  // The editor remains separate from the overview and retains the original controls.
+  assert.equal(await evaluate("!!document.querySelector('.wb-dashboard-editor')"),false);
+  await clickAt('.wb-settings-trigger');
+  assert.equal(await evaluate("!!document.querySelector('.wb-dashboard-editor')"),true);
+  assert.equal(await evaluate("document.querySelectorAll('.wb-config-item').length"),8);
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('.wb-dashboard-overlay')).position"),'fixed');
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('.wb-dashboard-editor')).color"),'rgb(85, 71, 67)');
+  assert.equal(await evaluate("document.querySelector('.wb-dashboard-editor').tagName"),'SECTION');
+  assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),0);
+  await capture('dashboard-settings-drawer');
+  await evaluate("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
+  assert.equal(await evaluate("!!document.querySelector('.wb-dashboard-editor')"),false);
+  await evaluate("document.querySelector('[data-action=\"dashboard-config\"]').click()");
+
+  await clickAt('.wb-config-item[data-dashboard-drag="today"] [data-action="dashboard-toggle"]');
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.pinned.includes('today')"),true);
+  assert.equal(await evaluate("!!document.querySelector('[data-dashboard-widget=\"today\"]')"),true);
+  assert.equal(await evaluate("!!document.querySelector('.wb-welcome-panel')"),false);
+  await clickAt('.wb-config-item[data-dashboard-drag="today"] [data-action="dashboard-toggle"]');
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.hidden.includes('today')"),true);
+  assert.equal(await evaluate("document.querySelector('.wb-config-item[data-dashboard-drag=\"today\"] button[data-action=\"dashboard-toggle\"]').textContent.trim()"),'显示');
+  assert.equal(await evaluate("!!document.querySelector('[data-dashboard-widget=\"today\"]')"),false);
+
+  const moved=await evaluate("document.querySelectorAll('.wb-config-item')[1].dataset.dashboardDrag");
+  await evaluate("document.querySelector('.wb-config-item[data-dashboard-drag=\"'+document.querySelectorAll('.wb-config-item')[1].dataset.dashboardDrag+'\"] button[data-action=\"dashboard-move\"][data-id$=\"|-1\"]').click()");
+  assert.equal(await evaluate("document.querySelector('.wb-config-item').dataset.dashboardDrag"),moved);
+  await evaluate("(()=>{const e=document.querySelector('[data-dashboard-width=\"projects\"]');e.value='8';e.dispatchEvent(new Event('change',{bubbles:true}))})()");
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.widths.projects"),8);
+  await evaluate("(()=>{const e=document.querySelector('[data-dashboard-height=\"projects\"]');e.value='320';e.dispatchEvent(new Event('change',{bubbles:true}))})()");
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.heights.projects"),320);
+  await evaluate("const input=document.querySelector('#dashboard-limit');input.value='7';input.dispatchEvent(new Event('change',{bubbles:true}));");
+  assert.equal(await evaluate("document.querySelector('#dashboard-limit').value"),'7');
+
+  await evaluate("document.querySelector('[data-action=\"dashboard-config\"]').click()");
+  assert.equal(await evaluate("!!document.querySelector('.wb-dashboard-editor')"),false);
+  await send('Page.reload',{ignoreCache:true});
+  await until(()=>evaluate("document.readyState==='complete'&&!!document.querySelector('[data-action=\"dashboard-config\"]')"),'刷新后未正常加载首页。');
+  assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),0);
+  assert.equal(await evaluate("!!document.querySelector('.wb-welcome-panel')"),true);
+  await evaluate("document.querySelector('[data-action=\"dashboard-config\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.wb-config-item').length"),8);
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.widths.projects"),8);
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.heights.projects"),320);
+  assert.equal(await evaluate("document.querySelector('#dashboard-limit').value"),'7');
+  assert.equal(await evaluate("document.querySelector('.wb-config-item').dataset.dashboardDrag"),moved);
+  await evaluate("document.querySelector('[data-action=\"dashboard-reset\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),0);
+  assert.equal(await evaluate("Object.keys(JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.widths).length"),0);
+  assert.equal(await evaluate("document.querySelector('#dashboard-limit').value"),'5');
+  const dragged=await evaluate("document.querySelectorAll('.wb-config-item')[3].dataset.dashboardDrag");
+  await evaluate("const rows=[...document.querySelectorAll('.wb-config-item')];const transfer=new DataTransfer();rows[3].dispatchEvent(new DragEvent('dragstart',{bubbles:true,cancelable:true,dataTransfer:transfer}));const bounds=rows[0].getBoundingClientRect();rows[0].dispatchEvent(new DragEvent('dragover',{bubbles:true,cancelable:true,dataTransfer:transfer,clientY:bounds.top+2}));rows[0].dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer,clientY:bounds.top+2}));");
+  assert.equal(await evaluate("document.querySelector('.wb-config-item').dataset.dashboardDrag"),dragged);
+  assert.equal(await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"import-center\"]')===null"),true);
+  assert.equal(await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"obsidian\"]')!==null"),true);
+  await evaluate("document.querySelector('#dashboard-show-empty').click()");
+  assert.equal(await evaluate("document.querySelector('#dashboard-show-empty').checked"),true);
+  assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),8);
+  await evaluate("document.querySelector('[data-action=\"dashboard-config\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),8);
+  await send('Page.reload',{ignoreCache:true});
+  await until(()=>evaluate("document.readyState==='complete'&&!!document.querySelector('[data-action=\"dashboard-config\"]')"),'显示空模块的设置未保存。');
+  assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),8);
+  await evaluate("document.querySelector('[data-action=\"dashboard-config\"]').click()");
+  await evaluate("document.querySelector('#dashboard-show-empty').click()");
+  await evaluate("document.querySelector('[data-action=\"dashboard-reset\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"dashboard-config\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),0);
+  assert.equal(await evaluate("!!document.querySelector('.wb-welcome-panel')"),true);
+  await evaluate("document.querySelector('.wb-welcome-actions [data-action=\"new\"][data-id=\"day\"]').click()");
+  await until(()=>evaluate("!!document.querySelector('#edit-form input[name=\"title\"]')"),'新建每日任务窗口未打开。');
+  await evaluate("document.querySelector('#edit-form input[name=\"title\"]').value='整理论文实验数据';document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("document.querySelector('.wb-task-row')?.textContent.includes('整理论文实验数据')"),'新建任务未出现在工作台首页。');
+  assert.equal(await evaluate("!!document.querySelector('.wb-welcome-panel')"),false);
+  assert.equal(await evaluate("!!document.querySelector('.wb-overview-strip')"),true);
+  assert.ok(await evaluate("document.querySelector('.wb-smart-grid').getBoundingClientRect().top-document.querySelector('.wb-overview-strip').getBoundingClientRect().bottom<90"),'工作台概况和任务之间存在过大的空白。');
+  assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),1);
+  assert.ok(await evaluate("document.querySelector('.wb-widget-shell').getBoundingClientRect().width > document.querySelector('.wb-smart-grid').getBoundingClientRect().width * .45"),'模块宽度明显小于设置值。');
+  assert.equal(await evaluate("document.querySelector('.wb-task-category')?.textContent.includes('未分类')"),true);
+  await new Promise(resolve=>setTimeout(resolve,1700));
+  await capture('dashboard-with-tasks-desktop');
+  await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  await until(()=>evaluate("document.documentElement.clientWidth<=390"),'移动端视口未应用。');
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('.wb-smart-grid')).gridTemplateColumns.split(' ').length"),6);
+  assert.ok(await evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth")<=3,'移动端首页出现水平溢出。');
+  await capture('dashboard-with-tasks-mobile');
+  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  await evaluate("document.querySelector('[data-action=\\\"nav\\\"][data-id=\\\"project\\\"]').click()");
+  await evaluate("document.querySelector('[data-action=\\\"new\\\"][data-id=\\\"project\\\"]').click()");
+  await until(()=>evaluate("!!document.querySelector('#edit-form input[name=\\\"title\\\"]')"),'项目窗口未打开。');
+  await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='科研项目';document.querySelector('#edit-form select[name=\\\"projectStorageMode\\\"]').value='record';document.querySelector('#edit-form').requestSubmit()");
+  const projectId=await until(async()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.kind==='project'&&x.title==='科研项目')?.id"),'项目未保存。');
+  const dailyId=await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.kind==='day')?.id");
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"home\"]').click()");
+  await until(()=>evaluate("document.querySelectorAll('.wb-widget-shell').length===2"),'工作台没有展示每日任务与项目进度。');
+  assert.equal(await evaluate("document.querySelectorAll('.wb-smart-grid>.wb-widget-shell').length"),2);
+  assert.ok(await evaluate("(()=>{const grid=document.querySelector('.wb-smart-grid').getBoundingClientRect();const blocks=[...document.querySelectorAll('.wb-smart-grid>.wb-widget-shell')].map(el=>el.getBoundingClientRect());return blocks.every(r=>r.width>=grid.width*.4&&r.right<=grid.right+2&&r.left>=grid.left-2)})()"),'项目卡片宽度与容器不匹配。');
+  assert.equal(await evaluate("document.querySelectorAll('.wb-compact-empty').length"),0);
+  await capture('dashboard-with-tasks-and-projects');
+
+  // Place and resize modules directly on the dashboard while its settings panel is open.
+  await clickAt('.wb-settings-trigger');
+  assert.equal(await evaluate("document.querySelector('.wb-dashboard-editor')!==null"),true);
+  assert.ok(await evaluate("(()=>{const r=document.querySelector('.wb-widget-grip[data-dashboard-drag=\"projects\"]').getBoundingClientRect();return document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)?.closest('[data-dashboard-drag]')?.dataset.dashboardDrag==='projects'})()"),'工作台模块的拖动手柄被遮挡。');
+  await evaluate("(()=>{const source=document.querySelector('.wb-widget-grip[data-dashboard-drag=\"projects\"]');const target=document.querySelector('[data-dashboard-widget=\"today\"]');const transfer=new DataTransfer();source.dispatchEvent(new DragEvent('dragstart',{bubbles:true,cancelable:true,dataTransfer:transfer}));const rect=target.getBoundingClientRect();target.dispatchEvent(new DragEvent('dragover',{bubbles:true,cancelable:true,dataTransfer:transfer,clientY:rect.top+2}));target.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer,clientY:rect.top+2}));})()");
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.order.indexOf('projects')<JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.order.indexOf('today')"),true);
+  assert.equal(await evaluate("document.querySelector('.wb-smart-grid>.wb-widget-shell').dataset.dashboardWidget"),'projects');
+  await evaluate("(()=>{const e=document.querySelector('[data-dashboard-width=\"today\"]');e.value='6';e.dispatchEvent(new Event('change',{bubbles:true}))})()");
+  const widthBefore=await evaluate("document.querySelector('[data-dashboard-widget=\"today\"]').getBoundingClientRect().width");
+  const heightBefore=await evaluate("document.querySelector('[data-dashboard-widget=\"today\"]').getBoundingClientRect().height");
+  const handle=await evaluate("(()=>{const r=document.querySelector('[data-dashboard-resize=\"today\"]').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()");
+  await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:handle.x,y:handle.y});
+  await send('Input.dispatchMouseEvent',{type:'mousePressed',x:handle.x,y:handle.y,button:'left',clickCount:1});
+  await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:handle.x+135,y:handle.y+90,button:'left',buttons:1});
+  await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:handle.x+135,y:handle.y+90,button:'left',clickCount:1});
+  await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.widths.today>6&&JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.heights.today>=180"),'拖动模块右下角未保存新尺寸。');
+  const widthAfter=await evaluate("document.querySelector('[data-dashboard-widget=\"today\"]').getBoundingClientRect().width");
+  assert.ok(widthAfter>widthBefore+25,'调整宽度后没有改变实际卡片宽度。');
+  const heightAfter=await evaluate("document.querySelector('[data-dashboard-widget=\"today\"]').getBoundingClientRect().height");
+  assert.ok(heightAfter>heightBefore+40,'调整高度后没有改变实际卡片高度。');
+  await capture('dashboard-layout-customized');
+  await evaluate("document.querySelector('.wb-editor-header [data-action=\"dashboard-config\"]').click()");
+  await send('Page.reload',{ignoreCache:true});
+  await until(()=>evaluate("document.readyState==='complete'&&document.querySelectorAll('.wb-smart-grid>.wb-widget-shell').length===2"),'布局调整后刷新没有保留模块。');
+  assert.ok(await evaluate("document.querySelector('[data-dashboard-widget=\"today\"]').getBoundingClientRect().width>document.querySelector('.wb-smart-grid').getBoundingClientRect().width*.5"),'模块宽度刷新后未保留。');
+  assert.equal(await evaluate("document.querySelector('.wb-smart-grid>.wb-widget-shell').dataset.dashboardWidget"),'projects');
+  assert.ok(await evaluate("document.querySelector('[data-dashboard-widget=\"today\"]').getBoundingClientRect().height>=JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.heights.today"),'模块高度刷新后未保留。');
+
+
+
+  await evaluate("document.querySelector('[data-action=\\\"nav\\\"][data-id=\\\"inbox\\\"]').click()");
+  await evaluate("document.querySelector('[data-action=\\\"capture\\\"]').click()");
+  await until(()=>evaluate("!!document.querySelector('#edit-form select[name=\\\"entityId\\\"]')"),'收集箱关联选择不可用。');
+  assert.equal(await evaluate("document.querySelectorAll('#edit-form select[name=\\\"entityId\\\"] optgroup').length"),4);
+  await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='尝试新的实验';document.querySelector('#edit-form textarea[name=\\\"notes\\\"]').value='需要进一步整理';document.querySelector('#edit-form select[name=\\\"entityId\\\"]').value="+JSON.stringify(projectId)+";document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("document.querySelector('.inbox-link')?.textContent.includes('科研项目')"),'收集箱未显示项目关联。');
+  const inboxId=await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).inbox[0]?.id");
+  await evaluate("document.querySelector('[data-action=\\\"capture-edit\\\"]').click()");
+  assert.equal(await evaluate("document.querySelector('#edit-form select[name=\\\"entityId\\\"]').value"),projectId);
+  await evaluate("document.querySelector('#edit-form select[name=\\\"entityId\\\"]').value="+JSON.stringify(dailyId)+";document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("document.querySelector('.inbox-link')?.textContent.includes('每日任务')"),'编辑关联后未更新显示。');
+  await evaluate("document.querySelector('[data-action=\\\"capture-edit\\\"]').click()");
+  await evaluate("document.querySelector('#edit-form select[name=\\\"entityId\\\"]').value="+JSON.stringify(projectId)+";document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("document.querySelector('.inbox-link')?.textContent.includes('科研项目')"),'修改关联后未返回项目。');
+  await evaluate("document.querySelector('[data-action=\\\"inbox-convert\\\"]').click()");
+  await until(()=>evaluate("!!document.querySelector('#edit-form select[name=\\\"kind\\\"]')"),'转换类型窗口未打开。');
+  await evaluate("document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("!!document.querySelector('#edit-form input[name=\\\"inboxId\\\"]')"),'未进入每日任务编辑。');
+  assert.equal(await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value"),'尝试新的实验');
+  assert.equal(await evaluate("document.querySelector('#edit-form select[name=\\\"projectId\\\"]').value"),projectId);
+  await evaluate("document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).inbox.length===0"),'收集记录转换后仍在收集箱。');
+  const converted=await evaluate("(()=>{const s=JSON.parse(localStorage.getItem('focusos.v2'));return s.entities.find(e=>e.title==='尝试新的实验');})()");
+  assert.equal(converted.projectId,projectId);
+  assert.equal(converted.sourceEntityId,projectId);
+  assert.equal(converted.kind,'day');
+  await send('Page.reload',{ignoreCache:true});
+  await until(()=>evaluate("document.readyState==='complete'&&JSON.parse(localStorage.getItem('focusos.v2')).entities.some(x=>x.title==='尝试新的实验')"),'转换后关联未保留。');
+  await evaluate("document.querySelector('[data-action=\\\"nav\\\"][data-id=\\\"inspiration\\\"]').click()");
+  assert.equal(await evaluate("document.querySelector('[data-action=\\\"idea-filter\\\"][data-id=\\\"科研\\\"]')!==null"),true);
+  assert.equal(await evaluate("document.querySelector('[data-action=\\\"idea-filter\\\"][data-id=\\\"生活\\\"]')!==null"),true);
+  await evaluate("document.querySelector('[data-action=\\\"idea-new\\\"]').click()");
+  await until(()=>evaluate("!!document.querySelector('#edit-form input[name=\\\"category\\\"]')"),'灵感分类输入不可用。');
+  assert.ok(await evaluate("document.querySelectorAll('#idea-category-options option').length")>=5);
+  await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='新实验灵感';document.querySelector('#edit-form textarea[name=\\\"body\\\"]').value='实验构想';document.querySelector('#edit-form input[name=\\\"category\\\"]').value='科研';document.querySelector('#edit-form select[name=\\\"entityId\\\"]').value="+JSON.stringify(projectId)+";document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("document.querySelector('.idea-card')?.textContent.includes('新实验灵感')"),'科研灵感未显示。');
+  assert.equal(await evaluate("document.querySelector('.idea-card .idea-category-label').textContent"),'科研');
+  await evaluate("document.querySelector('[data-action=\\\"idea-filter\\\"][data-id=\\\"生活\\\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.idea-card').length"),0);
+  await evaluate("document.querySelector('[data-action=\\\"idea-new\\\"]').click()");
+  assert.equal(await evaluate("document.querySelector('#edit-form input[name=\\\"category\\\"]').value"),'生活');
+  await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='居家整理';document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("document.querySelector('.idea-card')?.textContent.includes('居家整理')"),'生活灵感未显示。');
+  assert.equal(await evaluate("document.querySelectorAll('.idea-card').length"),1);
+  await evaluate("document.querySelector('[data-action=\\\"idea-filter\\\"][data-id=\\\"科研\\\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.idea-card').length"),1);
+  assert.equal(await evaluate("document.querySelector('.idea-card h3').textContent"),'新实验灵感');
+  await evaluate("document.querySelector('.idea-card [data-action=\\\"idea-edit\\\"]').click()");
+  assert.equal(await evaluate("document.querySelector('#edit-form input[name=\\\"category\\\"]').value"),'科研');
+  assert.equal(await evaluate("document.querySelector('#edit-form select[name=\\\"entityId\\\"]').value"),projectId);
+  await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='已整理的新实验';document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("document.querySelector('.idea-card')?.textContent.includes('已整理的新实验')"),'编辑后灵感未显示。');
+  await evaluate("document.querySelector('[data-action=\\\"idea-filter\\\"][data-id=\\\"全部\\\"]').click()");
+  await evaluate("document.querySelector('[data-action=\\\"idea-new\\\"]').click()");
+  await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='徒步路线';document.querySelector('#edit-form input[name=\\\"category\\\"]').value='旅行';document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("!!document.querySelector('[data-action=\\\"idea-filter\\\"][data-id=\\\"旅行\\\"]')"),'自定义分类未生成。');
+  await evaluate("document.querySelector('[data-action=\\\"idea-filter\\\"][data-id=\\\"旅行\\\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.idea-card').length"),1);
+  await send('Page.reload',{ignoreCache:true});
+  await until(()=>evaluate("document.readyState==='complete'&&!!document.querySelector('[data-action=\\\"nav\\\"][data-id=\\\"inspiration\\\"]')"),'刷新后页面未加载。');
+  await evaluate("document.querySelector('[data-action=\\\"nav\\\"][data-id=\\\"inspiration\\\"]').click()");
+  assert.equal(await evaluate("document.querySelector('[data-action=\\\"idea-filter\\\"][data-id=\\\"旅行\\\"]')!==null"),true);
+  assert.equal(await evaluate("document.querySelector('[data-action=\\\"idea-filter\\\"][data-id=\\\"科研\\\"] span').textContent.trim()"),'1');
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).inspirations.find(x=>x.title==='已整理的新实验')?.entityId"),projectId);
+  await evaluate("document.querySelector('[data-action=\\\"nav\\\"][data-id=\\\"month\\\"]').click()");
+  await evaluate("document.querySelector('[data-action=\\\"new\\\"][data-id=\\\"month\\\"]').click()");
+  await until(()=>evaluate("!!document.querySelector('#edit-form input[name=\\\"title\\\"]')"),'月度任务窗口未打开。');
+  await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='数据标注';document.querySelector('#edit-form').requestSubmit()");
+  const annotationId=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.title==='数据标注')?.id"),'数据标注任务未保存。');
+  await evaluate(`document.querySelector('[data-action="detail"][data-id="${annotationId}"]').click()`);
+  await until(()=>evaluate("!!document.querySelector('[data-action=\\\"task-step-add\\\"]')"),'任务环节管理不可用。');
+  await evaluate("document.querySelector('[data-action=\\\"task-step-add\\\"]').click()");
+  await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='数据标注调研';document.querySelector('#edit-form').requestSubmit()");
+  const researchStep=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(e=>e.title==='数据标注')?.steps?.find(s=>s.title==='数据标注调研')?.id"),'数据标注调研环节未保存。');
+  assert.equal(await evaluate("document.querySelectorAll('.task-phase-row').length"),1);
+  await evaluate(`document.querySelector('[data-action="task-step-child"][data-id="${annotationId}|${researchStep}"]').click()`);
+  assert.equal(await evaluate("document.querySelector('#edit-form select[name=\"parentId\"]').value"),researchStep);
+  await evaluate("document.querySelector('#edit-form input[name=\"title\"]').value='标注软件比较';document.querySelector('#edit-form').requestSubmit()");
+  const comparisonStep=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(e=>e.title==='数据标注')?.steps?.find(s=>s.title==='标注软件比较')?.id"),'二级任务环节未保存。');
+  assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).entities.find(e=>e.title==='数据标注').steps.find(s=>s.id==="${comparisonStep}").parentId`),researchStep);
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"inbox\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"capture\"]').click()");
+  await evaluate(`document.querySelector('#edit-form input[name="title"]').value='标注调研资料';{ const selector=document.querySelector('#edit-form select[name="entityId"]');selector.value="${annotationId}";selector.dispatchEvent(new Event('change',{bubbles:true})); }`);
+  await until(()=>evaluate("!!document.querySelector('#association-explorer [data-action=\"association-select\"]')"),'收集箱任务树未展示。');
+  await evaluate(`document.querySelector('#association-explorer [data-action="association-select"][data-id="${comparisonStep}"]').click()`);
+  await evaluate("document.querySelector('#association-explorer input[name=\"newStep\"]').value='标注比较总结';document.querySelector('#association-explorer [data-action=\"association-add\"]').click()");
+  const selectedPhase=await evaluate("document.querySelector('#edit-form input[name=\"stepId\"]').value");
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(e=>e.title==='数据标注').steps.length"),2);
+  assert.ok(selectedPhase);
+  await evaluate("document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("document.querySelector('.inbox-link')?.textContent.includes('标注比较总结')"),'收集箱未展示完整环节目录。');
+  const selectedRow=await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).inbox.find(x=>x.title==='标注调研资料')");
+  assert.equal(selectedRow.stepId,selectedPhase);
+  assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).entities.find(e=>e.title==='数据标注').steps.find(s=>s.id==="${selectedPhase}").parentId`),comparisonStep);
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"inspiration\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"idea-new\"]').click()");
+  await evaluate(`document.querySelector('#edit-form input[name="title"]').value='半自动数据标注构想';document.querySelector('#edit-form input[name="category"]').value='科研';{ const selector=document.querySelector('#edit-form select[name="entityId"]');selector.value="${annotationId}";selector.dispatchEvent(new Event('change',{bubbles:true})); }`);
+  await evaluate(`document.querySelector('#association-explorer [data-action="association-select"][data-id="${researchStep}"]').click()`);
+  await evaluate("document.querySelector('#association-explorer input[name=\"newStep\"]').value='数据标注软件制作';document.querySelector('#association-explorer [data-action=\"association-add\"]').click()");
+  const softwareStep=await evaluate("document.querySelector('#edit-form input[name=\"stepId\"]').value");
+  await evaluate("document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(e=>e.title==='数据标注')?.steps?.some(s=>s.title==='数据标注软件制作')"),'灵感创建环节未保存。');
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).inspirations.find(x=>x.title==='半自动数据标注构想')?.stepId"),softwareStep);
+  assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).entities.find(e=>e.title==='数据标注').steps.find(s=>s.id==="${softwareStep}").parentId`),researchStep);
+  await send('Page.reload',{ignoreCache:true});
+  await until(()=>evaluate("document.readyState==='complete'&&JSON.parse(localStorage.getItem('focusos.v2')).entities.some(x=>x.title==='数据标注')"),'任务环节未持久保存。');
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.title==='数据标注').steps.length"),4);
+
+  await evaluate("Object.defineProperty(window,'showDirectoryPicker',{configurable:true,value:async()=>navigator.storage.getDirectory()});true");
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"project\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"new\"][data-id=\"project\"]').click()");
+  assert.equal(await evaluate("document.querySelector('#edit-form select[name=\"projectStorageMode\"]').value"),'create');
+  await evaluate("document.querySelector('#edit-form input[name=\"title\"]').value='本地资料项目';document.querySelector('#edit-form textarea[name=\"notes\"]').value='本地目录和项目资料功能'");
+  await evaluate("document.querySelector('#edit-form [data-action=\"pick-project-creation-parent\"]').click()");
+  await until(()=>evaluate("document.querySelector('#project-creation-location')?.textContent.includes('已选择')"),'未选择项目资料父目录。');
+  await evaluate("document.querySelector('#edit-form').requestSubmit()");
+  const diskProject=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(e=>e.title==='本地资料项目'&&e.folderName==='本地资料项目')"),'新项目未保存文件夹关联。');
+  assert.equal(diskProject.localMaterialsUpdatedAt.length,10);
+  const diskContents=await evaluate("(async()=>{const root=await navigator.storage.getDirectory();const p=await root.getDirectoryHandle('本地资料项目');const d=await p.getDirectoryHandle('FocusOS');return(await(await d.getFileHandle('项目资料.md')).getFile()).text()})()");
+  assert.ok(diskContents.includes('本地目录和项目资料功能'));
+  for (const folder of ['资料','文档','成果']) {
+    assert.equal(await evaluate("(async()=>{const p=await(await navigator.storage.getDirectory()).getDirectoryHandle('本地资料项目');return (await p.getDirectoryHandle("+JSON.stringify(folder)+")).kind})()"),'directory');
+  }
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"project\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"new\"][data-id=\"project\"]').click()");
+  await evaluate("document.querySelector('#edit-form input[name=\"title\"]').value='本地资料项目'");
+  await evaluate("document.querySelector('#edit-form [data-action=\"pick-project-creation-parent\"]').click()");
+  await until(()=>evaluate("document.querySelector('#project-creation-location')?.textContent.includes('已选择')"),'重名检查的父目录未选择。');
+  await evaluate("document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("document.querySelector('#form-error')?.textContent.includes('已经存在同名文件夹')"),'未阻止重名项目覆盖原文件。');
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.filter(e=>e.title==='本地资料项目').length"),1);
+  await evaluate("document.querySelector('#edit-form [data-action=\"close\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"project\"]').click()");
+  await evaluate("document.querySelector('[data-action=\\\"detail\\\"][data-id=\\\""+projectId+"\\\"]').click()");
+  await until(()=>evaluate("!!document.querySelector('[data-action=\"project-directory-new\"]')"),'已有项目缺少创建文件夹入口。');
+  await evaluate("document.querySelector('[data-action=\"project-directory-new\"]').click()");
+  await evaluate("document.querySelector('#edit-form [data-action=\"pick-project-creation-parent\"]').click()");
+  await until(()=>evaluate("document.querySelector('#project-creation-location')?.textContent.includes('已选择')"),'已有项目未选择父目录。');
+  await evaluate("document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.some(e=>e.id==="+JSON.stringify(projectId)+"&&e.folderName==='科研项目')"),'已有项目未创建真实文件夹。');
+  await evaluate("document.querySelector('[data-action=\"project-material-refresh\"]').click()");
+  await until(()=>evaluate("document.querySelector('#toast')?.textContent.includes('项目资料已更新到本地文件夹')"),'本地项目资料未更新。');
+  const existingContents=await evaluate("(async()=>{const p=await(await navigator.storage.getDirectory()).getDirectoryHandle('科研项目');const d=await p.getDirectoryHandle('FocusOS');return(await(await d.getFileHandle('项目资料.md')).getFile()).text()})()");
+  assert.ok(existingContents.includes('已整理的新实验'));
+
+  // Verify cross-module categories, inherited task categories and daily grouping.
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"project\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"detail\"][data-id=\""+projectId+"\"]').click()");
+  await evaluate("document.querySelector('.page-heading [data-action=\"edit\"]').click()");
+  await evaluate("document.querySelector('#edit-form input[name=\"category\"]').value='科研/数据标注';document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.some(e=>e.id==="+JSON.stringify(projectId)+"&&e.category==='科研/数据标注')"),'项目分类未保存。');
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"settings\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"category-add\"]').click()");
+  await evaluate("document.querySelector('#edit-form select[name=\"parentCategory\"]').value='科研';document.querySelector('#edit-form input[name=\"name\"]').value='论文研究';document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.categories.includes('科研/论文研究')"),'二级分类未保存。');
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"day\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"daily-layout\"][data-id=\"list\"]').click()");
+  assert.equal(await evaluate("!!document.querySelector('[data-daily-category=\"科研\"]')"),true);
+  assert.equal(await evaluate("document.querySelector('[data-daily-category=\"科研\"]').textContent.includes('尝试新的实验')"),true);
+  await evaluate("document.querySelector('[data-action=\"new\"][data-id=\"day\"]').click()");
+  await evaluate("document.querySelector('#edit-form input[name=\"title\"]').value='整理客厅';document.querySelector('#edit-form input[name=\"category\"]').value='生活';document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("!!document.querySelector('[data-daily-category=\"生活\"]')"),'生活分类的每日任务没有分组。');
+  await evaluate("document.querySelector('[data-action=\"new\"][data-id=\"day\"]').click()");
+  await evaluate("document.querySelector('#edit-form input[name=\"title\"]').value='阅读论文';document.querySelector('#edit-form input[name=\"category\"]').value='科研/论文研究';document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("!!document.querySelector('[data-category-path=\"科研/论文研究\"]')"),'二级分类没有显示。');
+  assert.equal(await evaluate("document.querySelector('[data-category-path=\"科研/论文研究\"]').textContent.includes('阅读论文')"),true);
+  await evaluate("document.querySelector('#filters select[name=\"categoryFilter\"]').value='科研';document.querySelector('#filters').requestSubmit()");
+  assert.equal(await evaluate("document.querySelectorAll('[data-daily-category=\"生活\"]').length"),0);
+  assert.equal(await evaluate("!!document.querySelector('[data-category-path=\"科研/论文研究\"]')"),true);
+  assert.equal(await evaluate("document.querySelectorAll('[data-action=\"daily-group\"]').length"),0);
+  assert.equal(await evaluate("document.querySelectorAll('.category-daily-groups').length"),1);
+  assert.equal(await evaluate("document.querySelectorAll('.daily-list-grid').length>0"),true);
+  assert.equal(await evaluate("document.querySelector('[data-action=\"daily-layout\"][data-id=\"list\"]').getAttribute('aria-pressed')"),'true');
+  assert.equal(await evaluate("document.querySelector('#filters').getBoundingClientRect().top < document.querySelector('.daily-task-stats').getBoundingClientRect().top"),true);
+  await evaluate("document.querySelector('[data-action=\"daily-layout\"][data-id=\"grid\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.daily-list-grid').length"),0);
+  assert.equal(await evaluate("document.querySelectorAll('.category-daily-groups').length"),1);
+  assert.equal(await evaluate("document.querySelector('[data-action=\"daily-layout\"][data-id=\"grid\"]').getAttribute('aria-pressed')"),'true');
+  assert.equal(await evaluate("document.querySelector('.daily-task-view-toolbar').getBoundingClientRect().right >= document.querySelector('.daily-category-section').getBoundingClientRect().right - 25"),true);
+  await evaluate("document.querySelector('[data-action=\"daily-layout\"][data-id=\"list\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.daily-list-grid').length>0"),true);
+  await send('Page.reload',{ignoreCache:true});
+  await until(()=>evaluate("document.readyState==='complete'&&!!document.querySelector('[data-action=\"nav\"][data-id=\"day\"]')"),'分类视图刷新后无法打开。');
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"day\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"daily-layout\"][data-id=\"list\"]').click()");
+  assert.equal(await evaluate("!!document.querySelector('[data-daily-category=\"生活\"]')"),true);
+  assert.equal(await evaluate("!!document.querySelector('[data-category-path=\"科研/论文研究\"]')"),true);
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"inbox\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"capture\"]').click()");
+  await evaluate("document.querySelector('#edit-form input[name=\"title\"]').value='科研资料待整理';document.querySelector('#edit-form select[name=\"entityId\"]').value="+JSON.stringify(projectId)+";document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("Array.from(document.querySelectorAll('.inbox-row')).some(x=>x.textContent.includes('科研资料待整理'))"),'分类收集记录未保存。');
+  assert.equal(await evaluate("Array.from(document.querySelectorAll('.inbox-row')).find(x=>x.textContent.includes('科研资料待整理'))?.querySelector('.idea-category-label')?.textContent"),'科研/数据标注');
+  await evaluate("document.querySelector('[data-action=\"inbox-filter\"][data-id=\"生活\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.inbox-row').length"),0);
+  await evaluate("document.querySelector('[data-action=\"inbox-filter\"][data-id=\"科研\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.inbox-row').length")>=1,true);
+
+  console.log('Browser verification passed: dashboard drag, resize, responsive layout, saved preferences, categories and project files.');
+
+} finally {
+  try{ws?.close();}catch{}
+  chromeProcess?.kill();
+  app.kill();
+  await rm(profile,{recursive:true,force:true,maxRetries:10,retryDelay:200});
+}
