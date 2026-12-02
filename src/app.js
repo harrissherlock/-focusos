@@ -2528,6 +2528,77 @@ app.addEventListener('click', async event => {
       render();
       toast((direction==='undo'?'已撤销：':'已重做：')+previous.label);
     }
+    else if(action==='software-new')softwareProjectForm();
+    else if(action==='software-edit')softwareProjectForm(id);
+    else if(action==='software-open'){
+      selectedSoftware=id;softwareSection='overview';softwareTimelineOpen=false;
+      page='software';selectedEntity='';render();void loadSoftwareHistory(id);
+    }
+    else if(action==='software-back'){
+      selectedSoftware='';softwareSection='overview';softwareTimelineOpen=false;render();
+      loadSoftwareOverviewHistories();
+    }
+    else if(action==='software-section'){
+      softwareSection=id;softwareTimelineOpen=false;render();
+    }
+    else if(action==='software-feature-new')softwareFeatureForm();
+    else if(action==='software-feature-edit')softwareFeatureForm(id);
+    else if(action==='software-feature-status'){
+      const [softwareId,featureId,status]=id.split('|');
+      beginHistory('调整开发需求状态');
+      if(!save(saveSoftwareFeature(state,softwareId,{id:featureId,status})))throw Error(storageError);
+      render();
+    }
+    else if(action==='software-feature-delete'){
+      const software=softwareRecord(),feature=software?.features.find(x=>x.id===id);
+      if(feature)confirm('删除功能需求','确认删除「'+feature.title+'」？',()=>{
+        if(!save(deleteSoftwareFeature(state,software.id,id)))throw Error(storageError);
+        render();
+      },'确认删除');
+    }
+    else if(action==='software-delete'){
+      const software=softwareRecord(id);
+      if(software)confirm('删除软件记录','将「'+software.title+'」移入回收站？',()=>{
+        selectedSoftware='';softwareTimelineOpen=false;
+        deleteRecords('softwareProjects',[id]);
+      },'移入回收站');
+    }
+    else if(action==='software-timeline-open'){
+      softwareTimelineOpen=true;softwareHistoryMode='timeline';render();
+      void loadSoftwareHistory(selectedSoftware);
+    }
+    else if(action==='software-timeline-back'){softwareTimelineOpen=false;render();}
+    else if(action==='software-history-refresh')await loadSoftwareHistory(id,true);
+    else if(action==='software-range'){
+      softwareRange=id;render();void loadSoftwareHistory(selectedSoftware);
+    }
+    else if(action==='software-history-mode'){softwareHistoryMode=id;render();}
+    else if(action==='software-summary-edit')softwareSummaryForm();
+    else if(action==='software-summary-reset'){
+      const {from,to}=softwarePeriod(),record=softwareRecord();
+      beginHistory('恢复自动生成的开发总结');
+      const next={...state,softwareProjects:state.softwareProjects.map(x=>x.id===record.id?
+        {...x,summaries:x.summaries.filter(z=>z.from!==from||z.to!==to)}:x)};
+      if(!save(next))throw Error(storageError);render();
+    }
+    else if(action==='software-folder-view'){
+      const record=softwareRecord(id),handle=handles.get('software-'+id);
+      if(!record)throw Error('软件记录不存在。');
+      if(!handle){
+        if(!record.folderPath)throw Error('请先选择本地软件文件夹。');
+        await navigator.clipboard.writeText(record.folderPath);toast('已复制软件目录路径');
+      }else{
+        if(!await permission(handle,true))throw Error('请授予本地文件夹的读取权限。');
+        const entries=[];
+        for await(const row of handle.values()){
+          if(entries.length>=80)break;
+          if(!row.name.startsWith('.'))entries.push((row.kind==='directory'?'📁 ':'📄 ')+row.name);
+        }
+        openForm('本地软件文件夹：'+handle.name,'<p class="section-copy">只读查看文件，不会修改软件源代码。</p>'+
+          '<div class="software-folder-items">'+entries.sort().map(name=>
+            '<p>'+esc(name)+'</p>').join('')+'</div>','software-folder-view','','关闭');
+      }
+    }
     else if(action==='reminder-settings'){
       const [kind,recordId,stepId='']=id.split('|');
       deadlineRemindersForm(kind,recordId,stepId);
@@ -2918,6 +2989,11 @@ form.addEventListener('click', event => {
     selectedReimbursement=event.target.closest('[data-action]').dataset.id;
     dialog.close();selectedEntity='';page='reimbursements';render();return;
   }
+  if(mode==='software-project'&&action==='software-folder-pick'){
+    void softwarePickFolder().catch(error=>{
+      if(error.name!=='AbortError')form.querySelector('#form-error').textContent=error.message;
+    });return;
+  }
   if(mode==='reimbursement'&&action==='reimbursement-folder-pick'){
     if(pendingExternal)return;
     void reimbursementPickFolder().catch(error=>{
@@ -3039,6 +3115,41 @@ form.addEventListener('submit', async event => {
         experiment:'保存科研实验','experiment-template':'保存实验模板','deadline-reminders':'修改截止日期与提醒',
         'bulk-change':'批量修改任务'};
       beginHistory(mode==='confirm'?(confirmLabel||'确认操作'):(descriptions[mode]||'保存：'+mode));
+    }
+    if(mode==='software-project'){
+      const id=editing||uid(),folder=softwareFolderDraft;
+      const next=saveSoftwareProject(state,{
+        id,title:data.title,description:data.description,status:data.status,
+        repository:data.repository,branch:data.branch,projectId:data.projectId||'',
+        folderName:data.folderName||'',folderPath:data.folderPath||''
+      });
+      if(!save(next))throw Error(storageError);
+      if(folder){
+        try{
+          await put('handles',{id:'software-'+id,handle:folder});
+          handles.set('software-'+id,folder);
+        }catch(error){toast('软件已保存，文件夹访问权限无法保存：'+error.message);}
+      }
+      softwareFolderDraft=null;dialog.close();selectedSoftware=id;
+      softwareSection='overview';softwareTimelineOpen=false;page='software';
+      render();void loadSoftwareHistory(id);return;
+    }
+    if(mode==='software-feature'){
+      const software=softwareRecord();
+      const commits=String(data.commits||'').split(/[,，\s]+/).map(x=>x.trim()).filter(Boolean);
+      const next=saveSoftwareFeature(state,software.id,{
+        id:editing||uid(),title:data.title,description:data.description,
+        status:data.status,priority:data.priority,taskRef:data.taskRef||'',
+        commits,notes:data.notes
+      });
+      if(!save(next))throw Error(storageError);
+      dialog.close();softwareSection=data.status;render();return;
+    }
+    if(mode==='software-summary'){
+      const next=saveSoftwareSummary(state,selectedSoftware,
+        {from:data.from,to:data.to,text:data.text});
+      if(!save(next))throw Error(storageError);
+      dialog.close();softwareHistoryMode='summary';render();return;
     }
     if(mode==='reimbursement'){
       const [kind,taskId='']=String(data.taskLink||'').split(':');
@@ -3400,7 +3511,7 @@ function formSaveInProgress() {
 dialog.addEventListener('cancel', event => {
   if (formSaveInProgress()) event.preventDefault();
 });
-dialog.addEventListener('close',()=>{if (mode === 'assistant-key' && form.elements.apiKey) form.elements.apiKey.value = '';taskImport=null;projectFolderDraft=null;folderBatchDraft=null;reimbursementFolderDraft=null;if(pendingExternal){state=pendingExternal;pendingExternal=null;render();}services.scheduleSync();services.scheduleReminders();});
+dialog.addEventListener('close',()=>{if (mode === 'assistant-key' && form.elements.apiKey) form.elements.apiKey.value = '';taskImport=null;projectFolderDraft=null;folderBatchDraft=null;reimbursementFolderDraft=null;softwareFolderDraft=null;if(pendingExternal){state=pendingExternal;pendingExternal=null;render();}services.scheduleSync();services.scheduleReminders();});
 window.addEventListener('storage',event=>{
   if(event.key!==KEY||!event.newValue)return;
   try{const incoming=validateState(JSON.parse(event.newValue));if(dialog.open){pendingExternal=incoming;document.querySelector('#form-error').textContent='另一个页面已更新数据。请先取消并重新打开编辑。';}else{state=incoming;render();services.scheduleSync();services.scheduleReminders();}}catch{toast('另一个页面的数据未能加载，请先导出备份。');}
