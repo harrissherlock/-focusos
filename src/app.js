@@ -1646,15 +1646,12 @@ function saveImportedTasks(values) {
   toast(`已导入 ${tasks.length} 项每日任务。可在对应日期或待办库查看。`);
 }
 function projectStepSelect(selected='') {
-  const projects=state.entities.filter(p=>p.kind==='project'&&
-    (!p.archived||(p.steps||[]).some(step=>step.id===selected)));
-  return `<label>所属项目子分类（可选）<select name="projectStepId" id="project-step-select">
-    ${option('','不关联项目子分类',selected)}
-    ${projects.flatMap(project=>taskStepRows(project).map(step=>
-      `<option value="${esc(step.id)}" data-project-id="${esc(project.id)}"
-        ${selected===step.id?'selected':''}>${esc(project.title+' / '+taskStepPath(state,project.id,step.id).join(' / '))}</option>`
-    )).join('')}
-    </select><small>选择项目后，可以将任务关联到该项目的具体子分类。</small></label>`;
+  return `<label>所属项目子分类（可选）
+    <select name="projectStepId" id="project-step-select" data-initial-value="${esc(selected)}">
+      ${option('','请先选择关联项目','')}
+    </select>
+    <small id="project-step-help">选择项目后，可关联该项目下的任务子分类。</small>
+  </label>`;
 }
 function refreshProjectStepSelect() {
   const select=form.querySelector('#project-step-select');
@@ -1667,10 +1664,21 @@ function refreshProjectStepSelect() {
     if(dailyProject&&form.elements.projectId)form.elements.projectId.value=dailyProject;
     projectId=dailyProject||projectId;
   }
-  for(const item of select.options)if(item.dataset.projectId)
-    item.disabled=item.dataset.projectId!==projectId;
-  if(select.selectedOptions[0]?.disabled)select.value='';
-  select.disabled=!projectId;
+  const project=state.entities.find(row=>row.id===projectId&&row.kind==='project');
+  const steps=project?taskStepRows(project):[];
+  const previouslySelected=select.value||select.dataset.initialValue||'';
+  select.dataset.initialValue='';
+  const label=!project?'请先选择关联项目':
+    !steps.length?'该项目尚未创建任务子分类':'不关联项目子分类';
+  select.replaceChildren(new Option(label,''));
+  for(const step of steps)
+    select.add(new Option(taskStepPath(state,project.id,step.id).join(' / '),step.id));
+  select.value=steps.some(step=>step.id===previouslySelected)?previouslySelected:'';
+  select.disabled=!steps.length;
+  const help=form.querySelector('#project-step-help');
+  if(help)help.textContent=!project?'请先选择关联项目，或选择已有项目的上级计划。':
+    !steps.length?'该项目尚未创建任务子分类，可在项目详情中添加。':
+    '仅展示「'+project.title+'」下的任务子分类。';
 }
 function editEntity(kind, id = '', parentId = '', inboxId = '', projectIdOverride='', projectStepIdOverride='') {
   const old = entity(id), incoming = state.inbox.find(i => i.id === inboxId);
