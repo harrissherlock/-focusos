@@ -243,6 +243,7 @@ try {
   assert.equal(await evaluate("document.querySelector('#edit-form input[name=\"title\"]').value"),'尝试新的实验');
   await evaluate("document.querySelector('#edit-form [data-action=\"close\"]').click()");
   assert.ok(await evaluate("document.querySelector('[data-dashboard-widget=\"inbox\"] [data-action=\"nav\"][data-id=\"inbox\"]')!==null"));
+  await capture('dashboard-with-inbox');
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"inbox\"]').click()");
   const inboxId=await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).inbox[0]?.id");
   await evaluate("document.querySelector('[data-action=\\\"capture-edit\\\"]').click()");
