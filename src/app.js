@@ -16,6 +16,8 @@ import { saveSoftwareProject, saveSoftwareFeature, deleteSoftwareFeature,
   saveSoftwareSummary, softwareCounts, softwareOverview,
   softwareStatuses, featureStatuses, featurePriorities } from './software-development.js';
 import { githubTimeline, githubHistorySummary } from './software-history.js';
+import { softwareOverviewHtml,softwareDetailHtml,softwareProjectFormHtml,
+  softwareFeatureFormHtml } from './software-ui.js';
 import { reimbursementStatuses, reimbursementCurrencies, reimbursementProjectId,
   saveReimbursement, batchReimbursementStatus, relatedReimbursements,
   reimbursementSummary, dueReimbursementReminders } from './reimbursements.js';
@@ -33,7 +35,8 @@ let reimbursementBulkMode=false,reimbursementSelected=new Set(),reimbursementFol
 let reimbursementDateStart='',reimbursementDateEnd='';
 let selectedSoftware='',softwareSection='overview',softwareTimelineOpen=false,
   softwareRange='7',softwareFrom='',softwareTo='',softwareFolderDraft=null;
-const softwareHistoryCache=new Map(),softwareHistoryLoading=new Set(),softwareFileNames=new Map();
+const softwareHistoryCache=new Map(),softwareHistoryLoading=new Set();
+let softwareHistoryMode='timeline';
 const journal = operationJournal(localStorage);
 const obsidianSyncKey='focusos.obsidian-export.v1';
 let obsidianConfig;
@@ -1451,6 +1454,87 @@ function reimbursementCompact(row) {
       <span class="badge">${esc(reimbursementTitle(row))}</span></div>
   </article>`;
 }
+function softwareRecord(id=selectedSoftware) {
+  return (state.softwareProjects||[]).find(x=>x.id===id);
+}
+function softwarePeriod() {
+  const to=softwareRange==='custom'&&validDate(softwareTo)?softwareTo:dateKey();
+  if(softwareRange==='custom')return {from:validDate(softwareFrom)?softwareFrom:to,to};
+  const d=new Date(to+'T12:00:00');
+  d.setDate(d.getDate()-(softwareRange==='30'?29:6));
+  const from=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+
+    String(d.getDate()).padStart(2,'0');
+  return {from,to};
+}
+function softwareHistoryKey(record,from,to){
+  return [record.id,record.repository,record.branch,from,to].join('|');
+}
+function softwarePage(){
+  const record=softwareRecord();
+  const {from,to}=softwarePeriod();
+  return record?softwareDetailHtml(state,record,{
+    section:softwareSection,timeline:softwareTimelineOpen,
+    range:softwareRange,from,to,summaryMode:softwareHistoryMode==='summary',
+    cache:softwareHistoryCache
+  }):softwareOverviewHtml(state,softwareHistoryCache);
+}
+async function loadSoftwareHistory(id,refresh=false){
+  const record=softwareRecord(id);
+  if(!record?.repository)return;
+  const {from,to}=softwarePeriod(),key=softwareHistoryKey(record,from,to);
+  const existing=softwareHistoryCache.get(key);
+  if(softwareHistoryLoading.has(key)||
+    (!refresh&&existing&&Date.now()-existing.at<120000))return;
+  softwareHistoryLoading.add(key);
+  softwareHistoryCache.set(key,{at:Date.now(),pending:true,data:null,error:''});
+  if(page==='software'&&!dialog.open)render();
+  try{
+    const params=new URLSearchParams({repo:record.repository,branch:record.branch,from,to});
+    const response=await fetch('/api/software-github?'+params,{
+      credentials:'same-origin',signal:AbortSignal.timeout(20000)});
+    const body=await response.json().catch(()=>null);
+    if(!response.ok||!body)throw Error(body?.error||'无法读取 GitHub 开发记录。');
+    softwareHistoryCache.set(key,{at:Date.now(),pending:false,data:body,error:''});
+  }catch(error){
+    softwareHistoryCache.set(key,{at:Date.now(),pending:false,data:null,
+      error:error.name==='TimeoutError'?'读取 GitHub 超时，请重试。':error.message});
+  }finally{
+    softwareHistoryLoading.delete(key);
+    if(page==='software'&&!dialog.open)render();
+  }
+}
+function loadSoftwareOverviewHistories(){
+  for(const record of (state.softwareProjects||[]).filter(r=>r.repository).slice(0,4))
+    void loadSoftwareHistory(record.id);
+}
+function softwareProjectForm(id=''){
+  const record=softwareRecord(id);
+  softwareFolderDraft=null;
+  openForm(record?'编辑软件':'添加软件',softwareProjectFormHtml(state,record),'software-project',id,'保存软件');
+}
+function softwareFeatureForm(id=''){
+  const record=softwareRecord();
+  if(!record)throw Error('请先选择软件。');
+  const feature=record.features.find(x=>x.id===id);
+  openForm(feature?'编辑开发需求':'新增开发需求',
+    softwareFeatureFormHtml(state,feature),'software-feature',id,'保存开发需求');
+}
+function softwareSummaryForm(){
+  const record=softwareRecord();
+  const {from,to}=softwarePeriod();
+  const data=softwareHistoryCache.get(softwareHistoryKey(record,from,to))?.data;
+  if(!data)throw Error('请先读取 GitHub 开发记录。');
+  const saved=record.summaries.find(x=>x.from===from&&x.to===to);
+  openForm('编辑开发总结',`<input type="hidden" name="from" value="${esc(from)}"><input type="hidden" name="to" value="${esc(to)}"><label>开发总结<textarea name="text" rows="12" maxlength="20000">${esc(saved?.text||githubHistorySummary(data))}</textarea></label>`,'software-summary','','保存总结');
+}
+async function softwarePickFolder(){
+  if(!window.showDirectoryPicker)throw Error('当前浏览器不支持文件夹访问，请使用 Edge 或 Chrome。');
+  const handle=await window.showDirectoryPicker({mode:'read'});
+  softwareFolderDraft=handle;
+  form.elements.folderName.value=handle.name;
+  form.querySelector('#software-folder-label').textContent=handle.name;
+}
+
 function reimbursementsPage() {
   const stats=reimbursementSummary(state);
   const records=(state.reimbursements||[]).filter(row=>
