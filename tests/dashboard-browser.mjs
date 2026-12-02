@@ -619,7 +619,7 @@ try {
   assert.deepEqual(receiptData,{amount:398.5,currency:'CNY',projectId:secondProjectId,
     entityId:secondTaskId,stepId:secondStepId,reminders:1,folderName:'报销测试材料',
     prepared:true,status:'pending'});
-  assert.ok(await evaluate("document.querySelector('.reimbursement-folder-panel')?.textContent.includes('报销测试材料')"));
+  await until(()=>evaluate("document.querySelector('.reimbursement-folder-panel')?.textContent.includes('报销测试材料')"),'报销详情或本地目录关联未呈现');
   await evaluate(`document.querySelector('[data-action="reimbursement-folder-files"][data-id="${receiptId}"]').click()`);
   await until(()=>evaluate("document.querySelector('.reimbursement-files')?.textContent.includes('发票.txt')"),'本地发票文件未展示');
   await evaluate(`document.querySelector('[data-action="reimbursement-status"][data-id="${receiptId}|submitted"]').click()`);
