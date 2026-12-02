@@ -2,6 +2,12 @@
 export const reimbursementStatuses = [
   ['pending','待报销'],['submitted','已提交'],['reimbursed','已报销']
 ];
+export function nextReimbursementStatus(status) {
+  if(status==='pending')return 'submitted';
+  if(status==='submitted')return 'reimbursed';
+  if(status==='reimbursed')return null;
+  throw Error('报销状态无效。');
+}
 export const reimbursementCurrencies = ['CNY','JPY','USD','EUR','HKD','GBP','KRW'];
 const validId = id => typeof id==='string' && /^[a-zA-Z0-9-]+$/.test(id);
 const isDate = text => typeof text==='string' && /^\d{4}-\d{2}-\d{2}$/.test(text) &&
