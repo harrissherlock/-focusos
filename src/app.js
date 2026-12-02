@@ -12,6 +12,9 @@ import { operationJournal } from './operation-history.js';
 import { defaultExperimentTemplates, customExperimentTemplates, templateById, saveCustomTemplate, deleteCustomTemplate, experimentFromTemplate } from './experiment-templates.js';
 import { obsidianTaskDocuments, obsidianSyncSettings, writeObsidianTasks } from './obsidian-export.js';
 import { manualTaskProgress, saveTaskProgress, deleteTaskProgress, progressSummary } from './task-progress.js';
+import { reimbursementStatuses, reimbursementCurrencies, reimbursementProjectId,
+  saveReimbursement, batchReimbursementStatus, relatedReimbursements,
+  reimbursementSummary, dueReimbursementReminders } from './reimbursements.js';
 const KEY = 'focusos.v2';
 let state = emptyState(), loadError = '', storageError = '', lastSaved = '';
 try { const raw = localStorage.getItem(KEY); state = raw ? validateState(JSON.parse(raw)) : migrate(JSON.parse(localStorage.getItem('focusos.v1') || 'null')); }
@@ -21,6 +24,8 @@ let priorityFilter = 'all', categoryFilter = '', bulkScope = '', bulkSelected = 
 let noteQuery = '', selectedNote = '', notes = [], handles = new Map(), backups = [], localWarning = '', busy = false;
 let globalQuery = '', guideKind = '', guidePeriod = '', guideStep = 0, reviewKind = 'month';
 let activityFilter='all';
+let selectedReimbursement='',reimbursementStatusFilter='pending',reimbursementProjectFilter='',reimbursementSearch='';
+let reimbursementBulkMode=false,reimbursementSelected=new Set(),reimbursementFolderDraft=null,reimbursementFolderFiles=new Map();
 const journal = operationJournal(localStorage);
 const obsidianSyncKey='focusos.obsidian-export.v1';
 let obsidianConfig;
@@ -71,7 +76,7 @@ let globalBoardGrouping = 'project', globalBoardSearch = '', globalBoardProject 
 let mode = '', editing = '', confirmAction = null, confirmLabel = '', taskImport = null, projectFolderDraft = null, folderBatchDraft = null, newProjectDraft = null;
 const assistant = { intent: 'query', scope: 'day', date: dateKey(), provider: '', question: '', token: '', configuration: null, configError: '', busy: false, error: '', result: null };
 const app = document.querySelector('#app'), dialog = document.querySelector('#editor'), form = document.querySelector('#edit-form');
-const nav = [['home', '⌂', '总览'], ['project', '▦', '项目'], ['month', '◫', '月度规划'], ['week', '☷', '每周规划'], ['day', '☑', '今日任务'], ['global-board', '▥', '跨项目看板'], ['backlog', '◷', '待办库'], ['inbox', '＋', '收集箱'], ['inspiration', '✦', '灵感'], ['calendar', '▣', '日程'], ['notifications', '◉', '通知中心'], ['obsidian', '◇', 'Obsidian'], ['obsidian-sync', '⇄', 'Obsidian 同步'], ['review', '▥', '统计复盘'], ['assistant', '✧', 'AI 助手'], ['experiments', '⚗', '科研实验'], ['experiment-templates', '▤', '实验模板'], ['operation-history', '↶', '操作历史'], ['settings', '⚙', '设置与数据']];
+const nav = [['home', '⌂', '总览'], ['project', '▦', '项目'], ['month', '◫', '月度规划'], ['week', '☷', '每周规划'], ['day', '☑', '今日任务'], ['global-board', '▥', '跨项目看板'], ['backlog', '◷', '待办库'], ['inbox', '＋', '收集箱'], ['inspiration', '✦', '灵感'], ['reimbursements', '▤', '报销记录'], ['calendar', '▣', '日程'], ['notifications', '◉', '通知中心'], ['obsidian', '◇', 'Obsidian'], ['obsidian-sync', '⇄', 'Obsidian 同步'], ['review', '▥', '统计复盘'], ['assistant', '✧', 'AI 助手'], ['experiments', '⚗', '科研实验'], ['experiment-templates', '▤', '实验模板'], ['operation-history', '↶', '操作历史'], ['settings', '⚙', '设置与数据']];
 const services = workspaceServices({
   getState: () => state,
   apply: next => save(next, false),
@@ -221,7 +226,7 @@ function resetBulkSelection() {
   boardSelected.clear();
   otherSelected.clear();
 }
-function navigate(target) { activityFilter='all';resetBulkSelection(); history.replaceState(null,'',location.pathname); page = target; selectedEntity = ''; archiveView = false; viewPeriod = period(kinds.includes(page) ? page : 'day'); query = ''; statusFilter = 'all'; priorityFilter = 'all'; parentFilter = ''; categoryFilter = ''; render(); if (target === 'assistant') void loadAssistantConfiguration(); }
+function navigate(target) { selectedReimbursement='';reimbursementBulkMode=false;reimbursementSelected.clear();activityFilter='all';resetBulkSelection(); history.replaceState(null,'',location.pathname); page = target; selectedEntity = ''; archiveView = false; viewPeriod = period(kinds.includes(page) ? page : 'day'); query = ''; statusFilter = 'all'; priorityFilter = 'all'; parentFilter = ''; categoryFilter = ''; render(); if (target === 'assistant') void loadAssistantConfiguration(); }
 async function saveSnapshot(id = uid()) {
   await put('backups', { id, at: new Date().toISOString(), state: structuredClone(state) });
   backups = (await getAll('backups')).sort((a, b) => b.at.localeCompare(a.at));
@@ -864,7 +869,7 @@ function detail() {
   const p = progress(state, e), childKind = kinds[kinds.indexOf(e.kind) + 1];
   const associated = state.links.filter(l => l.entityId === e.id);
   return `<div class="page-heading"><div><p>${labels[e.kind]}详情</p><h2>${esc(e.title)}</h2></div><div class="tool-actions">${button('返回列表', 'back')}${button('复制事项链接', 'copy-link', e.id)}${button('编辑', 'edit', e.id, 'pill')}${button('记录进展','progress-add','entity|'+e.id+'|')}${button('截止日期与提醒','reminder-settings','entity|'+e.id)}${button(e.kind === 'project' ? '删除项目' : '删除任务', 'delete-entity', e.id, 'text-button danger-button')}</div></div><div class="two-columns"><section class="panel"><div class="status-line"><span class="badge">${itemStatus(e)}</span>${manualTaskProgress(e)!==null?`<b>${manualTaskProgress(e)}%</b><span>手动进度</span>`:''}</div><p class="section-copy">分类：${esc(categoryOf(state,e).replaceAll('/', ' / '))}</p>${e.deadline?`<p class="section-copy">截止日期：${esc(e.deadline)}</p>`:''}${(e.reminders?.length||e.remindAt)?`<p class="section-copy">已设置 ${new Set([...(e.reminders||[]),e.remindAt].filter(Boolean)).size} 次提醒</p>`:''}${e.obsidianTask && e.notes ? `<div class="markdown">${markdown(e.notes)}</div>` : e.notes || e.kind !== 'day' ? `<p class="long-text">${esc(e.notes || '添加目标、阶段和预期成果，让规划更清晰。')}</p>` : ''}${e.projectStepId?`<p class="section-copy">所属项目子分类：${esc(projectStepPath(state,projectOf(state,e)?.id,e.projectStepId))}</p>`:''}${e.kind !== 'project' ? `<p class="section-copy">当前周期 ${esc(e.period)} · 原始周期 ${esc(e.originalPeriod)} · 顺延 ${e.rollovers || 0} 次</p>` : ''}${entity(e.sourceEntityId) ? `<p class="section-copy">原收集记录关联：${button(esc(associationLabel({entityId: e.sourceEntityId, stepId: e.sourceStepId || ''})), 'detail', e.sourceEntityId)}</p>` : ''}${e.kind === 'project' ? projectFolder(e) : taskSource(e)}<div class="tool-actions">${e.status === 'active' ? button('移入待办库', 'pause', e.id) : e.status === 'paused' ? button('重新安排', 'resume', e.id) : ''}${button(e.archived ? '取消归档' : '归档事项', 'archive', e.id)}</div></section><section class="panel"><div class="panel-head"><h2>关联笔记</h2>${button('＋ 关联', 'link-note', e.id, 'pill')}</div>${associated.map(l => { const n = notes.find(n => n.id === l.noteId); return `<div class="note-association">${button(esc(n?.title || l.path || '关联笔记'), 'note', l.noteId)}<small>${n?.missing ? '文件缺失，请重新关联' : esc(n?.path || l.path || '索引尚未加载')}</small>${button('解除', 'unlink-note', l.id)}</div>`; }).join('') || empty('可关联 Obsidian 中的项目文档。')}</section></div>${e.kind === 'project' ? `<section class="panel"><div class="panel-head"><h2>阶段与里程碑</h2>${button('＋ 里程碑', 'milestone', e.id, 'pill')}</div>${(e.milestones || []).map(m => `<div class="milestone"><input type="checkbox" data-milestone="${m.id}" data-parent="${e.id}" aria-label="完成里程碑 ${esc(m.title)}" ${m.done ? 'checked' : ''}><div><strong>${esc(m.title)}</strong><small>${esc(m.date || '未设置日期')} · 权重 ${m.weight}</small></div>${button('编辑', 'edit-milestone', m.id)}${button('删除', 'delete-milestone', m.id)}</div>`).join('') || empty('为重要阶段设置里程碑，可根据权重计算项目进度。')}</section>` : ''}${`<section class="panel"><div class="panel-head"><div><h2>${e.kind === 'project' ? '项目子分类' : '任务环节'}</h2><p class="section-copy">${e.kind==='project'?'支持多级子分类，任务创建时可以直接关联。':'支持多级环节拆分。'}</p></div>${button(e.kind==='project'?'＋ 添加任务子分类':'＋ 添加环节', 'task-step-add', e.id, 'pill')}</div>
-    <div class="task-phase-tree">${taskPhaseTree(e) || empty('尚未添加下级环节。')}</div></section>`}${childKind ? `<section class="panel"><div class="panel-head"><h2>关联${labels[childKind]}</h2>${button('＋ 创建', 'child', e.id, 'pill')}</div><div class="work-grid">${children(state, e.id).map(e => card(e)).join('')}</div>${!children(state, e.id).length ? empty('尚未创建下级事项。') : ''}</section>` : ''}${activityPanel(e)}${taskDependencyPanel(e)}${e.kind==='project'?projectTimelinePanel(e)+projectExperimentsPanel(e):''}${e.kind === 'day' ? boardLinksForDaily(e) : ''}<section class="panel"><div class="panel-head"><h2>关联灵感</h2>${button('＋ 记录灵感', 'idea-new', e.id, 'pill')}</div>${inspirationCards(state.inspirations.filter(idea => idea.entityId === e.id)) || empty('暂无关联灵感。')}</section>`;
+    <div class="task-phase-tree">${taskPhaseTree(e) || empty('尚未添加下级环节。')}</div></section>`}${childKind ? `<section class="panel"><div class="panel-head"><h2>关联${labels[childKind]}</h2>${button('＋ 创建', 'child', e.id, 'pill')}</div><div class="work-grid">${children(state, e.id).map(e => card(e)).join('')}</div>${!children(state, e.id).length ? empty('尚未创建下级事项。') : ''}</section>` : ''}${activityPanel(e)}${reimbursementRelations(e)}${taskDependencyPanel(e)}${e.kind==='project'?projectTimelinePanel(e)+projectExperimentsPanel(e):''}${e.kind === 'day' ? boardLinksForDaily(e) : ''}<section class="panel"><div class="panel-head"><h2>关联灵感</h2>${button('＋ 记录灵感', 'idea-new', e.id, 'pill')}</div>${inspirationCards(state.inspirations.filter(idea => idea.entityId === e.id)) || empty('暂无关联灵感。')}</section>`;
 }
 function activityPanel(item) {
   const isProject=item.kind==='project';
@@ -1326,7 +1331,7 @@ function desktopSettings() {
     ${desktop.error ? `<p class="warning" role="alert">${esc(desktop.error)}</p>` : ''}`;
 }
 function trashPage() {
-  const types = { boardTasks: '看板任务', inspirations: '灵感', events: '日程', inbox: '收集记录' };
+  const types = { boardTasks: '看板任务', inspirations: '灵感', events: '日程', inbox: '收集记录', reimbursements:'报销记录' };
   const entries = [...state.trash].sort((a, b) => Date.parse(b.deletedAt) - Date.parse(a.deletedAt));
   return `<div class="page-heading"><div><h2>回收站</h2><p>${entries.length} 条记录</p></div>${button('返回设置', 'nav', 'settings')}</div>
     <section class="panel" aria-label="已删除记录">${entries.map(entry => {
@@ -1545,7 +1550,7 @@ async function checkConnections(){
 }
 function render() {
   const today = dateKey(), done = state.entities.filter(e => e.kind === 'day' && e.status === 'done' && e.completedAt === today).length;
-  app.innerHTML = `<aside><div class="brand"><div class="avatar">F</div><div class="brand-text"><strong>FocusOS</strong><small>项目与规划工作台</small></div></div><nav>${nav.map(([id, icon, title]) => `<button data-action="nav" data-id="${id}" aria-label="${title}" class="${page === id ? 'active' : ''}"><span>${icon}</span><span class="nav-text">${title}</span></button>`).join('')}</nav><div class="sidebar-foot">${dataStatus()}</div></aside><main class="${page==='home'?'wb-home':''} ${dashboardEditing&&page==='home'?'wb-editing':''}"><header class="hero"><div><h1>你好，${esc(state.settings?.name || 'weiwei')} ☀</h1><p class="date-line">${new Date().toLocaleDateString('zh-CN', { dateStyle: 'full' })}</p><small>今天已完成 ${done} 项任务 · ${state.inbox.length} 项内容待整理</small></div><div class="header-actions"><form id="global-search"><input name="query" aria-label="全局搜索" placeholder="搜索项目、任务、笔记…" required><button type="submit" aria-label="搜索">⌕</button></form>${journal.canUndo ? button('↶ 撤销','history-undo') : ''}${button('快捷操作 Ctrl+K', 'command-open')}${button('＋ 快速记录', 'capture', '', 'pill')}</div></header>${loadError || storageError || localWarning ? `<div class="warning" role="alert">${esc(loadError || storageError || localWarning)}</div>` : ''}<div class="content">${selectedEntity ? detail() : page === 'home' ? dashboardPage() : kinds.includes(page) ? planPage(page) : page === 'backlog' ? backlogPage() : page === 'inbox' ? inboxPage() : page === 'inspiration' ? inspirationPage() : page === 'calendar' ? calendarPage() : page === 'obsidian' ? notesPage() : page === 'obsidian-sync' ? obsidianSyncPage() : page === 'review' ? reviewPage() : page === 'assistant' ? assistantPage(state, assistant) : page === 'global-board' ? globalBoardPage() : page === 'experiments' ? experimentsPage() : page === 'experiment-templates' ? experimentTemplatesPage() : page === 'operation-history' ? operationHistoryPage() : page === 'notifications' ? notificationsPage() : page === 'search' ? searchPage() : page === 'trash' ? trashPage() : settingsPage()}</div><footer>FocusOS · 项目有方向，行动有记录</footer></main>`;
+  app.innerHTML = `<aside><div class="brand"><div class="avatar">F</div><div class="brand-text"><strong>FocusOS</strong><small>项目与规划工作台</small></div></div><nav>${nav.map(([id, icon, title]) => `<button data-action="nav" data-id="${id}" aria-label="${title}" class="${page === id ? 'active' : ''}"><span>${icon}</span><span class="nav-text">${title}</span></button>`).join('')}</nav><div class="sidebar-foot">${dataStatus()}</div></aside><main class="${page==='home'?'wb-home':''} ${dashboardEditing&&page==='home'?'wb-editing':''}"><header class="hero"><div><h1>你好，${esc(state.settings?.name || 'weiwei')} ☀</h1><p class="date-line">${new Date().toLocaleDateString('zh-CN', { dateStyle: 'full' })}</p><small>今天已完成 ${done} 项任务 · ${state.inbox.length} 项内容待整理</small></div><div class="header-actions"><form id="global-search"><input name="query" aria-label="全局搜索" placeholder="搜索项目、任务、笔记…" required><button type="submit" aria-label="搜索">⌕</button></form>${journal.canUndo ? button('↶ 撤销','history-undo') : ''}${button('快捷操作 Ctrl+K', 'command-open')}${button('＋ 快速记录', 'capture', '', 'pill')}</div></header>${loadError || storageError || localWarning ? `<div class="warning" role="alert">${esc(loadError || storageError || localWarning)}</div>` : ''}<div class="content">${selectedEntity ? detail() : page === 'home' ? dashboardPage() : kinds.includes(page) ? planPage(page) : page === 'backlog' ? backlogPage() : page === 'inbox' ? inboxPage() : page === 'inspiration' ? inspirationPage() : page === 'reimbursements' ? (selectedReimbursement ? reimbursementDetail() : reimbursementsPage()) : page === 'calendar' ? calendarPage() : page === 'obsidian' ? notesPage() : page === 'obsidian-sync' ? obsidianSyncPage() : page === 'review' ? reviewPage() : page === 'assistant' ? assistantPage(state, assistant) : page === 'global-board' ? globalBoardPage() : page === 'experiments' ? experimentsPage() : page === 'experiment-templates' ? experimentTemplatesPage() : page === 'operation-history' ? operationHistoryPage() : page === 'notifications' ? notificationsPage() : page === 'search' ? searchPage() : page === 'trash' ? trashPage() : settingsPage()}</div><footer>FocusOS · 项目有方向，行动有记录</footer></main>`;
   const bulkToolbar = app.querySelector('.bulk-tools');
   if (bulkToolbar) {
     const items = [...app.querySelectorAll('[data-bulk-id], [data-board-bulk-id], [data-other-id]')];
@@ -2449,13 +2454,13 @@ form.addEventListener('click', event => {
     dialog.close();experimentForm('',projectId,templateId==='blank'?'':templateId);
     return;
   }
-  if(['deadline-reminders','entity','board-task','task-step'].includes(mode)&&action==='reminder-add'){
+  if(['deadline-reminders','entity','board-task','task-step','reimbursement'].includes(mode)&&action==='reminder-add'){
     const list=form.querySelector('#task-reminder-list');
     if(list.querySelectorAll('input[name="reminders"]').length>=20){form.querySelector('#form-error').textContent='每项任务最多设置 20 次提醒。';return;}
     list.insertAdjacentHTML('beforeend',reminderInput());
     list.lastElementChild.querySelector('input').focus();
   }
-  if(['deadline-reminders','entity','board-task','task-step'].includes(mode)&&action==='reminder-remove')event.target.closest('.reminder-date-row')?.remove();
+  if(['deadline-reminders','entity','board-task','task-step','reimbursement'].includes(mode)&&action==='reminder-remove')event.target.closest('.reminder-date-row')?.remove();
   if (!pendingExternal && ['capture', 'inspiration'].includes(mode) && action === 'association-select') {
     form.elements.stepId.value = event.target.closest('[data-action]').dataset.id;
     renderAssociationExplorer();
@@ -2533,7 +2538,7 @@ form.addEventListener('submit', async event => {
   if(pendingExternal){document.querySelector('#form-error').textContent='另一个页面已更新数据。请先取消并重新打开编辑，以使用最新内容。';return;}
   try {
     if(mode!=='assistant-key'&&mode!=='workspace-connect'&&mode!=='convert'&&mode!=='obsidian-source'&&mode!=='obsidian-preview'&&mode!=='template-picker'){
-      const descriptions={entity:'保存项目或任务', 'task-step':'保存任务环节', 'board-task':'保存看板任务',
+      const descriptions={reimbursement:'保存报销记录',entity:'保存项目或任务', 'task-step':'保存任务环节', 'board-task':'保存看板任务',
         experiment:'保存科研实验','experiment-template':'保存实验模板','deadline-reminders':'修改截止日期与提醒',
         'bulk-change':'批量修改任务'};
       beginHistory(mode==='confirm'?(confirmLabel||'确认操作'):(descriptions[mode]||'保存：'+mode));
