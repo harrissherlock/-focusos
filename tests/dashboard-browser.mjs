@@ -398,8 +398,10 @@ try {
   await evaluate("document.querySelector('#edit-form select[name=\"parentCategory\"]').value='科研';document.querySelector('#edit-form input[name=\"name\"]').value='论文研究';document.querySelector('#edit-form').requestSubmit()");
   await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.categories.includes('科研/论文研究')"),'二级分类未保存。');
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"day\"]').click()");
-  assert.deepEqual(await evaluate("[...document.querySelectorAll('.daily-view-switch [data-action=\"daily-layout\"]')].map(b=>b.textContent.trim())"),['每日任务','看板任务']);
-  await evaluate("document.querySelector('[data-action=\"daily-layout\"][data-id=\"list\"]').click()");
+  assert.equal(await evaluate("document.querySelector('[data-action=\"daily-layout\"]')"),null);
+  assert.equal(await evaluate("document.querySelector('.daily-board')"),null);
+  assert.ok(await evaluate("document.querySelector('[data-action=\"daily-group\"][data-id=\"category\"]')!==null"));
+
   assert.equal(await evaluate("!!document.querySelector('[data-daily-category=\"科研\"]')"),true);
   assert.equal(await evaluate("document.querySelector('[data-daily-category=\"科研\"]').textContent.includes('尝试新的实验')"),true);
   await evaluate("document.querySelector('[data-action=\"new\"][data-id=\"day\"]').click()");
@@ -419,7 +421,7 @@ try {
   await send('Page.reload',{ignoreCache:true});
   await until(()=>evaluate("document.readyState==='complete'&&!!document.querySelector('[data-action=\"nav\"][data-id=\"day\"]')"),'分类视图刷新后无法打开。');
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"day\"]').click()");
-  await evaluate("document.querySelector('[data-action=\"daily-layout\"][data-id=\"list\"]').click()");
+
   assert.equal(await evaluate("!!document.querySelector('[data-daily-category=\"生活\"]')"),true);
   assert.equal(await evaluate("!!document.querySelector('[data-category-path=\"科研/论文研究\"]')"),true);
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"inbox\"]').click()");
@@ -535,7 +537,7 @@ try {
 
   // Dated partial progress keeps the task active; percentages appear only after manual input.
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"day\"]').click()");
-  await evaluate("document.querySelector('[data-action=\"daily-layout\"][data-id=\"list\"]').click()");
+
   const progressTarget=await evaluate("document.querySelector('.work-card [data-action=\"progress-add\"]')?.dataset.id");
   assert.ok(progressTarget?.startsWith('entity|'),'每日任务应当提供记录进展入口。');
   await evaluate(`document.querySelector('[data-action="progress-add"][data-id="${progressTarget}"]').click()`);
@@ -680,7 +682,7 @@ try {
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).softwareProjects[0].features.find(f=>f.id==='"+newSoftwareFeature+"').status"),'doing');
   await evaluate("document.querySelector('[data-action=\"software-section\"][data-id=\"overview\"]').click()");
   await evaluate("document.querySelector('[data-action=\"software-timeline-open\"]').click()");
-  await until(()=>evaluate("document.querySelector('.software-timeline-row')?.textContent.includes('CI')"),'开发时间线未显示自动化测试记录');
+  await until(()=>evaluate("document.querySelector('.software-timeline')?.textContent.includes('CI')"),'开发时间线未显示自动化测试记录');
   await evaluate("document.querySelector('[data-action=\"software-history-mode\"][data-id=\"summary\"]').click()");
   assert.ok(await evaluate("document.querySelector('.software-summary')?.textContent.includes('Add software development records')"));
   await evaluate("document.querySelector('[data-action=\"software-summary-edit\"]').click()");
@@ -688,8 +690,10 @@ try {
   assert.ok(await evaluate("document.querySelector('.software-summary')?.textContent.includes('软件开发本周完成更新记录与测试')"));
   await evaluate("document.querySelector('[data-action=\"software-timeline-back\"]').click()");
   await evaluate("document.querySelector('[data-action=\"software-edit\"][data-id=\"software-focusos\"]').click()");
-  await evaluate("document.querySelector('#edit-form [name=\"folderPath\"]').value='D:/Projects/FocusOS';document.querySelector('#edit-form').requestSubmit()");
-  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).softwareProjects[0].folderPath"),'D:/Projects/FocusOS');
+  assert.equal(await evaluate("document.querySelector('#edit-form [name=\"folderPath\"]')"),null);
+  assert.equal(await evaluate("document.querySelector('#edit-form [data-action=\"software-folder-pick\"]')"),null);
+  await evaluate("document.querySelector('#edit-form [name=\"description\"]').value='个人任务规划软件';document.querySelector('#edit-form').requestSubmit()");
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).softwareProjects[0].description"),'个人任务规划软件');
   await evaluate("document.querySelector('[data-action=\"software-back\"]').click()");
   assert.equal(await evaluate("document.querySelectorAll('.software-project-card').length"),1);
   await capture('software-development-overview');
@@ -697,7 +701,7 @@ try {
   // All planning periods offer completion counts and both task display modes.
   for(const kind of ['month','week','day']){
     await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\""+kind+"\"]').click()");
-    if(kind==='day')await evaluate("document.querySelector('[data-action=\"daily-layout\"][data-id=\"list\"]').click()");
+
     assert.equal(await evaluate("document.querySelectorAll('.task-summary-switch button').length"),3);
     const total=await evaluate("Number(document.querySelector('.task-summary-switch [data-id=\"all\"] strong').textContent)");
     const done=await evaluate("Number(document.querySelector('.task-summary-switch [data-id=\"done\"] strong').textContent)");
