@@ -354,6 +354,7 @@ function dashboardWidgetData(id,today=dateKey()){
   if(id==='projects')return active.filter(e=>e.kind==='project');
   if(id==='week')return active.filter(e=>e.kind==='week'&&e.period===period('week'));
   if(id==='events')return state.events.filter(e=>!e.done&&e.date>=today).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
+  if(id==='inbox')return [...state.inbox].reverse();
   if(id==='inspirations')return state.inspirations;
   if(id==='notifications')return visibleNotifications(state);
   if(id==='reimbursements')return (state.reimbursements||[]).filter(row=>row.status==='pending');
@@ -396,6 +397,21 @@ function dashboardWidget(id,limit=5){
  if(id==='events'){
   return `<section class="panel wb-panel">${heading('近期日程','',action('打开日历','nav','calendar'))}
   ${entries.length?entries.map(e=>`<div class="wb-mini-row"><div><strong>${esc(e.title)}</strong><small>${esc(e.date)} ${esc(e.time||'全天')}</small></div></div>`).join(''):emptyText('近期还没有日程。')}</section>`;
+ }
+ if(id==='inbox'){
+  return `<section class="panel wb-panel" aria-label="总览收集箱">
+    ${heading('收集箱',all.length+' 条待整理记录',action('查看全部','nav','inbox'))}
+    ${entries.length?entries.map(row=>{
+      const related=entity(row.entityId);
+      const description=[categoryOf(state,row),related?.title].filter(Boolean).join(' · ');
+      return `<div class="wb-mini-row wb-inbox-row">
+        <div>${button(esc(row.title),'capture-edit',row.id,'wb-row-title')}
+        <small>${esc(description)}</small></div>
+        ${button('整理为任务','inbox-convert',row.id,'wb-panel-link')}
+      </div>`;
+    }).join(''):emptyText('收集箱暂无记录，可随时保存待整理的想法。')}
+    <div class="wb-panel-foot">${button('＋ 快速记录','capture','','wb-panel-link')}</div>
+  </section>`;
  }
  if(id==='inspirations'){
   return `<section class="panel wb-panel">${heading('最近灵感','',action('记录灵感','idea-new',''))}
