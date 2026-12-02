@@ -3,7 +3,7 @@ import { dueReimbursementReminders, reconcileReimbursementLinks } from './reimbu
 
 export const dashboardWidgets = [
   ['today','今日任务'],['followups','待跟进'],['projects','项目进度'],
-  ['week','本周计划'],['events','近期日程'],['inspirations','最近灵感'],
+  ['week','本周计划'],['events','近期日程'],['inbox','收集箱'],['inspirations','最近灵感'],
   ['notifications','通知中心'],['recent','继续上次工作'],['reimbursements','待报销']
 ];
 export const defaultDashboard = dashboardWidgets.map(([id])=>id);
