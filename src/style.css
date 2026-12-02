@@ -468,3 +468,14 @@ section[aria-label="任务动态"] .timeline small{font-size:11px;color:var(--mu
  .reimbursement-meta{padding-left:25px}
  .reimbursement-controls>label{flex:1;min-width:130px}
 }
+
+/* Overview inbox widget */
+.wb-inbox-row .wb-row-title{text-align:left;overflow-wrap:anywhere;max-width:100%}
+.wb-inbox-row>.wb-panel-link{font-size:11px;padding:5px 8px}
+.wb-panel-foot{display:flex;justify-content:flex-start;border-top:1px solid #f1e9e3;
+  margin-top:4px;padding-top:12px}
+.wb-panel-foot .wb-panel-link{border-color:#dbcbd0}
+@media(max-width:600px){
+ .wb-inbox-row{align-items:flex-start}
+ .wb-inbox-row>.wb-panel-link{white-space:normal;text-align:center;max-width:96px}
+}
