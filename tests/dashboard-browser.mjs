@@ -657,6 +657,24 @@ try {
   await evaluate("document.querySelector('[data-action=\"reimbursement-bulk-status\"][data-id=\"reimbursed\"]').click()");
   await evaluate("document.querySelector('#edit-form').requestSubmit()");
   assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).reimbursements.find(x=>x.id==='${receiptId}').status`),'reimbursed');
+  // Direct checkboxes advance each reimbursement through pending, submitted and reimbursed.
+  await evaluate("document.querySelector('[data-action=\"reimbursement-filter\"][data-id=\"all\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"reimbursement-bulk-toggle\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('[data-reimbursement-select]').length"),0);
+  assert.equal(await evaluate(`document.querySelector('[data-reimbursement-advance="${receiptId}"]').checked`),true);
+  assert.equal(await evaluate(`document.querySelector('[data-reimbursement-advance="${receiptId}"]').disabled`),true);
+  await evaluate("document.querySelector('[data-action=\"reimbursement-new\"]').click()");
+  await evaluate("document.querySelector('#edit-form input[name=\"title\"]').value='直接勾选报销流程';document.querySelector('#edit-form').requestSubmit()");
+  const directId=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).reimbursements.find(r=>r.title==='直接勾选报销流程')?.id"),'直接勾选测试记录未保存');
+  assert.equal(await evaluate(`document.querySelector('[data-reimbursement-advance="${directId}"]').checked`),false);
+  await evaluate(`document.querySelector('[data-reimbursement-advance="${directId}"]').click()`);
+  assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).reimbursements.find(r=>r.id==='${directId}').status`),'submitted');
+  assert.equal(await evaluate(`document.querySelector('[data-reimbursement-advance="${directId}"]').checked`),false);
+  await evaluate(`document.querySelector('[data-reimbursement-advance="${directId}"]').click()`);
+  assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).reimbursements.find(r=>r.id==='${directId}').status`),'reimbursed');
+  assert.equal(await evaluate(`document.querySelector('[data-reimbursement-advance="${directId}"]').checked`),true);
+  assert.equal(await evaluate(`document.querySelector('[data-reimbursement-advance="${directId}"]').disabled`),true);
+  assert.deepEqual(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).reimbursements.find(r=>r.id==='${directId}').history.map(e=>e.status)`),['pending','submitted','reimbursed']);
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"project\"]').click()");
   await evaluate(`document.querySelector('[data-action="detail"][data-id="${secondProjectId}"]').click()`);
   assert.ok(await evaluate("document.body.textContent.includes('购买科研实验耗材')"));
