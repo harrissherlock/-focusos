@@ -36,7 +36,7 @@ let selectedReimbursement='',reimbursementStatusFilter='pending',reimbursementPr
 let reimbursementBulkMode=false,reimbursementSelected=new Set(),reimbursementFolderDraft=null,reimbursementFolderFiles=new Map();
 let reimbursementDateStart='',reimbursementDateEnd='';
 let selectedSoftware='',softwareSection='overview',softwareTimelineOpen=false,
-  softwareRange='7',softwareFrom='',softwareTo='',softwareFolderDraft=null;
+  softwareRange='7',softwareFrom='',softwareTo='';
 const softwareHistoryCache=new Map(),softwareHistoryLoading=new Set();
 let softwareHistoryMode='timeline',planMetricFilter='all';
 const journal = operationJournal(localStorage);
@@ -1602,7 +1602,6 @@ function loadSoftwareOverviewHistories(){
 }
 function softwareProjectForm(id=''){
   const record=softwareRecord(id);
-  softwareFolderDraft=null;
   openForm(record?'编辑软件':'添加软件',softwareProjectFormHtml(state,record),'software-project',id,'保存软件');
 }
 function softwareFeatureForm(id=''){
@@ -1620,14 +1619,6 @@ function softwareSummaryForm(){
   const saved=record.summaries.find(x=>x.from===from&&x.to===to);
   openForm('编辑开发总结',`<input type="hidden" name="from" value="${esc(from)}"><input type="hidden" name="to" value="${esc(to)}"><label>开发总结<textarea name="text" rows="12" maxlength="20000">${esc(saved?.text||githubHistorySummary(data))}</textarea></label>`,'software-summary','','保存总结');
 }
-async function softwarePickFolder(){
-  if(!window.showDirectoryPicker)throw Error('当前浏览器不支持文件夹访问，请使用 Edge 或 Chrome。');
-  const handle=await window.showDirectoryPicker({mode:'read'});
-  softwareFolderDraft=handle;
-  form.elements.folderName.value=handle.name;
-  form.querySelector('#software-folder-label').textContent=handle.name;
-}
-
 function reimbursementsPage() {
   const stats=reimbursementSummary(state);
   const records=(state.reimbursements||[]).filter(row=>
@@ -2689,24 +2680,6 @@ app.addEventListener('click', async event => {
         {...x,summaries:x.summaries.filter(z=>z.from!==from||z.to!==to)}:x)};
       if(!save(next))throw Error(storageError);render();
     }
-    else if(action==='software-folder-view'){
-      const record=softwareRecord(id),handle=handles.get('software-'+id);
-      if(!record)throw Error('软件记录不存在。');
-      if(!handle){
-        if(!record.folderPath)throw Error('请先选择本地软件文件夹。');
-        await navigator.clipboard.writeText(record.folderPath);toast('已复制软件目录路径');
-      }else{
-        if(!await permission(handle,true))throw Error('请授予本地文件夹的读取权限。');
-        const entries=[];
-        for await(const row of handle.values()){
-          if(entries.length>=80)break;
-          if(!row.name.startsWith('.'))entries.push((row.kind==='directory'?'📁 ':'📄 ')+row.name);
-        }
-        openForm('本地软件文件夹：'+handle.name,'<p class="section-copy">只读查看文件，不会修改软件源代码。</p>'+
-          '<div class="software-folder-items">'+entries.sort().map(name=>
-            '<p>'+esc(name)+'</p>').join('')+'</div>','software-folder-view','','关闭');
-      }
-    }
     else if(action==='reminder-settings'){
       const [kind,recordId,stepId='']=id.split('|');
       deadlineRemindersForm(kind,recordId,stepId);
@@ -3097,11 +3070,6 @@ form.addEventListener('click', event => {
     selectedReimbursement=event.target.closest('[data-action]').dataset.id;
     dialog.close();selectedEntity='';page='reimbursements';render();return;
   }
-  if(mode==='software-project'&&action==='software-folder-pick'){
-    void softwarePickFolder().catch(error=>{
-      if(error.name!=='AbortError')form.querySelector('#form-error').textContent=error.message;
-    });return;
-  }
   if(mode==='reimbursement'&&action==='reimbursement-folder-pick'){
     if(pendingExternal)return;
     void reimbursementPickFolder().catch(error=>{
@@ -3225,20 +3193,13 @@ form.addEventListener('submit', async event => {
       beginHistory(mode==='confirm'?(confirmLabel||'确认操作'):(descriptions[mode]||'保存：'+mode));
     }
     if(mode==='software-project'){
-      const id=editing||uid(),folder=softwareFolderDraft;
+      const id=editing||uid();
       const next=saveSoftwareProject(state,{
         id,title:data.title,description:data.description,status:data.status,
-        repository:data.repository,branch:data.branch,projectId:data.projectId||'',
-        folderName:data.folderName||'',folderPath:data.folderPath||''
+        repository:data.repository,branch:data.branch,projectId:data.projectId||''
       });
       if(!save(next))throw Error(storageError);
-      if(folder){
-        try{
-          await put('handles',{id:'software-'+id,handle:folder});
-          handles.set('software-'+id,folder);
-        }catch(error){toast('软件已保存，文件夹访问权限无法保存：'+error.message);}
-      }
-      softwareFolderDraft=null;dialog.close();selectedSoftware=id;
+      dialog.close();selectedSoftware=id;
       softwareSection='overview';softwareTimelineOpen=false;page='software';
       render();void loadSoftwareHistory(id);return;
     }
@@ -3633,7 +3594,7 @@ function formSaveInProgress() {
 dialog.addEventListener('cancel', event => {
   if (formSaveInProgress()) event.preventDefault();
 });
-dialog.addEventListener('close',()=>{if (mode === 'assistant-key' && form.elements.apiKey) form.elements.apiKey.value = '';taskImport=null;projectFolderDraft=null;folderBatchDraft=null;reimbursementFolderDraft=null;softwareFolderDraft=null;if(pendingExternal){state=pendingExternal;pendingExternal=null;render();}services.scheduleSync();services.scheduleReminders();});
+dialog.addEventListener('close',()=>{if (mode === 'assistant-key' && form.elements.apiKey) form.elements.apiKey.value = '';taskImport=null;projectFolderDraft=null;folderBatchDraft=null;reimbursementFolderDraft=null;if(pendingExternal){state=pendingExternal;pendingExternal=null;render();}services.scheduleSync();services.scheduleReminders();});
 window.addEventListener('storage',event=>{
   if(event.key!==KEY||!event.newValue)return;
   try{const incoming=validateState(JSON.parse(event.newValue));if(dialog.open){pendingExternal=incoming;document.querySelector('#form-error').textContent='另一个页面已更新数据。请先取消并重新打开编辑。';}else{state=incoming;render();services.scheduleSync();services.scheduleReminders();}}catch{toast('另一个页面的数据未能加载，请先导出备份。');}
