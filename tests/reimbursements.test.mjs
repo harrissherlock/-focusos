@@ -1,0 +1,127 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  emptyState,upsert,saveTaskStep,saveBoardTask,validateState,moveToTrash,restoreRecord
+} from '../src/domain.js';
+import {
+  saveReimbursement,validateReimbursement,batchReimbursementStatus,relatedReimbursements,
+  reimbursementSummary,reimbursementProjectId,dueReimbursementReminders
+} from '../src/reimbursements.js';
+
+const today='2026-12-02',instant='2026-12-02T10:30:00Z';
+function setup(){
+  let s=emptyState();
+  upsert(s,{id:'project-one',title:'山羊研究',kind:'project'},today);
+  upsert(s,{id:'project-two',title:'论文研究',kind:'project'},today);
+  s=saveTaskStep(s,'project-one',{title:'实验设备'});
+  const step=s.entities.find(x=>x.id==='project-one').steps[0].id;
+  upsert(s,{id:'day-one',title:'购买设备',kind:'day',period:today,projectId:'project-one',
+    projectStepId:step},today);
+  upsert(s,{id:'week-two',title:'修改论文',kind:'week',period:today,projectId:'project-two'},today);
+  s=saveBoardTask(s,{id:'board-one',title:'发票准备',period:today,dailyTaskId:'day-one'},today);
+  return {s,step};
+}
+test('reimbursement records are optional in existing v2 states and stored in backups',()=>{
+  const state=setup().s;
+  delete state.reimbursements;
+  assert.deepEqual(validateState(state).reimbursements,[]);
+  const newer=saveReimbursement(state,{id:'expense-one',title:'  仪器配件 ',currency:'JPY',
+    amount:'1299',projectId:'project-one',entityId:'day-one',
+    expenseDate:today,notes:'等待发票',folderName:'采购发票',folderPath:'D:/科研/报销'},
+    today,instant);
+  assert.equal(newer.reimbursements[0].title,'仪器配件');
+  assert.equal(newer.reimbursements[0].amount,1299);
+  assert.equal(newer.reimbursements[0].status,'pending');
+  assert.equal(newer.reimbursements[0].history.length,1);
+  assert.equal(newer.reimbursements[0].projectId,'project-one');
+  assert.equal(newer.reimbursements[0].folderName,'采购发票');
+  assert.equal(validateState(JSON.parse(JSON.stringify(newer))).reimbursements.length,1);
+});
+test('reimbursement links to a project, project step, planning task and board card',()=>{
+  let {s,step}=setup();
+  s=saveReimbursement(s,{id:'expense-one',title:'会议差旅',projectId:'project-one',
+    projectStepId:step,boardTaskId:'board-one',amount:'398.5',currency:'CNY'},today,instant);
+  assert.equal(relatedReimbursements(s,{projectId:'project-one'}).length,1);
+  assert.equal(relatedReimbursements(s,{boardTaskId:'board-one'}).length,1);
+  assert.equal(reimbursementProjectId(s,s.reimbursements[0]),'project-one');
+  assert.throws(()=>saveReimbursement(s,{id:'wrong-project',title:'错误关联',
+    projectId:'project-two',entityId:'day-one'},today,instant),/不一致/);
+  assert.throws(()=>saveReimbursement(s,{id:'wrong-step',title:'错误子分类',
+    projectId:'project-two',projectStepId:step},today,instant),/子分类/);
+  assert.throws(()=>saveReimbursement(s,{id:'duplicate-link',title:'关联冲突',
+    entityId:'day-one',boardTaskId:'board-one'},today,instant),/一条任务/);
+  const inferred=saveReimbursement(s,{id:'inferred',title:'设备附件',
+    entityId:'day-one',amount:null},today,instant).reimbursements.at(-1);
+  assert.equal(inferred.projectId,'project-one');
+});
+test('status timeline and material preparation are independent and undoable via state',()=>{
+  let s=setup().s;
+  s=saveReimbursement(s,{id:'expense-one',title:'设备材料',amount:'0',
+    reminders:['2026-12-02T09:30'],deadline:'2026-12-10'},today,instant);
+  const original=structuredClone(s);
+  s=saveReimbursement(s,{id:'expense-one',status:'submitted'},'2026-12-03','2026-12-03T07:00:00Z');
+  assert.equal(s.reimbursements[0].submittedAt,'2026-12-03');
+  s=saveReimbursement(s,{id:'expense-one',status:'reimbursed',materialsPrepared:true},
+    '2026-12-05','2026-12-05T08:00:00Z');
+  assert.equal(s.reimbursements[0].reimbursedAt,'2026-12-05');
+  assert.equal(s.reimbursements[0].materialsPrepared,true);
+  assert.deepEqual(s.reimbursements[0].history.map(e=>e.status),['pending','submitted','reimbursed']);
+  assert.equal(reimbursementSummary(s).reimbursed,1);
+  assert.equal(dueReimbursementReminders(s,new Date('2026-12-11T10:00:00')).length,0);
+  s=saveReimbursement(s,{id:'expense-one',status:'pending'},'2026-12-07','2026-12-07T08:00:00Z');
+  assert.equal(s.reimbursements[0].submittedAt,'');
+  assert.equal(s.reimbursements[0].reimbursedAt,'');
+  assert.equal(s.reimbursements[0].amount,0);
+  assert.equal(original.reimbursements[0].status,'pending');
+  assert.equal(validateState(s).reimbursements.length,1);
+});
+test('bulk status updates, amounts and optional values are validated',()=>{
+  let s=setup().s;
+  s=saveReimbursement(s,{id:'first',title:'电脑配件',currency:'USD',amount:'250.99'},today,instant);
+  s=saveReimbursement(s,{id:'second',title:'实验耗材',amount:''},today,instant);
+  s=batchReimbursementStatus(s,['first','second'],'submitted',today,instant);
+  assert.deepEqual(s.reimbursements.map(e=>e.status),['submitted','submitted']);
+  assert.equal(s.reimbursements[1].amount,null);
+  assert.throws(()=>saveReimbursement(s,{id:'bad',title:'金额错误',amount:'1.999'},today,instant),/两位小数/);
+  assert.throws(()=>saveReimbursement(s,{id:'bad',title:'金额错误',currency:'BTC'},today,instant),/币种/);
+  assert.throws(()=>saveReimbursement(s,{id:'bad',title:'日期错误',expenseDate:'2026-02-30'},today,instant),/日期/);
+  assert.throws(()=>saveReimbursement(s,{id:'bad',title:'时间错误',reminders:['2026-12-02T25:00']},today,instant),/提醒/);
+  assert.throws(()=>batchReimbursementStatus(s,['first','first'],'reimbursed',today,instant),/无效/);
+});
+test('task and project deletion preserves expenses and restores their relationships',()=>{
+  let {s,step}=setup();
+  s=saveReimbursement(s,{id:'expense-one',title:'采购耗材',entityId:'day-one',projectId:'project-one',
+    projectStepId:step,amount:'128'},today,instant);
+  s=moveToTrash(s,'entities',['project-one']);
+  assert.equal(s.reimbursements[0].projectId,'');
+  assert.equal(s.reimbursements[0].projectStepId,'');
+  assert.equal(s.reimbursements[0].entityId,'day-one');
+  s=restoreRecord(s,'entities:project-one');
+  assert.equal(s.reimbursements[0].projectId,'project-one');
+  assert.equal(s.reimbursements[0].projectStepId,step);
+  s=moveToTrash(s,'entities',['day-one']);
+  assert.equal(s.reimbursements[0].entityId,'');
+  s=restoreRecord(s,'entities:day-one');
+  assert.equal(s.reimbursements[0].entityId,'day-one');
+  assert.equal(validateState(s).reimbursements.length,1);
+});
+test('board task deletion and restoration preserves the reimbursement association',()=>{
+  let s=setup().s;
+  s=saveReimbursement(s,{id:'expense-board',title:'材料整理',boardTaskId:'board-one'},today,instant);
+  s=moveToTrash(s,'boardTasks',['board-one']);
+  assert.equal(s.reimbursements[0].boardTaskId,'');
+  s=restoreRecord(s,'boardTasks:board-one');
+  assert.equal(s.reimbursements[0].boardTaskId,'board-one');
+  assert.equal(validateState(s).reimbursements.length,1);
+});
+test('reimbursement moves to trash and can be restored with its history',()=>{
+  let s=setup().s;
+  s=saveReimbursement(s,{id:'expense-one',title:'实验耗材',folderName:'发票',folderPath:'D:/报销'},today,instant);
+  s=moveToTrash(s,'reimbursements',['expense-one']);
+  assert.equal(s.reimbursements.length,0);
+  assert.equal(s.trash[0].record.folderName,'发票');
+  assert.equal(validateState(s).trash.length,1);
+  s=restoreRecord(s,'reimbursements:expense-one');
+  assert.equal(s.reimbursements[0].folderPath,'D:/报销');
+  assert.equal(s.reimbursements[0].history.length,1);
+});
