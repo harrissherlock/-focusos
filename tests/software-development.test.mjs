@@ -131,3 +131,18 @@ test('GitHub API validates repository and date ranges',async()=>{
     assert.equal(result.status,400);
   }
 });
+
+test('software project data excludes old local-directory metadata',()=>{
+  let state=ensureFocusOSSoftware(emptyState(),at);
+  const project=state.softwareProjects[0];
+  state.softwareProjects[0]={...project,folderName:'旧项目目录',folderPath:'C:/private/software'};
+  state=validateState(state);
+  assert.equal(Object.hasOwn(state.softwareProjects[0],'folderName'),false);
+  assert.equal(Object.hasOwn(state.softwareProjects[0],'folderPath'),false);
+  state=moveToTrash(state,'softwareProjects',[project.id]);
+  state.trash[0].record.folderName='旧目录';
+  state.trash[0].record.folderPath='C:/private/software';
+  const snapshot=syncSnapshot(state);
+  assert.equal(Object.hasOwn(snapshot.trash[0].record,'folderPath'),false);
+  assert.equal(Object.hasOwn(snapshot.trash[0].record,'folderName'),false);
+});
