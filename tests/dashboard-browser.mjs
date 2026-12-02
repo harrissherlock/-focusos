@@ -138,7 +138,7 @@ try {
   assert.equal(await evaluate("document.querySelectorAll('.wb-widget-shell').length"),0);
   assert.equal(await evaluate("!!document.querySelector('.wb-welcome-panel')"),true);
   await evaluate("document.querySelector('[data-action=\"dashboard-config\"]').click()");
-  assert.equal(await evaluate("document.querySelectorAll('.wb-config-item').length"),8);
+  assert.equal(await evaluate("document.querySelectorAll('.wb-config-item').length"),9);
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.widths.projects"),8);
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.dashboard.heights.projects"),320);
   assert.equal(await evaluate("document.querySelector('#dashboard-limit').value"),'7');
