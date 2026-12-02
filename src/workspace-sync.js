@@ -1,6 +1,6 @@
 import { emptyState, keepDeletedRecords, validateState } from './domain.js';
 
-const fields = ['entities', 'boardTasks', 'events', 'inbox', 'logs', 'inspirations', 'experiments', 'experimentTemplates', 'periodReviews', 'planningSessions', 'trash'];
+const fields = ['entities', 'boardTasks', 'events', 'inbox', 'logs', 'inspirations', 'experiments', 'experimentTemplates', 'reimbursements', 'periodReviews', 'planningSessions', 'trash'];
 const localFields = ['folderName', 'folderPath', 'obsidianTask', 'noteIds'];
 
 function withoutLocalFields(record) {
@@ -12,10 +12,10 @@ function withoutLocalFields(record) {
 export function syncSnapshot(workspace) {
   const result = { version: 2 };
   for (const field of fields) result[field] = (workspace[field] || []).map(row => {
-    if (field === 'entities') return withoutLocalFields(row);
+    if (field === 'entities' || field === 'reimbursements') return withoutLocalFields(row);
     if (field === 'trash') {
       const { links, ...entry } = row;
-      return { ...entry, record: row.collection === 'entities' ? withoutLocalFields(row.record) : row.record };
+      return { ...entry, record: ['entities','reimbursements'].includes(row.collection) ? withoutLocalFields(row.record) : row.record };
     }
     return { ...row };
   });
@@ -23,7 +23,7 @@ export function syncSnapshot(workspace) {
 }
 
 export function checkSyncSnapshot(value) {
-  if (value?.version !== 2 || fields.some(field => (!['trash','experiments','experimentTemplates'].includes(field) || Object.hasOwn(value, field)) &&
+  if (value?.version !== 2 || fields.some(field => (!['trash','experiments','experimentTemplates','reimbursements'].includes(field) || Object.hasOwn(value, field)) &&
       !Array.isArray(value[field]))) throw new Error('同步版本的数据格式无效。');
   const snapshot = syncSnapshot(value);
   validateState({
@@ -38,7 +38,12 @@ export function checkSyncSnapshot(value) {
 export function applySyncSnapshot(local, snapshot) {
   const previous = new Map(local.entities.map(item => [item.id, item]));
   const notes = new Map();
+  const localReimbursements = new Map((local.reimbursements||[]).map(row=>[row.id,row]));
   for (const entry of local.trash || []) {
+    if (entry.collection === 'reimbursements') {
+      if(!localReimbursements.has(entry.record.id))localReimbursements.set(entry.record.id,entry.record);
+      continue;
+    }
     if (entry.collection !== 'entities') continue;
     previous.set(entry.record.id, entry.record);
     notes.set(entry.record.id, entry.links || []);
@@ -52,10 +57,19 @@ export function applySyncSnapshot(local, snapshot) {
     ...Object.fromEntries(localFields.filter(key => Object.hasOwn(previous.get(item.id) || {}, key)).map(key => [key, previous.get(item.id)[key]]))
   });
   const next = checkSyncSnapshot(snapshot);
+  const reimbursementLocal = row => ({
+    ...row,
+    ...Object.fromEntries(['folderName','folderPath']
+      .filter(key => Object.hasOwn(localReimbursements.get(row.id)||{},key))
+      .map(key=>[key,localReimbursements.get(row.id)[key]]))
+  });
+  const reimbursements=next.reimbursements.map(reimbursementLocal);
   const entities = next.entities.map(withLocalFields);
   const trash = next.trash.map(entry => entry.collection === 'entities'
-    ? { ...entry, record: withLocalFields(entry.record), links: notes.get(entry.record.id) || [] } : entry);
-  return validateState({ ...local, ...next, entities, trash, links: entities.flatMap(item => notes.get(item.id) || []) });
+    ? { ...entry, record: withLocalFields(entry.record), links: notes.get(entry.record.id) || [] }
+    : entry.collection === 'reimbursements'
+      ? { ...entry, record: reimbursementLocal(entry.record) } : entry);
+  return validateState({ ...local, ...next, entities, reimbursements, trash, links: entities.flatMap(item => notes.get(item.id) || []) });
 }
 
 function canonical(value) {
@@ -71,7 +85,7 @@ export function mergeSyncSnapshots(base, local, remote, preference = '') {
   const next = { version: 2 }, conflicts = [];
   for (const field of fields) {
     const [prior, ours, theirs] = [base, local, remote].map(workspace =>
-      new Map(workspace[field].map(row => [recordKey(field, row), row])));
+      new Map((workspace[field]||[]).map(row => [recordKey(field, row), row])));
     const ids = new Set([...ours.keys(), ...theirs.keys()]);
     next[field] = [];
     for (const id of ids) {
