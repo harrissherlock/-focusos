@@ -2478,6 +2478,67 @@ app.addEventListener('click', async event => {
       const question = app.querySelector('#assistant-form textarea[name="question"]');
       if (question) { question.value = assistant.question; question.focus(); }
     }
+
+    else if(action==='reimbursement-new')reimbursementForm('',id);
+    else if(action==='reimbursement-edit')reimbursementForm(id);
+    else if(action==='reimbursement-open'){
+      selectedReimbursement=id;selectedEntity='';page='reimbursements';render();
+    }
+    else if(action==='reimbursement-back'){selectedReimbursement='';page='reimbursements';render();}
+    else if(action==='reimbursement-filter'){
+      reimbursementStatusFilter=id;reimbursementSelected.clear();render();
+    }
+    else if(action==='reimbursement-bulk-toggle'){
+      reimbursementBulkMode=!reimbursementBulkMode;reimbursementSelected.clear();render();
+    }
+    else if(action==='reimbursement-status'){
+      const [recordId,status]=id.split('|');
+      if(!save(saveReimbursement(state,{id:recordId,status})))throw Error(storageError);
+      render();toast('报销状态已更新');
+    }
+    else if(action==='reimbursement-ready'){
+      const row=(state.reimbursements||[]).find(e=>e.id===id);
+      if(!row)throw Error('报销记录不存在。');
+      if(!save(saveReimbursement(state,{id,materialsPrepared:!row.materialsPrepared})))throw Error(storageError);
+      render();toast('材料准备状态已更新');
+    }
+    else if(action==='reimbursement-bulk-status'){
+      const ids=[...reimbursementSelected].filter(key=>(state.reimbursements||[]).some(e=>e.id===key));
+      if(!ids.length)throw Error('请先选择报销记录。');
+      confirm('批量修改报销状态','将选中的 '+ids.length+' 项报销记录修改为「'+
+        (reimbursementStatuses.find(([k])=>k===id)?.[1]||id)+'」？',()=>{
+        if(!save(batchReimbursementStatus(state,ids,id)))throw Error(storageError);
+        reimbursementSelected.clear();render();
+      },'确认修改');
+    }
+    else if(action==='reimbursement-delete'||action==='reimbursement-bulk-delete'){
+      const ids=action==='reimbursement-delete'?[id]:[...reimbursementSelected];
+      if(!ids.length)throw Error('请先选择报销记录。');
+      confirm('删除报销记录','将选中的 '+ids.length+' 项报销记录移入回收站？本地文件夹及其中材料将保留。',()=>{
+        selectedReimbursement='';deleteRecords('reimbursements',ids);
+        reimbursementSelected.clear();reimbursementFolderFiles.clear();
+      },'确认删除');
+    }
+    else if(action==='reimbursement-folder')await reimbursementPickFolder(id);
+    else if(action==='reimbursement-folder-files')await reimbursementReadFolder(id);
+    else if(action==='reimbursement-file-open')await reimbursementOpenFile(id);
+    else if(action==='reimbursement-copy-path'){
+      const path=(state.reimbursements||[]).find(e=>e.id===id)?.folderPath;
+      if(!path)throw Error('尚未填写本地材料文件夹路径。');
+      await navigator.clipboard.writeText(path);
+      toast('文件夹路径已复制');
+    }
+    else if(action==='reimbursement-unlink-folder'){
+      const row=(state.reimbursements||[]).find(e=>e.id===id);
+      if(!row)throw Error('报销记录不存在。');
+      confirm('解除文件夹关联','只解除报销记录与本地文件夹的关联，原始材料会继续保留。',async()=>{
+        await remove('handles','reimbursement-'+id);
+        handles.delete('reimbursement-'+id);
+        reimbursementFolderFiles.delete(id);
+        if(!save(saveReimbursement(state,{id,folderName:'',folderPath:''})))throw Error(storageError);
+        render();
+      },'解除关联');
+    }
     else if (action === 'new' || action?.startsWith('new-')) editEntity(id || action.slice(4));
     else if (action === 'daily-layout' && ['board', 'list'].includes(id)) {
       if (save({ ...state, settings: { ...state.settings, dailyLayout: id } })) {
@@ -2715,6 +2776,13 @@ app.addEventListener('click', async event => {
 });
 form.addEventListener('click', event => {
   const action = event.target.closest('[data-action]')?.dataset.action;
+  if(mode==='reimbursement'&&action==='reimbursement-folder-pick'){
+    if(pendingExternal)return;
+    void reimbursementPickFolder().catch(error=>{
+      if(error.name!=='AbortError')form.querySelector('#form-error').textContent=error.message;
+    });
+    return;
+  }
   if(mode==='progress-history'&&action==='progress-edit'){
     const [kind,ownerId,stepId,entryId]=event.target.closest('[data-action]').dataset.id.split('|');
     taskProgressForm([kind,ownerId,stepId].join('|'),entryId);
@@ -2776,6 +2844,14 @@ form.addEventListener('click', event => {
 });
 form.addEventListener('change', event => {
   const input = event.target;
+  if(mode==='reimbursement'&&input.name==='projectId')refreshReimbursementChoices('project');
+  if(mode==='reimbursement'&&input.name==='taskLink'){
+    const selected=reimbursementTaskChoices().find(x=>x.id===input.value);
+    if(selected?.projectId &&form.elements.projectId.value!==selected.projectId){
+      form.elements.projectId.value=selected.projectId;
+      refreshReimbursementChoices();
+    }
+  }
   if (mode === 'entity' && input.name === 'projectStorageMode') updateProjectCreationControls();
   if ((mode==='entity'&&['projectId','parentId'].includes(input.name))||
       (mode==='board-task'&&['projectId','dailyTaskId'].includes(input.name)))refreshProjectStepSelect();
@@ -2821,6 +2897,35 @@ form.addEventListener('submit', async event => {
         experiment:'保存科研实验','experiment-template':'保存实验模板','deadline-reminders':'修改截止日期与提醒',
         'bulk-change':'批量修改任务'};
       beginHistory(mode==='confirm'?(confirmLabel||'确认操作'):(descriptions[mode]||'保存：'+mode));
+    }
+    if(mode==='reimbursement'){
+      const [kind,taskId='']=String(data.taskLink||'').split(':');
+      const existing=(state.reimbursements||[]).find(row=>row.id===editing);
+      const chosenFolder=reimbursementFolderDraft;
+      const next=saveReimbursement(state,{
+        id:editing||uid(),title:data.title,amount:data.amount,currency:data.currency,
+        expenseDate:data.expenseDate,status:data.status,
+        deadline:data.deadline,reminders:values.getAll('reminders').filter(Boolean),
+        projectId:data.projectId||'',projectStepId:data.projectStepId||'',
+        entityId:kind==='entity'?taskId:'',
+        boardTaskId:kind==='board'?taskId:'',
+        folderName:data.folderName||'',folderPath:data.folderPath||'',
+        materialsPrepared:values.has('materialsPrepared'),notes:data.notes
+      });
+      if(!save(next))throw Error(storageError);
+      const recordId=next.reimbursements.find(row=>row.id===(editing||next.reimbursements.at(-1).id)).id;
+      if(chosenFolder) {
+        try{
+          await put('handles',{id:'reimbursement-'+recordId,handle:chosenFolder});
+          handles.set('reimbursement-'+recordId,chosenFolder);
+        }catch(error){toast('报销记录已保存；当前浏览器未能保存文件夹授权：'+error.message);}
+      }else if(existing?.folderName&&!data.folderName){
+        await remove('handles','reimbursement-'+recordId);
+        handles.delete('reimbursement-'+recordId);
+      }
+      reimbursementFolderDraft=null;
+      dialog.close();selectedEntity='';selectedReimbursement=recordId;page='reimbursements';
+      render();toast('报销记录已保存');return;
     }
     if(mode==='template-picker')throw Error('请先选择一个实验模板。');
     if (mode === 'confirm') { await confirmAction?.(); dialog.close(); return; }
@@ -3133,7 +3238,7 @@ function formSaveInProgress() {
 dialog.addEventListener('cancel', event => {
   if (formSaveInProgress()) event.preventDefault();
 });
-dialog.addEventListener('close',()=>{if (mode === 'assistant-key' && form.elements.apiKey) form.elements.apiKey.value = '';taskImport=null;projectFolderDraft=null;folderBatchDraft=null;if(pendingExternal){state=pendingExternal;pendingExternal=null;render();}services.scheduleSync();services.scheduleReminders();});
+dialog.addEventListener('close',()=>{if (mode === 'assistant-key' && form.elements.apiKey) form.elements.apiKey.value = '';taskImport=null;projectFolderDraft=null;folderBatchDraft=null;reimbursementFolderDraft=null;if(pendingExternal){state=pendingExternal;pendingExternal=null;render();}services.scheduleSync();services.scheduleReminders();});
 window.addEventListener('storage',event=>{
   if(event.key!==KEY||!event.newValue)return;
   try{const incoming=validateState(JSON.parse(event.newValue));if(dialog.open){pendingExternal=incoming;document.querySelector('#form-error').textContent='另一个页面已更新数据。请先取消并重新打开编辑。';}else{state=incoming;render();services.scheduleSync();services.scheduleReminders();}}catch{toast('另一个页面的数据未能加载，请先导出备份。');}
