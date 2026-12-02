@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {emptyState,validateState} from '../src/domain.js';
+import {emptyState,validateState,saveBoardTask} from '../src/domain.js';
 import {taskColor,taskView,periodTaskSummary,filterPlanMetric,saveTaskDisplay,
   defaultTaskTypeColors} from '../src/task-display.js';
 
@@ -45,4 +45,14 @@ test('invalid task modes and invalid colors do not modify saved settings',()=>{
   assert.throws(()=>saveTaskDisplay(s,{kind:'type-color',key:'board',value:'red'}),/无效/);
   assert.throws(()=>saveTaskDisplay(s,{kind:'category-color',key:'科研',value:'javascript:foo'}),/无效/);
   assert.deepEqual(s.settings.taskViews,undefined);
+});
+
+test('an old daily Kanban preference is retired while independent board records remain',()=>{
+  let s=emptyState();
+  s.settings.dailyLayout='board';
+  s=saveBoardTask(s,{id:'board-existing',title:'测试任务',period:'2026-12-02'},'2026-12-02');
+  const restored=validateState(JSON.parse(JSON.stringify(s)));
+  assert.equal(Object.hasOwn(restored.settings,'dailyLayout'),false);
+  assert.equal(restored.boardTasks.length,1);
+  assert.equal(restored.boardTasks[0].title,'测试任务');
 });
