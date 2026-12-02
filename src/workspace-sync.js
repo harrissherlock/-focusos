@@ -58,7 +58,7 @@ export function applySyncSnapshot(local, snapshot) {
   });
   const next = checkSyncSnapshot(snapshot);
   const reimbursementLocal = row => ({
-    ...row,
+    folderName:'',folderPath:'',...row,
     ...Object.fromEntries(['folderName','folderPath']
       .filter(key => Object.hasOwn(localReimbursements.get(row.id)||{},key))
       .map(key=>[key,localReimbursements.get(row.id)[key]]))
