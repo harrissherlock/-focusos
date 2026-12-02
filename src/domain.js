@@ -554,7 +554,9 @@ export function moveToTrash(state, collection, ids, deletedAt = new Date().toISO
             .map(item=>({collection:'entities',id:item.id,stepId:item.projectStepId,field:'projectStepId'})),
           ...(state.boardTasks||[]).filter(item=>item.projectStepId&&
             (item.projectId||projectOf(state,state.entities.find(x=>x.id===item.dailyTaskId))?.id)===record.id)
-            .map(item=>({collection:'boardTasks',id:item.id,stepId:item.projectStepId,field:'projectStepId'}))
+            .map(item=>({collection:'boardTasks',id:item.id,stepId:item.projectStepId,field:'projectStepId'})),
+          ...(state.reimbursements||[]).filter(item=>item.projectId===record.id&&item.projectStepId)
+            .map(item=>({collection:'reimbursements',id:item.id,stepId:item.projectStepId,field:'projectStepId'}))
         ]:[]):[],
       logs: collection==='entities'?state.logs.filter(item => item.entityId === record.id):[],
       links: collection==='entities'?state.links.filter(item => item.entityId === record.id):[]
@@ -636,7 +638,7 @@ function validateTrash(state) {
       if (!Array.isArray(entry.references) || !Array.isArray(entry.logs) ||
           (entry.links != null && !Array.isArray(entry.links)) ||
           (entry.stepLinks != null && (!Array.isArray(entry.stepLinks) || entry.stepLinks.some(link =>
-            !link || !['inbox', 'inspirations', 'entities', 'boardTasks'].includes(link.collection) ||
+            !link || !['inbox', 'inspirations', 'entities', 'boardTasks', 'reimbursements'].includes(link.collection) ||
             !validRecordId(link.id) || !taskStep({ entities: [record] }, record.id, link.stepId)))) ||
           entry.references.some(ref => !ref || !validRecordId(ref.id) ||
             !Object.hasOwn(relations[ref.collection] || {}, ref.field)) ||
