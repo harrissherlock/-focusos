@@ -657,6 +657,79 @@ try {
   assert.equal(await evaluate("!!document.querySelector('[data-dashboard-widget=\"reimbursements\"]')"),true);
   await evaluate("document.querySelector('[data-action=\"dashboard-config\"]').click()");
 
+
+  // Software records include the real FocusOS repository, features and GitHub timeline.
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).softwareProjects.length"),1);
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).softwareProjects[0].repository"),'harrissherlock/-focusos');
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).softwareProjects[0].features.length"),8);
+  await evaluate("window.__softwareOriginalFetch=window.fetch;window.fetch=(path,options)=>String(path).includes('/api/software-github?')?Promise.resolve(Response.json({repository:'harrissherlock/-focusos',branch:'snapshot/focusos-2026-11-local-first',from:'2026-11-26',to:'2026-12-02',commits:[{sha:'abcdef0123456789',date:new Date().toISOString(),message:'Add software development records',url:'https://github.com/harrissherlock/-focusos/commit/abcdef0123456789'}],runs:[{id:13,date:new Date().toISOString(),name:'CI',status:'completed',conclusion:'success',url:'https://github.com/harrissherlock/-focusos/actions/runs/13'}],pulls:[],warnings:[]})):window.__softwareOriginalFetch(path,options)");
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"software\"]').click()");
+  assert.ok(await evaluate("document.querySelector('.page-heading h2')?.textContent.includes('软件开发记录')"));
+  assert.ok(await evaluate("document.querySelector('.software-project-card')?.textContent.includes('FocusOS')"));
+  assert.ok(await evaluate("document.querySelector('.software-stat:last-child')?.textContent.includes('6')"));
+  await evaluate("document.querySelector('[data-action=\"software-open\"][data-id=\"software-focusos\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.software-section-switch [data-action=\"software-section\"]').length"),4);
+  await until(()=>evaluate("document.querySelector('.software-history-panel')?.textContent.includes('Add software development records')"),'GitHub 开发记录未显示');
+  await evaluate("document.querySelector('[data-action=\"software-section\"][data-id=\"doing\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.software-feature-card').length"),2);
+  await evaluate("document.querySelector('[data-action=\"software-feature-new\"]').click()");
+  await evaluate("document.querySelector('#edit-form [name=\"title\"]').value='集成软件更新提醒';document.querySelector('#edit-form [name=\"description\"]').value='在软件总览中提示新提交';document.querySelector('#edit-form').requestSubmit()");
+  const newSoftwareFeature=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).softwareProjects[0].features.find(f=>f.title==='集成软件更新提醒')?.id"),'新的软件需求未保存');
+  assert.ok(await evaluate("document.querySelector('.software-feature-card')?.textContent.includes('集成软件更新提醒')"));
+  await evaluate("document.querySelector('[data-action=\"software-feature-status\"][data-id=\"software-focusos|"+newSoftwareFeature+"|doing\"]').click()");
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).softwareProjects[0].features.find(f=>f.id==='"+newSoftwareFeature+"').status"),'doing');
+  await evaluate("document.querySelector('[data-action=\"software-section\"][data-id=\"overview\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"software-timeline-open\"]').click()");
+  await until(()=>evaluate("document.querySelector('.software-timeline-row')?.textContent.includes('CI')"),'开发时间线未显示自动化测试记录');
+  await evaluate("document.querySelector('[data-action=\"software-history-mode\"][data-id=\"summary\"]').click()");
+  assert.ok(await evaluate("document.querySelector('.software-summary')?.textContent.includes('Add software development records')"));
+  await evaluate("document.querySelector('[data-action=\"software-summary-edit\"]').click()");
+  await evaluate("document.querySelector('#edit-form textarea[name=\"text\"]').value='软件开发本周完成更新记录与测试';document.querySelector('#edit-form').requestSubmit()");
+  assert.ok(await evaluate("document.querySelector('.software-summary')?.textContent.includes('软件开发本周完成更新记录与测试')"));
+  await evaluate("document.querySelector('[data-action=\"software-timeline-back\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"software-edit\"][data-id=\"software-focusos\"]').click()");
+  await evaluate("document.querySelector('#edit-form [name=\"folderPath\"]').value='D:/Projects/FocusOS';document.querySelector('#edit-form').requestSubmit()");
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).softwareProjects[0].folderPath"),'D:/Projects/FocusOS');
+  await evaluate("document.querySelector('[data-action=\"software-back\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.software-project-card').length"),1);
+  await capture('software-development-overview');
+
+  // All planning periods offer completion counts and both task display modes.
+  for(const kind of ['month','week','day']){
+    await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\""+kind+"\"]').click()");
+    if(kind==='day')await evaluate("document.querySelector('[data-action=\"daily-layout\"][data-id=\"list\"]').click()");
+    assert.equal(await evaluate("document.querySelectorAll('.task-summary-switch button').length"),3);
+    const total=await evaluate("Number(document.querySelector('.task-summary-switch [data-id=\"all\"] strong').textContent)");
+    const done=await evaluate("Number(document.querySelector('.task-summary-switch [data-id=\"done\"] strong').textContent)");
+    const open=await evaluate("Number(document.querySelector('.task-summary-switch [data-id=\"open\"] strong').textContent)");
+    assert.equal(total,done+open);
+    await evaluate("document.querySelector('.task-summary-switch [data-id=\"done\"]').click()");
+    assert.equal(await evaluate("document.querySelector('.task-summary-switch [data-id=\"done\"]').getAttribute('aria-pressed')"),'true');
+    await evaluate("document.querySelector('.task-summary-switch [data-id=\"all\"]').click()");
+    await evaluate("document.querySelector('[data-action=\"task-view-mode\"][data-id=\""+kind+"|rows\"]').click()");
+    assert.ok(await evaluate("document.querySelector('.task-list')!==null"));
+    await evaluate("document.querySelector('[data-action=\"task-view-mode\"][data-id=\""+kind+"|cards\"]').click()");
+    assert.ok(await evaluate("document.querySelector('.task-list')===null"));
+  }
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"project\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"task-view-mode\"][data-id=\"project|rows\"]').click()");
+  assert.ok(await evaluate("document.querySelector('.task-list')!==null"));
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"global-board\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"task-view-mode\"][data-id=\"global-board|rows\"]').click()");
+  assert.ok(await evaluate("document.querySelector('.task-list')!==null"));
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"backlog\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"task-view-mode\"][data-id=\"backlog|rows\"]').click()");
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.taskViews.backlog"),'rows');
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"settings\"]').click()");
+  assert.ok(await evaluate("document.querySelector('[aria-label=\"任务颜色设置\"]')!==null"));
+  await evaluate("(()=>{const el=document.querySelector('[data-task-type-color=\"day\"]');el.value='#345678';el.dispatchEvent(new Event('change',{bubbles:true}));})()");
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.taskTypeColors.day"),'#345678');
+  const colorCategory=await evaluate("document.querySelector('[data-task-category-color]')?.dataset.taskCategoryColor");
+  if(colorCategory){
+    await evaluate("(()=>{const el=document.querySelector('[data-task-category-color]');el.value='#123456';el.dispatchEvent(new Event('change',{bubbles:true}));})()");
+    assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.taskCategoryColors["+JSON.stringify(colorCategory)+"]"),'#123456');
+  }
+
   console.log('Browser verification passed: undo/redo, experiments, templates, deadlines, multi-reminders, Obsidian exports, dashboard and project files.');
 
 
