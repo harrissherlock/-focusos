@@ -579,6 +579,69 @@ try {
   assert.ok(await evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth")<=4,'Obsidian 设置页移动端出现水平溢出。');
   await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
 
+  // Reimbursement records: link to a project and task, keep local material access, update status.
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"reimbursements\"]').click()");
+  assert.ok(await evaluate("document.querySelector('.page-heading h2')?.textContent.includes('报销记录')"));
+  assert.equal(await evaluate("document.querySelectorAll('.reimbursement-row').length"),0);
+  await evaluate("document.querySelector('[data-action=\"reimbursement-new\"]').click()");
+  assert.equal(await evaluate("document.querySelector('#editor-title').textContent"),'新建报销记录');
+  await evaluate(`(()=>{const form=document.querySelector('#edit-form');
+    form.elements.title.value='购买科研实验耗材';
+    form.elements.amount.value='398.50';
+    form.elements.currency.value='CNY';
+    form.elements.projectId.value='${secondProjectId}';
+    form.elements.projectId.dispatchEvent(new Event('change',{bubbles:true}));
+    form.elements.taskLink.value='entity:${secondTaskId}';
+    form.elements.projectStepId.value='${secondStepId}';
+    form.elements.notes.value='请保存正式发票';
+    form.elements.materialsPrepared.checked=true;
+    document.querySelector('[data-action="reminder-add"]').click();
+    document.querySelector('#task-reminder-list input[name="reminders"]').value='2026-12-09T09:00';
+  })()`);
+  assert.equal(await evaluate("document.querySelector('#reimbursement-task').value"),'entity:'+secondTaskId);
+  assert.deepEqual(await evaluate("[...document.querySelector('#reimbursement-step').options].map(x=>x.value)"),['',secondStepId]);
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const folder=await root.getDirectoryHandle('报销测试材料',{create:true});
+    const file=await folder.getFileHandle('发票.txt',{create:true});
+    const writer=await file.createWritable();
+    await writer.write('测试材料文件');await writer.close();
+    Object.defineProperty(window,'showDirectoryPicker',{configurable:true,value:async()=>folder});
+  })()`);
+  await evaluate("document.querySelector('[data-action=\"reimbursement-folder-pick\"]').click()");
+  await until(()=>evaluate("document.querySelector('#edit-form [name=\"folderName\"]').value==='报销测试材料'"),'本地报销材料文件夹未选择');
+  await evaluate("document.querySelector('#edit-form').requestSubmit()");
+  const receiptId=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).reimbursements?.find(r=>r.title==='购买科研实验耗材')?.id"),'报销记录未保存');
+  const receiptData=await evaluate(`(()=>{const r=JSON.parse(localStorage.getItem('focusos.v2')).reimbursements.find(x=>x.id==='${receiptId}');
+    return {amount:r.amount,currency:r.currency,projectId:r.projectId,entityId:r.entityId,
+      stepId:r.projectStepId,reminders:r.reminders.length,folderName:r.folderName,
+      prepared:r.materialsPrepared,status:r.status}})()`);
+  assert.deepEqual(receiptData,{amount:398.5,currency:'CNY',projectId:secondProjectId,
+    entityId:secondTaskId,stepId:secondStepId,reminders:1,folderName:'报销测试材料',
+    prepared:true,status:'pending'});
+  assert.ok(await evaluate("document.querySelector('.reimbursement-folder-panel')?.textContent.includes('报销测试材料')"));
+  await evaluate(`document.querySelector('[data-action="reimbursement-folder-files"][data-id="${receiptId}"]').click()`);
+  await until(()=>evaluate("document.querySelector('.reimbursement-files')?.textContent.includes('发票.txt')"),'本地发票文件未展示');
+  await evaluate(`document.querySelector('[data-action="reimbursement-status"][data-id="${receiptId}|submitted"]').click()`);
+  assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).reimbursements.find(x=>x.id==='${receiptId}').status`),'submitted');
+  await evaluate("document.querySelector('[data-action=\"reimbursement-back\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"reimbursement-filter\"][data-id=\"submitted\"]').click()");
+  assert.ok(await evaluate("document.querySelector('.reimbursement-row')?.textContent.includes('购买科研实验耗材')"));
+  await evaluate("document.querySelector('[data-action=\"reimbursement-bulk-toggle\"]').click()");
+  await evaluate(`document.querySelector('[data-reimbursement-select="${receiptId}"]').click()`);
+  await evaluate("document.querySelector('[data-action=\"reimbursement-bulk-status\"][data-id=\"reimbursed\"]').click()");
+  await evaluate("document.querySelector('#edit-form').requestSubmit()");
+  assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).reimbursements.find(x=>x.id==='${receiptId}').status`),'reimbursed');
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"project\"]').click()");
+  await evaluate(`document.querySelector('[data-action="detail"][data-id="${secondProjectId}"]').click()`);
+  assert.ok(await evaluate("document.body.textContent.includes('购买科研实验耗材')"));
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"home\"]').click()");
+  assert.equal(await evaluate("!!document.querySelector('[data-dashboard-widget=\"reimbursements\"]')"),false);
+  await evaluate("document.querySelector('[data-action=\"dashboard-config\"]').click()");
+  await evaluate("document.querySelector('.wb-config-item[data-dashboard-drag=\"reimbursements\"] [data-action=\"dashboard-toggle\"]').click()");
+  assert.equal(await evaluate("!!document.querySelector('[data-dashboard-widget=\"reimbursements\"]')"),true);
+  await evaluate("document.querySelector('[data-action=\"dashboard-config\"]').click()");
+
   console.log('Browser verification passed: undo/redo, experiments, templates, deadlines, multi-reminders, Obsidian exports, dashboard and project files.');
 
 
