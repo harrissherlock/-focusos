@@ -1,5 +1,5 @@
 import { validateProgressFields, progressSummary } from './task-progress.js';
-import { validateReimbursement } from './reimbursements.js';
+import { validateReimbursement, reconcileReimbursementLinks } from './reimbursements.js';
 
 export const defaultCategories = ['生活', '科研', '工作', '学习', '其他'];
 export const unclassifiedCategory = '未分类';
@@ -237,7 +237,9 @@ export function removeTaskStep(s, entityId, stepId) {
       ((row.projectId||projectOf(s,s.entities.find(e=>e.id===row.dailyTaskId))?.id)===entityId)
       ? {...row,projectStepId:fallback}:row),
     inbox: s.inbox.map(row => adjust(row, 'entityId', 'stepId')),
-    inspirations: s.inspirations.map(row => adjust(row, 'entityId', 'stepId'))
+    inspirations: s.inspirations.map(row => adjust(row, 'entityId', 'stepId')),
+    reimbursements: (s.reimbursements||[]).map(row=>owner.kind==='project'&&row.projectId===entityId&&
+      removed.has(row.projectStepId)?{...row,projectStepId:fallback}:row)
   };
 }
 export function descendants(s, id) {
@@ -323,6 +325,7 @@ export function upsert(s, input, today = dateKey()) {
   const index = s.entities.findIndex(x => x.id === e.id);
   if (index < 0) s.entities.push(e); else s.entities[index] = e;
   registerCategory(s, e.category);
+  s.reimbursements=reconcileReimbursementLinks(s).reimbursements;
   return e;
 }
 export function log(s, entityId, text, type = 'manual', at = new Date().toISOString()) {
@@ -398,7 +401,7 @@ export function saveBoardTask(state, input, today = dateKey()) {
   const tasks = existing ? state.boardTasks.map(row => row.id === task.id ? task : row) : [...state.boardTasks, task];
   const next = { ...state, boardTasks: tasks };
   registerCategory(next, task.category);
-  return next;
+  return reconcileReimbursementLinks(next);
 }
 
 export function moveBoardTask(state, id, stage, today = dateKey()) {
