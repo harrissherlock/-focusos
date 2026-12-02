@@ -346,7 +346,7 @@ function categoryEditorFields(category = '', listId = 'shared-category-options')
   </label>`;
 }
 function dailyCategorizedCards(list, selecting) {
-  return `<div class="category-daily-groups" aria-label="按分类分组的每日任务">${categoryGroups(state, list).map(group => `<section class="daily-category-section" data-daily-category="${esc(group.root)}">
+  return `<div class="category-daily-groups" aria-label="按分类分组的每日任务">${categoryGroups(state, list).map(group => `<section class="daily-category-section" data-daily-category="${esc(group.root)}" style="--task-accent:${taskColor(state.settings,'day',group.root)}">
     <header class="daily-category-header"><h3>${esc(group.root)}</h3><span>${group.count} 项</span></header>
     ${group.sections.map(section => `<div class="daily-category-subsection" data-category-path="${esc(section.path)}">
       ${section.path !== group.root ? `<h4>${esc(section.path.split('/').slice(1).join(' / '))} <span>${section.items.length} 项</span></h4>` : ''}
@@ -421,7 +421,7 @@ function taskProgressForm(encoded,entryId='') {
 }
 function card(e, selecting = false) {
   const p = progress(state, e), parent = entity(e.parentId), project = projectOf(state, e);
-  return `<article class="work-card ${e.status === 'done' ? 'done' : ''}"><div class="work-card-head ${e.kind}">${selecting
+  return `<article class="work-card ${e.status === 'done' ? 'done' : ''}" ${taskAccentStyle(e)}><div class="work-card-head ${e.kind}">${selecting
     ? `<input class="check" type="checkbox" data-bulk-id="${e.id}" aria-label="选择 ${esc(e.title)}" ${bulkSelected.has(e.id) ? 'checked' : ''}>`
     : `<input class="check" type="checkbox" data-done="${e.id}" aria-label="完成 ${esc(e.title)}" title="${e.status === 'done' ? '取消完成' : '标记完成'}" ${e.status === 'done' ? 'checked' : ''} ${e.archived || e.status === 'paused' ? 'disabled' : ''}>`}<button class="task-title" data-action="detail" data-id="${e.id}">${esc(e.title)}</button><span class="status">${e.archived ? '已归档' : itemStatus(e)}</span></div><div class="work-body">${parent ? `<div class="breadcrumbs">${esc(labels[parent.kind])}：${esc(parent.title)}${parent.status === 'paused' ? '（已暂缓）' : ''}</div>` : ''}${e.notes ? `<p class="task-note">${esc(e.notes).slice(0, 350)}</p>` : ''}<div class="card-tags"><span>${esc(e.priority || '一般')}</span>${e.kind !== 'project' ? `<span>${esc(titlePeriod(e.kind, e.period))}</span>` : ''}${categoryOf(state, e) !== unclassifiedCategory ? `<span class="category-tag">${esc(categoryOf(state, e).replaceAll('/', ' / '))}</span>` : ''}${e.projectStepId && project ? `<span>项目子分类：${esc(projectStepPath(state,project.id,e.projectStepId))}</span>` : ''}${e.rollovers ? `<span class="carry">已顺延 ${e.rollovers} 个周期</span>` : ''}${e.deadline ? `<span>${e.deadline<dateKey()&&e.status!=='done'?'已逾期 · ':''}截止 ${esc(e.deadline)}</span>` : ''}</div>${enteredProgress(e)}${latestProgressNote(e)}<div class="card-actions">${button('详情', 'detail', e.id)}${button('记录进展','progress-add','entity|'+e.id+'|')}${button(e.kind === 'project' ? '删除项目' : '删除任务', 'delete-entity', e.id, 'text-button danger-button')}${!e.archived ? button('编辑', 'edit', e.id) : ''}${e.status === 'active' && !e.archived ? button('暂缓', 'pause', e.id) : ''}${e.status === 'paused' && !e.archived ? button('重新安排', 'resume', e.id) : ''}${e.kind === 'project' ? button(e.folderName || e.folderPath ? '项目文件夹' : '关联项目文件夹', 'project-folder', e.id) + button(e.archived ? '恢复项目' : '归档', 'archive', e.id) : ''}</div>${project && e.kind !== 'project' ? `<small class="project-name">${esc(project.title)}</small>` : ''}</div></article>`;
 }
@@ -664,17 +664,41 @@ function savedViewsBar(){
  return `<div class="wb-saved-views">${button('保存此筛选','view-save')}${views.map(v=>button(esc(v.name),'view-open',v.id)+button('×','view-remove',v.id)).join('')}</div>`;
 }
 function planPage(kind) {
-  const list = state.entities.filter(e => e.kind === kind && !!e.archived === archiveView && (kind === 'project' || archiveView || wasInPeriod(e, viewPeriod)) && (!query || (e.title + e.notes).toLowerCase().includes(query.toLowerCase())) && (statusFilter === 'all' || e.status === statusFilter) && (priorityFilter === 'all' || e.priority === priorityFilter) && (!parentFilter || projectOf(state, e)?.id === parentFilter) && categoryMatches(categoryOf(state, e), categoryFilter));
-  const current = kind !== 'project' && viewPeriod === period(kind);
-  if (boardView(kind)) {
-    const items = state.boardTasks.filter(boardTaskMatches);
-    return `${toolbar(kind)}${dailyViewBar(current)}${filters(kind)}${savedViewsBar()}${boardBulkTools(items, current)}${dailyBoard(items, current)}`;
+  const base=state.entities.filter(e=>e.kind===kind&&!!e.archived===archiveView&&
+    (kind==='project'||archiveView||wasInPeriod(e,viewPeriod)));
+  const list=filterPlanMetric(base.filter(e=>
+    (!query||(e.title+' '+e.notes).toLowerCase().includes(query.toLowerCase()))&&
+    (statusFilter==='all'||e.status===statusFilter)&&
+    (priorityFilter==='all'||e.priority===priorityFilter)&&
+    (!parentFilter||projectOf(state,e)?.id===parentFilter)&&
+    categoryMatches(categoryOf(state,e),categoryFilter)),planMetricFilter);
+  const current=kind!=='project'&&viewPeriod===period(kind);
+  if(boardView(kind)) {
+    const all=state.boardTasks.filter(boardTaskMatches);
+    const items=filterPlanMetric(all,planMetricFilter,t=>t.stage==='done');
+    const rows=taskView(state.settings,'board')==='rows';
+    return toolbar(kind)+dailyViewBar(current)+
+      (!archiveView?planTaskTotals(kind,all,true):'')+taskModeSwitch('board')+
+      filters(kind)+savedViewsBar()+boardBulkTools(items,current)+
+      (rows?'<div class="task-list" aria-label="看板任务列表">'+
+        items.map(item=>boardCompactRow(item,current,bulkScope==='board')).join('')+'</div>':
+        dailyBoard(items,current));
   }
-  const selecting = bulkScope === kind;
-  const planning = !archiveView ? `${current ? reviewBanner() : ''}${planningPanel(kind)}${current && kind !== 'day' ? '<div class="planning-hint"><strong>本期规划</strong><span>检查顺延事项，处理暂缓提醒，再补充本期重点。月度和每周事项无须分配执行日期。</span></div>' : ''}` : '';
-  const emptyList = list.length ? '' : archiveView ? empty('当前范围没有已归档的事项。') : empty('当前范围没有事项。', 'new-' + kind);
-  return `${toolbar(kind)}${planning}${kind === 'day' && !archiveView ? dailyViewBar(current) : ''}${filters(kind)}${savedViewsBar()}${bulkTools(list, kind)}
-    ${kind === 'day' && state.settings.dailyGroupByCategory !== false && !archiveView ? dailyCategorizedCards(list, selecting) : `<div class="work-grid">${list.map(e => card(e, selecting)).join('')}</div>`}${emptyList}`;
+  const selecting=bulkScope===kind;
+  const planning=!archiveView?(current?reviewBanner():'')+planningPanel(kind)+
+    (current&&kind!=='day'?'<div class="planning-hint"><strong>本期规划</strong><span>检查顺延事项，处理暂缓提醒，再补充本期重点。月度和每周事项无须分配执行日期。</span></div>':''):'';
+  const totals=!archiveView&&['month','week','day'].includes(kind)?planTaskTotals(kind,base):'';
+  const rowsMode=taskView(state.settings,kind)==='rows';
+  const view=rowsMode?'<div class="task-list" aria-label="任务列表">'+
+      list.map(e=>taskCompactRow(e,selecting)).join('')+'</div>':
+      kind==='day'&&state.settings.dailyGroupByCategory!==false&&!archiveView?
+        dailyCategorizedCards(list,selecting):
+        '<div class="work-grid">'+list.map(e=>card(e,selecting)).join('')+'</div>';
+  const emptyList=list.length?'':archiveView?empty('当前范围没有已归档的事项。'):
+    empty('当前范围没有事项。','new-'+kind);
+  return toolbar(kind)+planning+(kind==='day'&&!archiveView?dailyViewBar(current):'')+
+    totals+taskModeSwitch(kind)+filters(kind)+savedViewsBar()+bulkTools(list,kind)+
+    view+emptyList;
 }
 function globalBoardPage(){
  const list=globalBoardItems(state,{projectId:globalBoardProject,search:globalBoardSearch}).filter(task => categoryMatches(categoryOf(state, task), globalBoardCategory));
@@ -721,7 +745,7 @@ function boardBulkTools(items, current) {
 function dailyBoardCard(task, canMove, selecting = false) {
   const id = esc(task.id);
   const { daily, week, month, project } = boardTaskContext(state, task.dailyTaskId);
-  return `<article class="daily-card" ${canMove ? `draggable="true" data-drag-task="${id}"` : ''}>
+  return `<article class="daily-card" ${taskAccentStyle(task)} ${canMove ? `draggable="true" data-drag-task="${id}"` : ''}>
     ${selecting ? `<label class="inline-check"><input type="checkbox" data-board-bulk-id="${id}" ${boardSelected.has(task.id) ? 'checked' : ''} aria-label="选择看板任务 ${esc(task.title)}">选择</label>` : ''}<button class="daily-card-title" type="button" data-action="board-edit" data-id="${id}">${esc(task.title)}</button>
     <div class="daily-card-meta">
       ${daily ? button('每日任务：' + esc(daily.title), 'detail', daily.id, 'board-parent-link') : ''}
