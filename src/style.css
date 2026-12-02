@@ -427,3 +427,44 @@ section[aria-label="任务动态"] .timeline{padding-bottom:12px;margin:11px 0}
 section[aria-label="项目动态"] .timeline small,
 section[aria-label="任务动态"] .timeline small{font-size:11px;color:var(--muted)}
 @media(max-width:600px){.task-step-linked{align-items:flex-start}.task-step-linked .list-link{width:auto}}
+
+/* Reimbursement records */
+.reimbursement-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:18px}
+.reimbursement-stats>button{border:1px solid var(--line);border-radius:14px;background:#fffdfa;
+  padding:17px 20px;display:flex;flex-direction:column;align-items:flex-start;gap:7px;cursor:pointer}
+.reimbursement-stats strong{font-size:23px;color:var(--ink);font-weight:650}
+.reimbursement-stats small{font-size:12px;color:var(--muted)}
+.reimbursement-stats button[aria-pressed="true"]{border-color:#b18390;background:#fdf7f8}
+.reimbursement-controls{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+.reimbursement-controls>.daily-view-switch{margin-right:auto}
+.reimbursement-controls>label{display:grid;gap:6px;color:var(--muted);font-size:11px;min-width:140px}
+.reimbursement-controls select,.reimbursement-controls input{max-width:230px;min-height:35px}
+.reimbursement-row{display:flex;align-items:center;justify-content:space-between;gap:16px;
+  padding:15px 3px;border-bottom:1px solid var(--line)}
+.reimbursement-row:last-child{border-bottom:0}
+.reimbursement-main{display:flex;align-items:center;gap:12px;min-width:0;flex:1}
+.reimbursement-text{display:grid;gap:5px;min-width:0}
+.reimbursement-text .wb-row-title{text-align:left;font-size:13px;font-weight:600;overflow-wrap:anywhere}
+.reimbursement-text small{color:var(--muted);font-size:11px;line-height:1.5;overflow-wrap:anywhere}
+.reimbursement-meta{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.reimbursement-meta strong{font-size:13px;white-space:nowrap}
+.reimbursement-bulk-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  margin-bottom:14px;padding:12px;background:var(--paper);border-radius:10px}
+.reimbursement-bulk-actions span{font-size:11px;color:var(--muted)}
+.reimbursement-related{display:flex;justify-content:space-between;align-items:center;gap:8px;
+  border-bottom:1px solid var(--line);padding:9px 0;flex-wrap:wrap}
+.reimbursement-related small{font-size:11px;color:var(--muted)}
+.reimbursement-detail-head{display:flex;align-items:center;justify-content:space-between;gap:12px;
+  flex-wrap:wrap;margin-bottom:16px}
+.reimbursement-detail-head strong{font-size:24px}
+.reimbursement-folder-panel code{overflow-wrap:anywhere;word-break:break-word}
+.reimbursement-files{list-style:none;display:grid;gap:8px;padding:0;margin:12px 0}
+.reimbursement-files li{padding:6px 0;border-bottom:1px solid var(--line)}
+@media(max-width:700px){
+ .reimbursement-stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+ .reimbursement-stats>button{padding:11px}
+ .reimbursement-stats strong{font-size:19px}
+ .reimbursement-row{align-items:flex-start;flex-direction:column}
+ .reimbursement-meta{padding-left:25px}
+ .reimbursement-controls>label{flex:1;min-width:130px}
+}
