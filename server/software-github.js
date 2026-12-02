@@ -30,6 +30,19 @@ async function requestGithub(path,token,fetchImpl) {
   }
   return response.json();
 }
+async function readCommitPages(prefix,params,token,fetchImpl) {
+  const rows=[];
+  let limited=false;
+  for(let page=1;page<=3;page++) {
+    params.set('page',String(page));
+    const current=await requestGithub(prefix+'/commits?'+params,token,fetchImpl);
+    if(!Array.isArray(current))throw Error('GitHub 返回的提交记录格式无效。');
+    rows.push(...current);
+    if(current.length<100)break;
+    if(page===3)limited=true;
+  }
+  return {rows,limited};
+}
 export async function softwareGithubRequest(request,{direct=false,tokenProvider=localGithubToken,
   fetchImpl=fetch}={}) {
   if(request.method!=='GET')return reply({error:'仅支持读取 GitHub 开发历史。'},405);
@@ -52,7 +65,7 @@ export async function softwareGithubRequest(request,{direct=false,tokenProvider=
   const runs=new URLSearchParams({branch,per_page:'50'});
   const pulls=new URLSearchParams({state:'all',sort:'updated',direction:'desc',per_page:'50'});
   const results=await Promise.allSettled([
-    requestGithub(prefix+'/commits?'+commits,token,fetchImpl),
+    readCommitPages(prefix,commits,token,fetchImpl),
     requestGithub(prefix+'/actions/runs?'+runs,token,fetchImpl),
     requestGithub(prefix+'/pulls?'+pulls,token,fetchImpl)
   ]);
@@ -63,10 +76,11 @@ export async function softwareGithubRequest(request,{direct=false,tokenProvider=
       :e.message||'获取 GitHub 提交失败。'},e.status===404?404:502);
   }
   const inRange=stamp=>typeof stamp==='string'&&stamp.slice(0,10)>=from&&stamp.slice(0,10)<=to;
-  const entries=Array.isArray(results[0].value)?results[0].value:[];
+  const entries=results[0].value.rows;
   const data=results[1].status==='fulfilled'?results[1].value:{};
   const pr=results[2].status==='fulfilled'?results[2].value:[];
   const warnings=[];
+  if(results[0].value.limited)warnings.push('提交记录较多，目前最多显示最近 300 条。');
   if(results[1].status==='rejected')warnings.push('暂时无法读取 GitHub Actions 结果。');
   if(results[2].status==='rejected')warnings.push('暂时无法读取 Pull Request 记录。');
   const history={
@@ -76,7 +90,7 @@ export async function softwareGithubRequest(request,{direct=false,tokenProvider=
       message:String(item.commit?.message||'').split('\n')[0].slice(0,500),
       url:item.html_url||'',
       author:item.author?.login||item.commit?.author?.name||''
-    })).filter(item=>inRange(item.date)).slice(0,100),
+    })).filter(item=>inRange(item.date)).slice(0,300),
     runs:(Array.isArray(data.workflow_runs)?data.workflow_runs:[]).filter(item=>inRange(item.created_at))
       .map(item=>({id:item.id,date:item.created_at,name:item.name||'自动化测试',
         status:item.status,conclusion:item.conclusion,url:item.html_url||'',sha:item.head_sha||''})).slice(0,50),
