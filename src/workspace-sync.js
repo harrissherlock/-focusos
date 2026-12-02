@@ -15,7 +15,7 @@ export function syncSnapshot(workspace) {
     if (['entities','reimbursements'].includes(field)) return withoutLocalFields(row);
     if (field === 'trash') {
       const { links, ...entry } = row;
-      return { ...entry, record: ['entities','reimbursements'].includes(row.collection) ? withoutLocalFields(row.record) : row.record };
+      return { ...entry, record: ['entities','reimbursements','softwareProjects'].includes(row.collection) ? withoutLocalFields(row.record) : row.record };
     }
     return { ...row };
   });
