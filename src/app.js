@@ -2621,6 +2621,21 @@ app.addEventListener('click', async event => {
       render();
       toast((direction==='undo'?'已撤销：':'已重做：')+previous.label);
     }
+    else if(action==='plan-summary'){
+      if(!['all','done','open'].includes(id))throw Error('任务筛选条件无效。');
+      planMetricFilter=id;resetBulkSelection();render();
+    }
+    else if(action==='task-view-mode'){
+      const [kind,view]=id.split('|');
+      beginHistory('切换任务展示方式');
+      if(!save(saveTaskDisplay(state,{kind:'view',key:kind,value:view})))throw Error(storageError);
+      render();
+    }
+    else if(action==='task-colors-reset'){
+      beginHistory('恢复任务颜色');
+      if(!save(saveTaskDisplay(state,{kind:'reset-colors'})))throw Error(storageError);
+      render();
+    }
     else if(action==='software-new')softwareProjectForm();
     else if(action==='software-edit')softwareProjectForm(id);
     else if(action==='software-open'){
@@ -3495,6 +3510,20 @@ app.addEventListener('change', async event => {
     return;
   }
   try {
+    if(el.dataset.taskTypeColor||el.dataset.taskCategoryColor){
+      beginHistory('修改任务展示颜色');
+      const change=el.dataset.taskTypeColor?
+        {kind:'type-color',key:el.dataset.taskTypeColor,value:el.value}:
+        {kind:'category-color',key:el.dataset.taskCategoryColor,value:el.value};
+      if(!save(saveTaskDisplay(state,change)))throw Error(storageError);
+      render();return;
+    }
+    if(page==='software'&&el.id==='software-date-from'){
+      softwareFrom=el.value;render();void loadSoftwareHistory(selectedSoftware);return;
+    }
+    if(page==='software'&&el.id==='software-date-to'){
+      softwareTo=el.value;render();void loadSoftwareHistory(selectedSoftware);return;
+    }
     if(page==='reimbursements'&&el.dataset.reimbursementSelect){
       if(el.checked)reimbursementSelected.add(el.dataset.reimbursementSelect);
       else reimbursementSelected.delete(el.dataset.reimbursementSelect);
