@@ -17,7 +17,7 @@ test('FocusOS is included once with the actual GitHub branch and development req
   assert.equal(project.repository,'harrissherlock/-focusos');
   assert.equal(project.branch,'snapshot/focusos-2026-11-local-first');
   assert.equal(project.features.length,8);
-  assert.deepEqual(softwareCounts(project),{todo:0,doing:2,done:6});
+  assert.deepEqual(softwareCounts(project),{todo:0,doing:0,done:8});
   assert.equal(ensureFocusOSSoftware(state,at),state);
   assert.equal(validateState(structuredClone(state)).softwareProjects.length,1);
 });
