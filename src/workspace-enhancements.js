@@ -1,5 +1,5 @@
 import { boardTaskContext, dateKey, period, projectOf, uid, suspend, validateEntity } from './domain.js';
-import { dueReimbursementReminders } from './reimbursements.js';
+import { dueReimbursementReminders, reconcileReimbursementLinks } from './reimbursements.js';
 
 export const dashboardWidgets = [
   ['today','今日任务'],['followups','待跟进'],['projects','项目进度'],
@@ -122,6 +122,7 @@ export function bulkChange(state,ids,patch){
        {...row,projectStepId:''};
    })};
  }
+ next=reconcileReimbursementLinks(next);
  for(const row of next.entities.filter(e=>selected.has(e.id)))validateEntity(next,row);
  return next;
 }
