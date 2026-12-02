@@ -102,7 +102,7 @@ try {
   assert.equal(await evaluate("!!document.querySelector('.wb-dashboard-editor')"),false);
   await clickAt('.wb-settings-trigger');
   assert.equal(await evaluate("!!document.querySelector('.wb-dashboard-editor')"),true);
-  assert.equal(await evaluate("document.querySelectorAll('.wb-config-item').length"),8);
+  assert.equal(await evaluate("document.querySelectorAll('.wb-config-item').length"),9);
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.wb-dashboard-overlay')).position"),'fixed');
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.wb-dashboard-editor')).color"),'rgb(85, 71, 67)');
   assert.equal(await evaluate("document.querySelector('.wb-dashboard-editor').tagName"),'SECTION');
