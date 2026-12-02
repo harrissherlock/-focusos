@@ -146,3 +146,37 @@ test('software project data excludes old local-directory metadata',()=>{
   assert.equal(Object.hasOwn(snapshot.trash[0].record,'folderPath'),false);
   assert.equal(Object.hasOwn(snapshot.trash[0].record,'folderName'),false);
 });
+
+test('GitHub history includes additional commit pages for active software projects',async()=>{
+  const seen=[];
+  const fake=async url=>{
+    seen.push(url);
+    if(url.includes('/commits?')){
+      const page=Number(new URL(url).searchParams.get('page')||1);
+      return Response.json(Array.from({length:page===1?100:12},(_,index)=>({
+        sha:String(page)+'a'.repeat(38)+String(index%10),
+        commit:{committer:{date:'2026-12-02T04:00:00Z'},message:'提交 '+(page*100+index)},
+        html_url:'https://github.com/team/project/commit/'+page
+      })));
+    }
+    return Response.json(url.includes('/actions/runs?')?{workflow_runs:[]}:[]);
+  };
+  const req=new Request('http://localhost:3000/api/software-github?repo=team%2Fproject&branch=main&from=2026-12-01&to=2026-12-02');
+  const result=await softwareGithubRequest(req,{direct:false,fetchImpl:fake});
+  assert.equal(result.status,200);
+  const history=await result.json();
+  assert.equal(history.commits.length,112);
+  assert.equal(seen.filter(x=>x.includes('/commits?')).length,2);
+  assert.equal(history.warnings.length,0);
+});
+test('software timeline identifies the upper limit for unusually long Git histories',async()=>{
+  const fake=async url=>Response.json(url.includes('/commits?')?
+    Array.from({length:100},(_,i)=>({sha:'a'.repeat(39)+String(i%10),
+      commit:{committer:{date:'2026-12-02T04:00:00Z'},message:'提交'+i}})):
+    url.includes('/actions/runs?')?{workflow_runs:[]}:[]);
+  const req=new Request('http://localhost:3000/api/software-github?repo=team%2Fproject&branch=main&from=2026-12-01&to=2026-12-02');
+  const result=await softwareGithubRequest(req,{direct:false,fetchImpl:fake});
+  const history=await result.json();
+  assert.equal(history.commits.length,300);
+  assert.ok(history.warnings.some(message=>message.includes('300')));
+});
