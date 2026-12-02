@@ -21,7 +21,7 @@ import { softwareOverviewHtml,softwareDetailHtml,softwareProjectFormHtml,
 import {taskColor,taskView,saveTaskDisplay,periodTaskSummary,filterPlanMetric,
   defaultTaskTypeColors} from './task-display.js';
 import { reimbursementStatuses, reimbursementCurrencies, reimbursementProjectId,
-  saveReimbursement, batchReimbursementStatus, relatedReimbursements,
+  saveReimbursement, batchReimbursementStatus, nextReimbursementStatus, relatedReimbursements,
   reimbursementSummary, dueReimbursementReminders } from './reimbursements.js';
 const KEY = 'focusos.v2';
 let state = emptyState(), loadError = '', storageError = '', lastSaved = '';
@@ -1470,7 +1470,14 @@ function reimbursementCompact(row) {
   return `<article class="reimbursement-row">
     <div class="reimbursement-main">
       ${reimbursementBulkMode?`<input type="checkbox" data-reimbursement-select="${esc(row.id)}"
-        aria-label="选择报销记录 ${esc(row.title)}" ${reimbursementSelected.has(row.id)?'checked':''}>`:''}
+        aria-label="选择报销记录 ${esc(row.title)}" ${reimbursementSelected.has(row.id)?'checked':''}>`:
+        `<input class="reimbursement-advance-check" type="checkbox"
+          data-reimbursement-advance="${esc(row.id)}"
+          aria-label="${row.status==='pending'?'标记'+esc(row.title)+'为已提交':
+            row.status==='submitted'?'标记'+esc(row.title)+'为已报销':
+              esc(row.title)+'已报销'}"
+          title="${row.status==='pending'?'标记为已提交':row.status==='submitted'?'标记为已报销':'已报销'}"
+          ${row.status==='reimbursed'?'checked disabled':''}>`}
       <div class="reimbursement-text">
         ${button(esc(row.title),'reimbursement-open',row.id,'wb-row-title')}
         <small>${esc([project?.title,task?.title,row.folderName].filter(Boolean).join(' · ')||
@@ -3393,6 +3400,18 @@ app.addEventListener('change', async event => {
     return;
   }
   try {
+    if(page==='reimbursements'&&el.hasAttribute('data-reimbursement-advance')){
+      const recordId=el.dataset.reimbursementAdvance;
+      const row=(state.reimbursements||[]).find(item=>item.id===recordId);
+      if(!row)throw Error('报销记录不存在。');
+      const status=nextReimbursementStatus(row.status);
+      if(!status)return;
+      beginHistory('推进报销状态');
+      if(!save(saveReimbursement(state,{id:recordId,status})))throw Error(storageError);
+      render();
+      toast(status==='submitted'?'已标记为已提交':'已标记为已报销');
+      return;
+    }
     if(el.dataset.taskTypeColor||el.dataset.taskCategoryColor){
       beginHistory('修改任务展示颜色');
       const change=el.dataset.taskTypeColor?
