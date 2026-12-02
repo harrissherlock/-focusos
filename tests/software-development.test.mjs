@@ -24,9 +24,9 @@ test('FocusOS is included once with the actual GitHub branch and development req
 test('FocusOS initialization respects existing custom software and previously deleted software',()=>{
   let state=emptyState();
   state=saveSoftwareProject(state,{id:'my-focusos',title:'FocusOS',description:'自定义说明',
-    repository:'',folderPath:'C:/Projects/FocusOS',status:'paused'},at);
+    repository:'',status:'paused'},at);
   assert.equal(ensureFocusOSSoftware(state,at),state);
-  assert.equal(state.softwareProjects[0].folderPath,'C:/Projects/FocusOS');
+  assert.equal(state.softwareProjects[0].status,'paused');
   let fresh=ensureFocusOSSoftware(emptyState(),at);
   fresh=moveToTrash(fresh,'softwareProjects',['software-focusos']);
   assert.equal(fresh.softwareProjects.length,0);
@@ -40,8 +40,7 @@ test('software requirements support statuses, task relations, editing and deleti
   upsert(state,{id:'d',kind:'day',title:'开发模块',period:'2026-12-02',projectId:'p'},'2026-12-02');
   state=saveBoardTask(state,{id:'b',title:'实现测试',dailyTaskId:'d',period:'2026-12-02'},'2026-12-02');
   state=saveSoftwareProject(state,{id:'s',title:'实验软件',projectId:'p',
-    repository:'https://github.com/team/research.git',branch:'dev',folderName:'repo',
-    folderPath:'D:/code/repo'},at);
+    repository:'https://github.com/team/research.git',branch:'dev'},at);
   state=saveSoftwareFeature(state,'s',{id:'feature',title:'实验统计',status:'todo',
     taskRef:'entity:d',commits:['aabbccd'],priority:'重要'},at);
   state=saveSoftwareFeature(state,'s',{id:'feature',status:'doing',
@@ -67,22 +66,18 @@ test('changing task and project associations removes only invalid software refer
   assert.equal(state.softwareProjects[0].projectId,'');
   assert.equal(validateState(state).softwareProjects.length,1);
 });
-test('saved summaries and feature records sync without publishing local directory paths',()=>{
+test('saved summaries and feature records synchronize between devices',()=>{
   let state=ensureFocusOSSoftware(emptyState(),at);
   const p=state.softwareProjects[0];
-  state=saveSoftwareProject(state,{id:p.id,folderName:'FocusOS 源代码',
-    folderPath:'C:/private/FocusOS'},at);
   state=saveSoftwareSummary(state,p.id,{from:'2026-12-01',to:'2026-12-02',
     text:'完成了项目管理功能'},at);
   const data=syncSnapshot(state);
   assert.equal(data.softwareProjects.length,1);
-  assert.equal(data.softwareProjects[0].folderPath,undefined);
-  assert.equal(data.softwareProjects[0].folderName,undefined);
   assert.equal(data.softwareProjects[0].summaries.length,1);
   const restored=applySyncSnapshot(state,checkSyncSnapshot(data));
-  assert.equal(restored.softwareProjects[0].folderPath,'C:/private/FocusOS');
+  assert.equal(restored.softwareProjects[0].repository,'harrissherlock/-focusos');
   const second=applySyncSnapshot(emptyState(),checkSyncSnapshot(data));
-  assert.equal(second.softwareProjects[0].folderPath,'');
+  assert.equal(second.softwareProjects[0].repository,'harrissherlock/-focusos');
   assert.equal(second.softwareProjects[0].features.length,8);
 });
 test('GitHub timeline and written summary organize commits, reviews and tests',()=>{
