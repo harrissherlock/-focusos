@@ -1,6 +1,6 @@
 import { emptyState, keepDeletedRecords, validateState } from './domain.js';
 
-const fields = ['entities', 'boardTasks', 'events', 'inbox', 'logs', 'inspirations', 'experiments', 'experimentTemplates', 'reimbursements', 'periodReviews', 'planningSessions', 'trash'];
+const fields = ['entities', 'boardTasks', 'events', 'inbox', 'logs', 'inspirations', 'experiments', 'experimentTemplates', 'reimbursements', 'softwareProjects', 'periodReviews', 'planningSessions', 'trash'];
 const localFields = ['folderName', 'folderPath', 'obsidianTask', 'noteIds'];
 
 function withoutLocalFields(record) {
@@ -12,10 +12,10 @@ function withoutLocalFields(record) {
 export function syncSnapshot(workspace) {
   const result = { version: 2 };
   for (const field of fields) result[field] = (workspace[field] || []).map(row => {
-    if (field === 'entities' || field === 'reimbursements') return withoutLocalFields(row);
+    if (['entities','reimbursements','softwareProjects'].includes(field)) return withoutLocalFields(row);
     if (field === 'trash') {
       const { links, ...entry } = row;
-      return { ...entry, record: ['entities','reimbursements'].includes(row.collection) ? withoutLocalFields(row.record) : row.record };
+      return { ...entry, record: ['entities','reimbursements','softwareProjects'].includes(row.collection) ? withoutLocalFields(row.record) : row.record };
     }
     return { ...row };
   });
@@ -23,7 +23,7 @@ export function syncSnapshot(workspace) {
 }
 
 export function checkSyncSnapshot(value) {
-  if (value?.version !== 2 || fields.some(field => (!['trash','experiments','experimentTemplates','reimbursements'].includes(field) || Object.hasOwn(value, field)) &&
+  if (value?.version !== 2 || fields.some(field => (!['trash','experiments','experimentTemplates','reimbursements','softwareProjects'].includes(field) || Object.hasOwn(value, field)) &&
       !Array.isArray(value[field]))) throw new Error('同步版本的数据格式无效。');
   const snapshot = syncSnapshot(value);
   validateState({
@@ -39,7 +39,12 @@ export function applySyncSnapshot(local, snapshot) {
   const previous = new Map(local.entities.map(item => [item.id, item]));
   const notes = new Map();
   const localReimbursements = new Map((local.reimbursements||[]).map(row=>[row.id,row]));
+  const localSoftware = new Map((local.softwareProjects||[]).map(row=>[row.id,row]));
   for (const entry of local.trash || []) {
+    if (entry.collection === 'softwareProjects') {
+      if(!localSoftware.has(entry.record.id))localSoftware.set(entry.record.id,entry.record);
+      continue;
+    }
     if (entry.collection === 'reimbursements') {
       if(!localReimbursements.has(entry.record.id))localReimbursements.set(entry.record.id,entry.record);
       continue;
@@ -64,12 +69,21 @@ export function applySyncSnapshot(local, snapshot) {
       .map(key=>[key,localReimbursements.get(row.id)[key]]))
   });
   const reimbursements=next.reimbursements.map(reimbursementLocal);
+  const softwareLocal = row=>({
+    folderName:'',folderPath:'',...row,
+    ...Object.fromEntries(['folderName','folderPath']
+      .filter(key=>Object.hasOwn(localSoftware.get(row.id)||{},key))
+      .map(key=>[key,localSoftware.get(row.id)[key]]))
+  });
+  const softwareProjects=next.softwareProjects.map(softwareLocal);
   const entities = next.entities.map(withLocalFields);
   const trash = next.trash.map(entry => entry.collection === 'entities'
     ? { ...entry, record: withLocalFields(entry.record), links: notes.get(entry.record.id) || [] }
     : entry.collection === 'reimbursements'
-      ? { ...entry, record: reimbursementLocal(entry.record) } : entry);
-  return validateState({ ...local, ...next, entities, reimbursements, trash, links: entities.flatMap(item => notes.get(item.id) || []) });
+      ? { ...entry, record: reimbursementLocal(entry.record) }
+      : entry.collection === 'softwareProjects'
+        ? { ...entry,record: softwareLocal(entry.record) } : entry);
+  return validateState({ ...local, ...next, entities, reimbursements, softwareProjects, trash, links: entities.flatMap(item => notes.get(item.id) || []) });
 }
 
 function canonical(value) {
