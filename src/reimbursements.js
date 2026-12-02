@@ -131,6 +131,26 @@ export function relatedReimbursements(state,{projectId='',entityId='',boardTaskI
     entityId?row.entityId===entityId:
     boardTaskId?row.boardTaskId===boardTaskId:false);
 }
+export function reconcileReimbursementLinks(state) {
+  if(!state.reimbursements?.length)return state;
+  return {...state,reimbursements:state.reimbursements.map(row=>{
+    const entity=row.entityId?state.entities.find(x=>x.id===row.entityId):null;
+    const board=row.boardTaskId?state.boardTasks.find(x=>x.id===row.boardTaskId):null;
+    const taskProject=entity?relatedProject(state,entity):board?
+      state.entities.find(x=>x.id===board.projectId&&x.kind==='project')||
+      relatedProject(state,state.entities.find(x=>x.id===board.dailyTaskId)):null;
+    const next={...row};
+    if(row.entityId&&!entity)next.entityId='';
+    if(row.boardTaskId&&!board)next.boardTaskId='';
+    if(row.projectId&&taskProject&&row.projectId!==taskProject.id) {
+      next.entityId='';next.boardTaskId='';
+    }
+    const project=state.entities.find(x=>x.id===next.projectId&&x.kind==='project');
+    if(next.projectStepId&&(!project||!project.steps?.some(x=>x.id===next.projectStepId)))
+      next.projectStepId='';
+    return next;
+  })};
+}
 export function reimbursementSummary(state) {
   return Object.fromEntries(reimbursementStatuses.map(([id])=>
     [id,(state.reimbursements||[]).filter(row=>row.status===id).length]));
