@@ -7,6 +7,8 @@ import {
   saveReimbursement,validateReimbursement,batchReimbursementStatus,relatedReimbursements,
   reimbursementSummary,reimbursementProjectId,dueReimbursementReminders
 } from '../src/reimbursements.js';
+import { desktopReminderPlan } from '../src/desktop-reminders.js';
+import { inboxNotifications } from '../src/workspace-enhancements.js';
 
 const today='2026-12-02',instant='2026-12-02T10:30:00Z';
 function setup(){
@@ -154,4 +156,24 @@ test('changing a linked board task project retains expense origin and removes in
   assert.equal(s.reimbursements[0].projectId,'project-one');
   assert.equal(s.reimbursements[0].boardTaskId,'');
   assert.equal(validateState(s).reimbursements.length,1);
+});
+
+test('reimbursement deadlines and reminders appear in notification center and Windows schedule',()=>{
+  let s=setup().s;
+  s=saveReimbursement(s,{id:'expense-one',title:'材料报销',
+    deadline:'2026-12-07',reminders:['2026-12-05T09:00','2026-12-06T18:30']},today,instant);
+  const early=new Date('2026-12-02T12:00:00');
+  const scheduled=desktopReminderPlan(s,early).filter(x=>x.id.includes('reimbursement'));
+  assert.equal(scheduled.length,3);
+  assert.deepEqual(scheduled.map(x=>x.id).sort(),[
+    'reimbursement-deadline:expense-one',
+    'reimbursement:expense-one:2026-12-05T09:00',
+    'reimbursement:expense-one:2026-12-06T18:30'
+  ].sort());
+  const due=inboxNotifications(s,new Date('2026-12-07T12:00:00'));
+  assert.ok(due.some(x=>x.kind==='reimbursement'&&x.title==='材料报销'));
+  s=saveReimbursement(s,{id:'expense-one',status:'reimbursed'},
+    '2026-12-07','2026-12-07T13:00:00Z');
+  assert.equal(desktopReminderPlan(s,early).filter(x=>x.id.includes('reimbursement')).length,0);
+  assert.equal(inboxNotifications(s,new Date('2026-12-07T14:00:00')).filter(x=>x.kind==='reimbursement').length,0);
 });
