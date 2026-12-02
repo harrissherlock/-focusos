@@ -9,6 +9,7 @@ import {
 } from '../src/reimbursements.js';
 import { desktopReminderPlan } from '../src/desktop-reminders.js';
 import { inboxNotifications } from '../src/workspace-enhancements.js';
+import {syncSnapshot,checkSyncSnapshot,applySyncSnapshot,mergeSyncSnapshots} from '../src/workspace-sync.js';
 
 const today='2026-12-02',instant='2026-12-02T10:30:00Z';
 function setup(){
@@ -176,4 +177,44 @@ test('reimbursement deadlines and reminders appear in notification center and Wi
     '2026-12-07','2026-12-07T13:00:00Z');
   assert.equal(desktopReminderPlan(s,early).filter(x=>x.id.includes('reimbursement')).length,0);
   assert.equal(inboxNotifications(s,new Date('2026-12-07T14:00:00')).filter(x=>x.kind==='reimbursement').length,0);
+});
+
+test('reimbursement data syncs while local folder paths remain on the original device',()=>{
+  let {s}=setup();
+  s=saveReimbursement(s,{id:'expense-one',title:'待报销仪器',projectId:'project-one',
+    amount:'123',currency:'CNY',folderName:'发票原件',
+    folderPath:'D:/private/发票原件'},today,instant);
+  const outgoing=syncSnapshot(s);
+  assert.equal(outgoing.reimbursements.length,1);
+  assert.equal(outgoing.reimbursements[0].amount,123);
+  assert.equal(Object.hasOwn(outgoing.reimbursements[0],'folderPath'),false);
+  assert.equal(Object.hasOwn(outgoing.reimbursements[0],'folderName'),false);
+  const remote=structuredClone(outgoing);
+  remote.reimbursements[0].status='submitted';
+  remote.reimbursements[0].submittedAt='2026-12-03';
+  const merged=applySyncSnapshot(s,checkSyncSnapshot(remote));
+  assert.equal(merged.reimbursements[0].status,'submitted');
+  assert.equal(merged.reimbursements[0].folderPath,'D:/private/发票原件');
+  assert.equal(merged.reimbursements[0].folderName,'发票原件');
+  const otherDevice=applySyncSnapshot(setup().s,checkSyncSnapshot(remote));
+  assert.equal(otherDevice.reimbursements[0].title,'待报销仪器');
+  assert.equal(otherDevice.reimbursements[0].folderPath,'');
+  assert.equal(otherDevice.reimbursements[0].folderName,'');
+  const older=structuredClone(outgoing);delete older.reimbursements;
+  assert.deepEqual(checkSyncSnapshot(older).reimbursements,[]);
+  assert.equal(mergeSyncSnapshots(older,outgoing,older).snapshot.reimbursements.length,1);
+});
+test('reimbursement local material paths remain private when deleted records are synced',()=>{
+  let s=setup().s;
+  s=saveReimbursement(s,{id:'expense-one',title:'报销材料',
+    folderName:'私人发票',folderPath:'C:/private'},today,instant);
+  s=moveToTrash(s,'reimbursements',['expense-one']);
+  const outgoing=syncSnapshot(s);
+  const deleted=outgoing.trash.find(row=>row.collection==='reimbursements');
+  assert.equal(Object.hasOwn(deleted.record,'folderPath'),false);
+  assert.equal(Object.hasOwn(deleted.record,'folderName'),false);
+  const restored=applySyncSnapshot(s,checkSyncSnapshot(outgoing));
+  assert.equal(restored.trash[0].record.folderPath,'C:/private');
+  const otherDevice=applySyncSnapshot(setup().s,checkSyncSnapshot(outgoing));
+  assert.equal(otherDevice.trash[0].record.folderName,'');
 });
