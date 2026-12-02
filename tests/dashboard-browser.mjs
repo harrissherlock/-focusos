@@ -476,6 +476,48 @@ try {
   assert.ok(await evaluate("document.querySelector('#edit-form')?.textContent.includes('已经完成第一阶段数据清洗')"));
   await evaluate("document.querySelector('#edit-form [data-action=\"close\"]').click()");
 
+  // The project subcategory selector must contain only subcategories of the selected project.
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"project\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"new\"][data-id=\"project\"]').click()");
+  await evaluate("document.querySelector('#edit-form [name=\"title\"]').value='第二个筛选测试项目';document.querySelector('#edit-form [name=\"projectStorageMode\"]').value='record';document.querySelector('#edit-form').requestSubmit()");
+  const secondProjectId=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(e=>e.kind==='project'&&e.title==='第二个筛选测试项目')?.id"),'第二个测试项目未保存');
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"day\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"new\"][data-id=\"day\"]').click()");
+  await evaluate(`(()=>{const e=document.querySelector('#edit-form [name="projectId"]');e.value='${secondProjectId}';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+  assert.deepEqual(await evaluate("[...document.querySelector('#project-step-select').options].map(e=>e.value)"),['']);
+  assert.equal(await evaluate("document.querySelector('#project-step-select').disabled"),true);
+  assert.ok(await evaluate("document.querySelector('#project-step-help').textContent.includes('尚未创建任务子分类')"));
+  await evaluate("document.querySelector('#edit-form [data-action=\"close\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"project\"]').click()");
+  await evaluate('document.querySelector('+JSON.stringify('[data-action="detail"][data-id="'+secondProjectId+'"]')+').click()');
+  await evaluate("document.querySelector('[data-action=\"task-step-add\"]').click()");
+  await evaluate("document.querySelector('#edit-form [name=\"title\"]').value='第二个项目的独立子分类';document.querySelector('#edit-form').requestSubmit()");
+  const secondStepId=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(e=>e.title==='第二个筛选测试项目')?.steps?.find(step=>step.title==='第二个项目的独立子分类')?.id"),'第二个项目子分类未保存');
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"day\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"new\"][data-id=\"day\"]').click()");
+  await evaluate(`(()=>{const e=document.querySelector('#edit-form [name="projectId"]');e.value='${projectId}';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+  assert.deepEqual(await evaluate("[...document.querySelector('#project-step-select').options].map(e=>e.textContent.trim())"),['不关联项目子分类','数据分析']);
+  await evaluate(`document.querySelector('#project-step-select').value='${projectStepId}'`);
+  await evaluate(`(()=>{const e=document.querySelector('#edit-form [name="projectId"]');e.value='${secondProjectId}';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+  assert.deepEqual(await evaluate("[...document.querySelector('#project-step-select').options].map(e=>e.textContent.trim())"),['不关联项目子分类','第二个项目的独立子分类']);
+  assert.equal(await evaluate("document.querySelector('#project-step-select').value"),'');
+  await evaluate(`document.querySelector('#project-step-select').value='${secondStepId}'`);
+  await evaluate("document.querySelector('#edit-form [name=\"title\"]').value='只关联第二个项目的任务';document.querySelector('#edit-form').requestSubmit()");
+  const secondTaskId=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(e=>e.title==='只关联第二个项目的任务')?.id"),'关联第二个项目的任务未保存');
+  assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).entities.find(e=>e.id==='${secondTaskId}').projectStepId`),secondStepId);
+  await evaluate(`document.querySelector('[data-action="detail"][data-id="${secondTaskId}"]').click()`);
+  await evaluate(`document.querySelector('.page-heading [data-action="edit"][data-id="${secondTaskId}"]').click()`);
+  assert.equal(await evaluate("document.querySelector('#project-step-select').value"),secondStepId);
+  assert.deepEqual(await evaluate("[...document.querySelector('#project-step-select').options].map(e=>e.value)"),['',secondStepId]);
+  await evaluate("document.querySelector('#edit-form [data-action=\"close\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"global-board\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"board-new\"]').click()");
+  await evaluate(`(()=>{const e=document.querySelector('#edit-form [name="projectId"]');e.value='${projectId}';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+  assert.deepEqual(await evaluate("[...document.querySelector('#project-step-select').options].map(e=>e.value)"),['',projectStepId]);
+  await evaluate(`(()=>{const e=document.querySelector('#edit-form [name="projectId"]');e.value='${secondProjectId}';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+  assert.deepEqual(await evaluate("[...document.querySelector('#project-step-select').options].map(e=>e.value)"),['',secondStepId]);
+  await evaluate("document.querySelector('#edit-form [data-action=\"close\"]').click()");
+
   // Dated partial progress keeps the task active; percentages appear only after manual input.
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"day\"]').click()");
   await evaluate("document.querySelector('[data-action=\"daily-layout\"][data-id=\"list\"]').click()");
