@@ -666,6 +666,7 @@ try {
   await evaluate("document.querySelector('[data-action=\"reimbursement-new\"]').click()");
   await evaluate("document.querySelector('#edit-form input[name=\"title\"]').value='直接勾选报销流程';document.querySelector('#edit-form').requestSubmit()");
   const directId=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).reimbursements.find(r=>r.title==='直接勾选报销流程')?.id"),'直接勾选测试记录未保存');
+  await until(()=>evaluate(`!!document.querySelector('[data-reimbursement-advance="${directId}"]')`),'直接勾选控件未显示');
   assert.equal(await evaluate(`document.querySelector('[data-reimbursement-advance="${directId}"]').checked`),false);
   await evaluate(`document.querySelector('[data-reimbursement-advance="${directId}"]').click()`);
   assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).reimbursements.find(r=>r.id==='${directId}').status`),'submitted');
