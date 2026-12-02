@@ -270,14 +270,16 @@ function taskAccent(row) {
 function taskAccentStyle(row) {
   return ' style="--task-accent:'+taskAccent(row)+'"';
 }
-function taskModeSwitch(kind) {
+function taskModeSwitch(kind, list = []) {
   const current=taskView(state.settings,kind);
   if(kind==='day') {
     const icons={
       cards:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>',
       rows:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h12M9 12h12M9 18h12M3 6h2M3 12h2M3 18h2"/></svg>'
     };
-    return '<div class="daily-task-view-toolbar"><div class="task-mode-switch" role="group" aria-label="每日任务展示方式">'+
+    return '<div class="daily-task-view-toolbar">'+
+      (bulkScope !== 'day' ? batchToggle('day',list) : '')+
+      '<div class="task-mode-switch" role="group" aria-label="每日任务展示方式">'+
       [['cards','图块展示'],['rows','列表展示']].map(([id,name])=>
         '<button type="button" data-action="task-view-mode" data-id="day|'+id+
         '" aria-label="'+name+'" title="'+name+'" aria-pressed="'+(current===id)+'">'+icons[id]+'</button>').join('')+
@@ -690,8 +692,9 @@ function planPage(kind) {
       '<div class="work-grid">'+list.map(e=>card(e,selecting)).join('')+'</div>';
   const emptyList=list.length?'':archiveView?empty('当前范围没有已归档的事项。'):
     empty('当前范围没有事项。','new-'+kind);
-  return toolbar(kind)+(kind==='day'?filters(kind)+savedViewsBar()+totals+planning+bulkTools(list,kind)+
-    (!archiveView?taskModeSwitch(kind):''):
+  return toolbar(kind)+(kind==='day'?filters(kind)+savedViewsBar()+totals+planning+
+    (!archiveView?taskModeSwitch(kind,list):'')+
+    (bulkScope===kind||archiveView?bulkTools(list,kind):''):
     planning+totals+taskModeSwitch(kind)+filters(kind)+savedViewsBar()+bulkTools(list,kind))+
     view+emptyList;
 }
