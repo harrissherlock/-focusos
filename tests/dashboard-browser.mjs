@@ -238,6 +238,10 @@ try {
   assert.ok(await evaluate("document.querySelector('[data-dashboard-widget=\"inbox\"]').textContent.includes('尝试新的实验')"));
   assert.ok(await evaluate("document.querySelector('[data-dashboard-widget=\"inbox\"] [data-action=\"inbox-convert\"]')!==null"));
   assert.ok(await evaluate("document.querySelector('[data-dashboard-widget=\"inbox\"] [data-action=\"capture\"]')!==null"));
+  await evaluate("document.querySelector('[data-dashboard-widget=\"inbox\"] [data-action=\"capture-edit\"]').click()");
+  assert.equal(await evaluate("document.querySelector('#editor-title').textContent"),'编辑收集记录');
+  assert.equal(await evaluate("document.querySelector('#edit-form input[name=\"title\"]').value"),'尝试新的实验');
+  await evaluate("document.querySelector('#edit-form [data-action=\"close\"]').click()");
   assert.ok(await evaluate("document.querySelector('[data-dashboard-widget=\"inbox\"] [data-action=\"nav\"][data-id=\"inbox\"]')!==null"));
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"inbox\"]').click()");
   const inboxId=await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).inbox[0]?.id");
