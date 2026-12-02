@@ -272,8 +272,19 @@ function taskAccentStyle(row) {
 }
 function taskModeSwitch(kind) {
   const current=taskView(state.settings,kind);
+  if(kind==='day') {
+    const icons={
+      cards:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>',
+      rows:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h12M9 12h12M9 18h12M3 6h2M3 12h2M3 18h2"/></svg>'
+    };
+    return '<div class="daily-task-view-toolbar"><div class="task-mode-switch" role="group" aria-label="每日任务展示方式">'+
+      [['cards','图块展示'],['rows','列表展示']].map(([id,name])=>
+        '<button type="button" data-action="task-view-mode" data-id="day|'+id+
+        '" aria-label="'+name+'" title="'+name+'" aria-pressed="'+(current===id)+'">'+icons[id]+'</button>').join('')+
+      '</div></div>';
+  }
   return '<div class="task-mode-switch" role="group" aria-label="任务显示方式">'+
-    [['cards','图块展示'],['rows','列表展示']].map(([id,name])=>
+    [['cards','图块展示'],['rows','列表展示']].map(([id,name)=>
       button(name,'task-view-mode',kind+'|'+id,current===id?'pill':'text-button')).join('')+'</div>';
 }
 function planTaskTotals(kind,rows,isBoard=false) {
@@ -345,7 +356,9 @@ function dailyCategorizedCards(list, selecting) {
     <header class="daily-category-header"><h3>${esc(group.root)}</h3><span>${group.count} 项</span></header>
     ${group.sections.map(section => `<div class="daily-category-subsection" data-category-path="${esc(section.path)}">
       ${section.path !== group.root ? `<h4>${esc(section.path.split('/').slice(1).join(' / '))} <span>${section.items.length} 项</span></h4>` : ''}
-      <div class="work-grid">${section.items.map(item => card(item, selecting)).join('')}</div>
+      ${taskView(state.settings,'day')==='rows'?
+        '<div class="task-list daily-grouped-list">'+section.items.map(item=>taskCompactRow(item,selecting)).join('')+'</div>':
+        '<div class="work-grid">'+section.items.map(item=>card(item,selecting)).join('')+'</div>'}
     </div>`).join('')}
   </section>`).join('')}</div>`;
 }
@@ -671,15 +684,15 @@ function planPage(kind) {
     (current&&kind!=='day'?'<div class="planning-hint"><strong>本期规划</strong><span>检查顺延事项，处理暂缓提醒，再补充本期重点。月度和每周事项无须分配执行日期。</span></div>':''):'';
   const totals=!archiveView&&['month','week','day'].includes(kind)?planTaskTotals(kind,base):'';
   const rowsMode=taskView(state.settings,kind)==='rows';
-  const view=rowsMode?'<div class="task-list" aria-label="任务列表">'+
+  const view=kind==='day'&&!archiveView?dailyCategorizedCards(list,selecting):
+    rowsMode?'<div class="task-list" aria-label="任务列表">'+
       list.map(e=>taskCompactRow(e,selecting)).join('')+'</div>':
-      kind==='day'&&state.settings.dailyGroupByCategory!==false&&!archiveView?
-        dailyCategorizedCards(list,selecting):
-        '<div class="work-grid">'+list.map(e=>card(e,selecting)).join('')+'</div>';
+      '<div class="work-grid">'+list.map(e=>card(e,selecting)).join('')+'</div>';
   const emptyList=list.length?'':archiveView?empty('当前范围没有已归档的事项。'):
     empty('当前范围没有事项。','new-'+kind);
-  return toolbar(kind)+planning+(kind==='day'&&!archiveView?dailyViewBar(current):'')+
-    totals+taskModeSwitch(kind)+filters(kind)+savedViewsBar()+bulkTools(list,kind)+
+  return toolbar(kind)+(kind==='day'?filters(kind)+savedViewsBar()+totals+planning+bulkTools(list,kind)+
+    (!archiveView?taskModeSwitch(kind):''):
+    planning+totals+taskModeSwitch(kind)+filters(kind)+savedViewsBar()+bulkTools(list,kind))+
     view+emptyList;
 }
 function globalBoardPage(){
@@ -699,13 +712,7 @@ function notificationsPage(){
  return `<div class="page-heading"><div><h2>通知中心</h2><p>集中处理到期提醒、等待跟进、截止日期和日程</p></div></div><section class="panel">${rows.map(n=>`<div class="wb-notification"><div><strong>${esc(n.title)}</strong><p>${esc(n.detail)} · ${esc(n.date)}</p></div>${n.kind==='followup'?button('打开卡片','board-edit',n.source):n.kind==='event'?button('打开日程','nav','calendar'):n.kind==='reimbursement'?button('查看报销','reimbursement-open',n.source):button('打开任务','detail',n.source)}${button('明天再提醒','notify-snooze',n.id)}${button('已读','notify-read',n.id)}</div>`).join('')||'<p class="section-copy">当前没有需要处理的通知。</p>'}</section>`;
 }
 function dailyViewBar() {
-  return `<div class="daily-view-bar"><div class="daily-category-switch"
-    role="group" aria-label="每日任务分类展示">
-    ${button('按分类分组','daily-group','category',
-      state.settings.dailyGroupByCategory!==false?'pill':'text-button')}
-    ${button('不分组','daily-group','flat',
-      state.settings.dailyGroupByCategory===false?'pill':'text-button')}
-  </div></div>`;
+  return '';
 }
 function boardLinkSummary(dailyTaskId) {
   const { daily, week, month, project } = boardTaskContext(state, dailyTaskId);
@@ -2881,7 +2888,6 @@ app.addEventListener('click', async event => {
     else if (action === 'dashboard-reset') { if(!save(updateDashboard(state,{order:[...defaultDashboard],hidden:[],pinned:[],widths:{},heights:{},showEmpty:false,limit:5})))throw Error(storageError);refreshDashboardLayout(); }
     else if (action === 'dashboard-move') { const [wid,delta]=id.split('|'); const cfg=dashboardConfig(state),order=[...cfg.order],at=order.indexOf(wid),next=at+Number(delta);if(at>=0&&next>=0&&next<order.length){[order[at],order[next]]=[order[next],order[at]];if(!save(updateDashboard(state,{order})))throw Error(storageError);refreshDashboardLayout();} }
     else if (action === 'global-group') {globalBoardGrouping=id;render();}
-    else if (action === 'daily-group') {if(!save({...state,settings:{...state.settings,dailyGroupByCategory:id==='category'}}))throw Error(storageError);render();}
     else if (action === 'notify-read'||action === 'notify-snooze') {commitNotification(id,action==='notify-read'?'read':'snooze');}
     else if (action === 'view-save') openForm('保存当前视图',field('视图名称','name','', 'text',true),'save-view');
     else if (action === 'view-open') openSavedView(id);
