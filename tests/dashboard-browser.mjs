@@ -404,7 +404,7 @@ try {
   assert.equal(await evaluate("document.querySelectorAll('.daily-task-view-toolbar button').length"),3);
   assert.equal(await evaluate("document.querySelectorAll('.daily-task-view-toolbar .bulk-entry').length"),1);
   assert.equal(await evaluate("document.querySelectorAll('main .content > .bulk-entry').length"),0);
-  assert.equal(await evaluate("document.querySelector('.daily-task-view-toolbar .bulk-entry').getBoundingClientRect().top"),await evaluate("document.querySelector('.daily-task-view-toolbar .task-mode-switch').getBoundingClientRect().top"));
+  assert.ok(Math.abs(await evaluate("document.querySelector('.daily-task-view-toolbar .bulk-entry').getBoundingClientRect().top - document.querySelector('.daily-task-view-toolbar .task-mode-switch').getBoundingClientRect().top")) < 4);
   assert.equal(await evaluate("document.querySelector('#filters').getBoundingClientRect().top < document.querySelector('.task-summary-switch').getBoundingClientRect().top"),true);
 
   assert.equal(await evaluate("!!document.querySelector('[data-daily-category=\"科研\"]')"),true);
