@@ -355,6 +355,7 @@ function dashboardWidgetData(id,today=dateKey()){
   if(id==='events')return state.events.filter(e=>!e.done&&e.date>=today).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
   if(id==='inspirations')return state.inspirations;
   if(id==='notifications')return visibleNotifications(state);
+  if(id==='reimbursements')return (state.reimbursements||[]).filter(row=>row.status==='pending');
   if(id==='recent')return recentRecords(state);
   return [];
 }
@@ -403,6 +404,13 @@ function dashboardWidget(id,limit=5){
   return `<section class="panel wb-panel">${heading('待处理通知','',action('查看全部','nav','notifications'))}
   ${entries.length?entries.map(n=>`<div class="wb-mini-row"><div><strong>${esc(n.title)}</strong><small>${esc(n.detail)} · ${esc(n.date)}</small></div></div>`).join(''):emptyText('当前没有到期通知。')}</section>`;
  }
+ if(id==='reimbursements'){
+  return `<section class="panel wb-panel">${heading('待报销',all.length+' 项待处理',action('查看全部','nav','reimbursements'))}
+    ${entries.length?entries.map(row=>`<div class="wb-mini-row"><div>
+      ${button(esc(row.title),'reimbursement-open',row.id,'wb-row-title')}
+      <small>${esc(reimbursementAmount(row))}</small></div></div>`).join(''):
+      emptyText('目前没有待报销事项。')}</section>`;
+ }
  if(id==='recent'){
   return `<section class="panel wb-panel">${heading('继续上次工作','最近访问的未完成任务')}
   ${entries.length?entries.map(x=>`<div class="wb-mini-row">${button(esc(x.record.title),x.kind==='entities'?'detail':x.kind==='boardTasks'?'board-edit':'idea-edit',x.id,'wb-row-title')}</div>`).join(''):emptyText('最近没有访问过需要继续处理的任务。')}</section>`;
@@ -412,10 +420,11 @@ function dashboardWidget(id,limit=5){
 function dashboardPage(){
  const config=dashboardConfig(state);
  const today=dateKey();
- const allWidgets=dashboardWidgets.map(([id])=>id);
+ const allWidgets=dashboardWidgets.filter(([id])=>id!=='reimbursements').map(([id])=>id);
  const hasContent=allWidgets.some(id=>dashboardWidgetData(id,today).length>0);
  const shown=config.order.filter(id=>!config.hidden.includes(id)&&
-   (config.showEmpty||config.pinned.includes(id)||(id==='today'&&hasContent)||dashboardWidgetData(id,today).length>0));
+   (id==='reimbursements'?config.pinned.includes(id):
+     config.showEmpty||config.pinned.includes(id)||(id==='today'&&hasContent)||dashboardWidgetData(id,today).length>0));
  const available=shown.map((id,index)=>({id,index,cols:config.widths[id]||6,height:config.heights[id]||0}));
  const widget=({id,index,cols,height})=>`<section class="wb-widget-shell ${dashboardEditing?'wb-rearrange':''}"
    data-dashboard-widget="${esc(id)}" ${dashboardEditing?`data-dashboard-drop="${esc(id)}"`:''}
@@ -460,7 +469,8 @@ function dashboardPage(){
         const label=dashboardWidgets.find(row=>row[0]===id)?.[1]||id;
         const count=dashboardWidgetData(id,today).length;
         const hidden=config.hidden.includes(id);
-        const visible=!hidden&&(config.showEmpty||config.pinned.includes(id)||(id==='today'&&hasContent)||count>0);
+        const visible=!hidden&&(id==='reimbursements'?config.pinned.includes(id):
+          config.showEmpty||config.pinned.includes(id)||(id==='today'&&hasContent)||count>0);
         const cols=config.widths[id]||6;
         const height=config.heights[id]||0;
         return `<div class="wb-config-item" data-dashboard-drag="${esc(id)}" data-dashboard-drop="${esc(id)}">
@@ -583,7 +593,7 @@ function globalBoardPage(){
 }
 function notificationsPage(){
  const rows=visibleNotifications(state),all=Object.keys(state.settings?.notificationSnoozes||{}).length;
- return `<div class="page-heading"><div><h2>通知中心</h2><p>集中处理到期提醒、等待跟进、截止日期和日程</p></div></div><section class="panel">${rows.map(n=>`<div class="wb-notification"><div><strong>${esc(n.title)}</strong><p>${esc(n.detail)} · ${esc(n.date)}</p></div>${n.kind==='followup'?button('打开卡片','board-edit',n.source):n.kind==='event'?button('打开日程','nav','calendar'):button('打开任务','detail',n.source)}${button('明天再提醒','notify-snooze',n.id)}${button('已读','notify-read',n.id)}</div>`).join('')||'<p class="section-copy">当前没有需要处理的通知。</p>'}</section>`;
+ return `<div class="page-heading"><div><h2>通知中心</h2><p>集中处理到期提醒、等待跟进、截止日期和日程</p></div></div><section class="panel">${rows.map(n=>`<div class="wb-notification"><div><strong>${esc(n.title)}</strong><p>${esc(n.detail)} · ${esc(n.date)}</p></div>${n.kind==='followup'?button('打开卡片','board-edit',n.source):n.kind==='event'?button('打开日程','nav','calendar'):n.kind==='reimbursement'?button('查看报销','reimbursement-open',n.source):button('打开任务','detail',n.source)}${button('明天再提醒','notify-snooze',n.id)}${button('已读','notify-read',n.id)}</div>`).join('')||'<p class="section-copy">当前没有需要处理的通知。</p>'}</section>`;
 }
 function boardTaskMatches(task) {
   if (task.period !== viewPeriod || (statusFilter !== 'all' && task.stage !== statusFilter)) return false;
@@ -2670,7 +2680,8 @@ app.addEventListener('click', async event => {
       const cfg=dashboardConfig(state);
       if(!cfg.order.includes(id))throw Error('所选模块不存在');
       const hasContent=dashboardWidgets.some(([wid])=>dashboardWidgetData(wid).length>0);
-      const visible=!cfg.hidden.includes(id)&&(cfg.showEmpty||cfg.pinned.includes(id)||(id==='today'&&hasContent)||dashboardWidgetData(id).length>0);
+      const visible=!cfg.hidden.includes(id)&&(id==='reimbursements'?cfg.pinned.includes(id):
+        cfg.showEmpty||cfg.pinned.includes(id)||(id==='today'&&hasContent)||dashboardWidgetData(id).length>0);
       const hidden=visible?[...cfg.hidden,id]:cfg.hidden.filter(item=>item!==id);
       const pinned=visible?cfg.pinned.filter(item=>item!==id):[...new Set([...cfg.pinned,id])];
       if(!save(updateDashboard(state,{hidden,pinned})))throw Error(storageError);
@@ -3248,7 +3259,7 @@ function checkReminders() {
   const now = new Date();
   const tasks = dueTaskReminders(state, now);
   const events = state.events.filter(e => !e.done && new Date(`${e.date}T${e.time || '09:00'}`) - Number(e.minutes || 0) * 60000 <= now && e.date === dateKey()).map(e => ({ id: e.id, title: e.title, time: e.date + e.time }));
-  const due = [...tasks, ...events].filter(item => !notified.has(item.id + item.time));
+  const due = [...tasks, ...events,...dueReimbursementReminders(state,now)].filter(item => !notified.has(item.id + item.time));
   if (due.length) toast('到期提醒：' + due.slice(0, 3).map(item => item.title).join('、') + (due.length > 3 ? `等 ${due.length} 项` : ''));
   for (const e of due) {
     notified.add(e.id + e.time);
