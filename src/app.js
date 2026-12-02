@@ -26,6 +26,7 @@ let globalQuery = '', guideKind = '', guidePeriod = '', guideStep = 0, reviewKin
 let activityFilter='all';
 let selectedReimbursement='',reimbursementStatusFilter='pending',reimbursementProjectFilter='',reimbursementSearch='';
 let reimbursementBulkMode=false,reimbursementSelected=new Set(),reimbursementFolderDraft=null,reimbursementFolderFiles=new Map();
+let reimbursementDateStart='',reimbursementDateEnd='';
 const journal = operationJournal(localStorage);
 const obsidianSyncKey='focusos.obsidian-export.v1';
 let obsidianConfig;
@@ -1424,6 +1425,8 @@ function reimbursementsPage() {
   const records=(state.reimbursements||[]).filter(row=>
     (reimbursementStatusFilter==='all'||row.status===reimbursementStatusFilter)&&
     (!reimbursementProjectFilter||reimbursementProjectId(state,row)===reimbursementProjectFilter)&&
+    (!reimbursementDateStart||row.expenseDate>=reimbursementDateStart)&&
+    (!reimbursementDateEnd||row.expenseDate&&row.expenseDate<=reimbursementDateEnd)&&
     (!reimbursementSearch||(row.title+' '+row.notes).toLowerCase().includes(reimbursementSearch.toLowerCase())))
     .sort((a,b)=>(b.expenseDate||b.createdAt||'').localeCompare(a.expenseDate||a.createdAt||''));
   return `<div class="page-heading"><div><h2>报销记录</h2>
@@ -1444,6 +1447,10 @@ function reimbursementsPage() {
           ${option('','全部项目',reimbursementProjectFilter)}
           ${state.entities.filter(e=>e.kind==='project').map(e=>option(e.id,e.title,reimbursementProjectFilter)).join('')}
         </select></label>
+        <label>起始日期<input id="reimbursement-filter-start" type="date"
+          value="${esc(reimbursementDateStart)}"></label>
+        <label>结束日期<input id="reimbursement-filter-end" type="date"
+          value="${esc(reimbursementDateEnd)}"></label>
         <label>搜索事项<input id="reimbursement-filter-search" value="${esc(reimbursementSearch)}"
           placeholder="名称或备注"></label>
         ${button(reimbursementBulkMode?'退出批量操作':'批量操作','reimbursement-bulk-toggle')}
@@ -3160,6 +3167,26 @@ app.addEventListener('change', async event => {
     return;
   }
   try {
+    if(page==='reimbursements'&&el.dataset.reimbursementSelect){
+      if(el.checked)reimbursementSelected.add(el.dataset.reimbursementSelect);
+      else reimbursementSelected.delete(el.dataset.reimbursementSelect);
+      render();return;
+    }
+    if(page==='reimbursements'&&el.hasAttribute('data-reimbursement-select-all')){
+      for(const checkbox of app.querySelectorAll('[data-reimbursement-select]')){
+        if(el.checked)reimbursementSelected.add(checkbox.dataset.reimbursementSelect);
+        else reimbursementSelected.delete(checkbox.dataset.reimbursementSelect);
+      }
+      render();return;
+    }
+    if(page==='reimbursements'&&el.id?.startsWith('reimbursement-filter-')){
+      const key=el.id.slice('reimbursement-filter-'.length);
+      if(key==='project')reimbursementProjectFilter=el.value;
+      if(key==='search')reimbursementSearch=el.value.trim();
+      if(key==='start')reimbursementDateStart=el.value;
+      if(key==='end')reimbursementDateEnd=el.value;
+      reimbursementSelected.clear();render();return;
+    }
     if(page==='home'&&dashboardEditing&&el.dataset.dashboardWidth){
       const cfg=dashboardConfig(state);
       const widths={...cfg.widths,[el.dataset.dashboardWidth]:Number(el.value)};
