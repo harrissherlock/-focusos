@@ -8,6 +8,7 @@ import { changeLocalAssistantKey, isDirectLocalRequest, localKeyStore } from './
 
 import { workspaceStore, workspaceSyncRequest } from './server/workspace-sync.js';
 import { windowsReminderStore, windowsReminderRequest } from './server/windows-reminders.js';
+import { softwareGithubRequest } from './server/software-github.js';
 
 if (process.argv[2] === 'build') {
   await rm('dist', { recursive: true, force: true });
@@ -23,7 +24,7 @@ if (process.argv[2] === 'build') {
     ? join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'FocusOS', 'workspace')
     : join(homedir(), '.local', 'share', 'focusos', 'workspace')));
   const reminderStore = windowsReminderStore();
-  const apiRoutes = ['/api/assistant', '/api/assistant/key', '/api/workspace-sync', '/api/windows-reminders'];
+  const apiRoutes = ['/api/assistant', '/api/assistant/key', '/api/workspace-sync', '/api/windows-reminders', '/api/software-github'];
   const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
   createServer(async (req, res) => {
     try {
@@ -41,6 +42,7 @@ if (process.argv[2] === 'build') {
           if (url.pathname === '/api/workspace-sync') reply = await workspaceSyncRequest(request, { store: syncStore, token: process.env.FOCUSOS_SYNC_TOKEN });
           else if (url.pathname === '/api/windows-reminders') reply = await windowsReminderRequest(request, { store: reminderStore, direct });
           else if (url.pathname === '/api/assistant/key') reply = await changeLocalAssistantKey(request, { store: keyStore, direct });
+          else if (url.pathname === '/api/software-github') reply = await softwareGithubRequest(request,{direct});
           else reply = await assistantRequest(request, { allowWithoutToken: loopback && localHost, localKeys: direct ? await keyStore.read() : null });
         } catch {
           const headers = { 'Cache-Control': 'no-store' };
