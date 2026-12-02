@@ -970,6 +970,7 @@ export function validateState(value) {
   s.trash ??= [];
   validateTrash(s);
   s.settings ||= { name: 'weiwei' };
+  delete s.settings.dailyLayout;
   if (!Array.isArray(s.settings.categories)) s.settings.categories = [];
   if (s.settings.categories.some(path => typeof path !== 'string' || !path || normalizeCategory(path) !== path) ||
       new Set(s.settings.categories).size !== s.settings.categories.length) throw new Error('自定义分类无效');
