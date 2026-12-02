@@ -96,7 +96,7 @@ export function saveReimbursement(state,input,today=dateToday(),now=new Date().t
   const old=(state.reimbursements||[]).find(row=>row.id===input.id);
   const status=input.status||old?.status||'pending';
   const changed=!old||old.status!==status;
-  const amount=input.amount===''||input.amount===undefined||input.amount===null?null:Number(input.amount);
+  const amount=input.amount===undefined?old?.amount??null:input.amount===''||input.amount===null?null:Number(input.amount);
   if(input.amount!==''&&input.amount!=null&&!Number.isFinite(amount))throw Error('报销金额无效。');
   const row=validateReimbursement(state,{
     ...old,...input,
