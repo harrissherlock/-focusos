@@ -112,6 +112,40 @@ export function saveSoftwareSummary(state,softwareId,input,now=new Date().toISOS
 export function softwareCounts(software) {
   return Object.fromEntries(featureStatuses.map(([id])=>[id,software.features.filter(f=>f.status===id).length]));
 }
+export function ensureFocusOSSoftware(state,now=new Date().toISOString()) {
+  const existing=(state.softwareProjects||[]).some(item=>
+    item.title.toLowerCase()==='focusos' ||
+    item.repository?.toLowerCase()==='harrissherlock/-focusos');
+  const deleted=(state.trash||[]).some(item=>
+    item.collection==='softwareProjects'&&
+    (item.record?.title?.toLowerCase()==='focusos'||
+      item.record?.repository?.toLowerCase()==='harrissherlock/-focusos'));
+  if(existing||deleted)return state;
+  const id='software-focusos';
+  let next=saveSoftwareProject(state,{
+    id,title:'FocusOS',description:'个人项目、任务规划与工作台系统',
+    repository:'harrissherlock/-focusos',
+    branch:'snapshot/focusos-2026-11-local-first',
+    status:'active'
+  },now);
+  const initial=[
+    ['项目与任务管理','支持项目、月度、每周、每日任务及跨项目看板。','done'],
+    ['任务进展与提醒','记录按日期划分的工作进展，支持任务顺延、截止日期和提醒。','done'],
+    ['项目子分类与任务关联','支持多级项目子分类和各级任务关联。','done'],
+    ['收集箱与总览','管理待整理事项，并在总览显示收集箱内容。','done'],
+    ['Obsidian 任务导入与同步','支持导入任务和多级任务的 Obsidian 导出同步。','done'],
+    ['报销记录','记录待报销事项，关联任务与本地文件夹。','done'],
+    ['软件开发记录','查看软件开发需求和 GitHub 开发时间线。','doing'],
+    ['任务统计与自定义展示','提供任务完成情况统计、图块和列表视图、分类颜色设置。','doing']
+  ];
+  for(const [index,feature] of initial.entries()) {
+    next=saveSoftwareFeature(next,id,{
+      id:'focusos-feature-'+(index+1),title:feature[0],description:feature[1],
+      status:feature[2],priority:'一般'
+    },now);
+  }
+  return next;
+}
 export function softwareOverview(state){
   const projects=state.softwareProjects||[];
   return {softwares:projects.length,
