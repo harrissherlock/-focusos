@@ -705,6 +705,13 @@ function boardTaskForm(id = '', dailyTaskId = '') {
       ${field('等待原因（可选）', 'waitingReason', task?.waitingReason || '')}
       ${field('跟进日期（可选）', 'followUpDate', task?.followUpDate || '', 'date')}
     </fieldset>
+    ${task?`<section class="reimbursement-board-links"><h3>关联报销</h3>
+      ${relatedReimbursements(state,{boardTaskId:task.id}).map(row=>`
+        <div class="reimbursement-related">
+          ${button(esc(row.title),'reimbursement-open',row.id)}
+          <small>${esc(reimbursementAmount(row))} · ${esc(reimbursementTitle(row))}</small>
+        </div>`).join('')||'<p class="section-copy">暂无关联报销记录。</p>'}
+      ${button('＋ 新建关联报销','reimbursement-new','board|'+task.id)}</section>`:''}
     ${task ? button('删除看板任务', 'board-delete', task.id, 'text-button danger-button') : ''}`, 'board-task', id);
   refreshProjectStepSelect();
 }
@@ -1314,11 +1321,11 @@ function reimbursementAmount(row) {
   }).format(row.amount)+' '+row.currency;
 }
 function reimbursementTaskChoices() {
-  const entities=state.entities.filter(e=>e.kind!=='project'&&!e.archived).map(e=>({
+  const entities=state.entities.filter(e=>e.kind!=='project').map(e=>({
     id:'entity:'+e.id,title:labels[e.kind]+' · '+e.title,
     projectId:projectOf(state,e)?.id||''
   }));
-  const boards=(state.boardTasks||[]).filter(b=>b.stage!=='done').map(b=>({
+  const boards=(state.boardTasks||[]).map(b=>({
     id:'board:'+b.id,title:'看板任务 · '+b.title,
     projectId:reimbursementProjectId(state,{boardTaskId:b.id,projectId:''})
   }));
@@ -2391,7 +2398,8 @@ app.addEventListener('click', async event => {
     'dashboard-reset':'重置工作台布局','dashboard-move':'移动工作台模块','daily-group':'修改任务分类展示',
     'daily-layout':'切换每日任务布局','view-remove':'删除保存的视图',
     'notify-read':'标记通知为已读','notify-snooze':'延后通知提醒',
-    'unlink-folder':'解除项目目录关联','unlink-note':'解除笔记关联','trash-restore':'恢复已删除记录'
+    'unlink-folder':'解除项目目录关联','unlink-note':'解除笔记关联','trash-restore':'恢复已删除记录',
+    'reimbursement-status':'更新报销状态','reimbursement-ready':'更新报销材料状态'
   };
   if(directHistoryLabels[action])beginHistory(directHistoryLabels[action]);
   try {
@@ -2794,6 +2802,14 @@ app.addEventListener('click', async event => {
 });
 form.addEventListener('click', event => {
   const action = event.target.closest('[data-action]')?.dataset.action;
+  if(mode==='board-task'&&action==='reimbursement-new'){
+    const relation=event.target.closest('[data-action]').dataset.id;
+    dialog.close();reimbursementForm('',relation);return;
+  }
+  if(mode==='board-task'&&action==='reimbursement-open'){
+    selectedReimbursement=event.target.closest('[data-action]').dataset.id;
+    dialog.close();selectedEntity='';page='reimbursements';render();return;
+  }
   if(mode==='reimbursement'&&action==='reimbursement-folder-pick'){
     if(pendingExternal)return;
     void reimbursementPickFolder().catch(error=>{
