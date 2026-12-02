@@ -15,13 +15,8 @@ export function softwareProjectFormHtml(state,project=null) {
       state.entities.filter(e=>e.kind==='project'&&(!e.archived||e.id===p.projectId)).map(e=>opt(e.id,e.title,p.projectId||'')).join('')+
     '</select></label>'+
     '<label>GitHub 仓库地址或 owner/repository（可选）<input name="repository" maxlength="200" value="'+esc(p.repository||'')+'" placeholder="例如 harrissherlock/-focusos"></label>'+
-    '<label>GitHub 分支<input name="branch" maxlength="150" value="'+esc(p.branch||'main')+'"></label>'+
-    '<fieldset><legend>本地软件文件夹</legend><div class="tool-actions">'+
-       button('选择本地文件夹','software-folder-pick','','pill')+
-       '<span id="software-folder-label">'+esc(p.folderName||'未关联')+'</span></div>'+
-       '<input type="hidden" name="folderName" value="'+esc(p.folderName||'')+'">'+
-       '<label>本地目录路径（可选）<input name="folderPath" maxlength="2048" value="'+esc(p.folderPath||'')+'" placeholder="D:\\Projects\\FocusOS"></label>'+
-       '<p class="section-copy">文件保留在原位置，目录访问需要浏览器授权。</p></fieldset>';
+    '<label>GitHub 分支<input name="branch" maxlength="150" value="'+esc(p.branch||'main')+'"></label>';
+
 }
 export function softwareFeatureFormHtml(state,feature=null) {
   const f=feature||{};
@@ -151,16 +146,14 @@ export function softwareDetailHtml(state,project,settings){
   if(timeline)return header+button('‹ 返回软件总览','software-timeline-back')+
     historyPanel(project,{...settings,full:true});
   if(section!=='overview')return header+nav+featureList(state,project,section);
-  const folder=project.folderName||project.folderPath;
   return header+nav+statCards(counts)+
     '<section class="panel"><div class="panel-head"><h2>软件信息</h2>'+
     button('编辑关联设置','software-edit',project.id)+'</div>'+
     '<p class="section-copy">状态：'+esc(softwareStatuses.find(([id])=>id===project.status)?.[1]||'开发中')+'</p>'+
     (linked?'<p class="section-copy">关联项目：'+esc(linked.title)+'</p>':'')+
-    '<p class="section-copy">本地文件夹：'+esc(folder||'未关联')+'</p>'+
+
     '<p class="section-copy">GitHub：'+esc(project.repository||'未关联')+
     (project.repository?' · '+esc(project.branch):'')+'</p>'+
-    (folder?'<div class="tool-actions">'+button('查看本地目录','software-folder-view',project.id)+'</div>':'')+
     '</section><section class="panel"><div class="panel-head"><h2>功能需求</h2>'+
     button('＋ 添加功能','software-feature-new','','pill')+'</div>'+
     '<div class="software-requirement-links">'+featureStatuses.map(([id,name])=>
