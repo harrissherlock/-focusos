@@ -555,3 +555,8 @@ section[aria-label="任务动态"] .timeline small{font-size:11px;color:var(--mu
 .daily-task-view-toolbar .task-mode-switch svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .daily-grouped-list{margin:0}
 @media(max-width:700px){.category-daily-groups .daily-category-section{padding-left:12px}}
+
+/* Keep batch actions beside the compact task view controls. */
+.daily-task-view-toolbar{gap:10px}
+.daily-task-view-toolbar .bulk-entry{margin:0}
+.daily-task-view-toolbar .bulk-entry button{min-height:38px}
