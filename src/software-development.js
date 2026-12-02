@@ -15,6 +15,7 @@ function repositoryName(input) {
 }
 export const normalizeSoftwareRepository = repositoryName;
 export function validateSoftwareProject(state,input) {
+  input=input?{folderName:'',folderPath:'',...input}:input;
   if(!input||!validId(input.id)||!limit(input.title,200)||!input.title.trim()||
       !limit(input.description,5000)||!limit(input.folderName,200)||!limit(input.folderPath,2048)||
       !limit(input.branch,150)||!limit(input.projectId,150)||
