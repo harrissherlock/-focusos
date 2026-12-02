@@ -1,4 +1,5 @@
 import { validateProgressFields, progressSummary } from './task-progress.js';
+import { validateReimbursement } from './reimbursements.js';
 
 export const defaultCategories = ['生活', '科研', '工作', '学习', '其他'];
 export const unclassifiedCategory = '未分类';
@@ -116,7 +117,7 @@ export function periodDistance(kind, from, to) {
 }
 export const reviewDate = (kind, today = dateKey()) => shiftPeriod(kind === 'day' ? 'week' : 'month', period(kind === 'day' ? 'week' : 'month', today));
 export function emptyState() {
-  return { version: 2, entities: [], boardTasks: [], events: [], inbox: [], inspirations: [], experiments: [], experimentTemplates: [], trash: [], logs: [], vaults: [], links: [], periodReviews: [], planningSessions: [], settings: { name: 'weiwei', categories: [] }, legacy: null };
+  return { version: 2, entities: [], boardTasks: [], events: [], inbox: [], inspirations: [], experiments: [], experimentTemplates: [], reimbursements: [], trash: [], logs: [], vaults: [], links: [], periodReviews: [], planningSessions: [], settings: { name: 'weiwei', categories: [] }, legacy: null };
 }
 export function migrate(old, today = dateKey()) {
   if (old?.version === 2) return validateState(old);
@@ -465,6 +466,11 @@ export function withoutEntities(state, ids) {
         projectOf(state,state.entities.find(e=>e.id===task.dailyTaskId))?.id)?
         {projectStepId:''}:{})
     })),
+    reimbursements: (state.reimbursements||[]).map(row=>({
+      ...row,
+      ...(removed.has(row.projectId)?{projectId:'',projectStepId:''}:{}),
+      ...(removed.has(row.entityId)?{entityId:''}:{})
+    })),
     experiments: (state.experiments || []).map(item => ({
       ...item,
       ...(removed.has(item.projectId) ? { projectId: '', taskId: '' } : {}),
@@ -477,13 +483,14 @@ export function withoutEntities(state, ids) {
   };
 }
 
-const recoverable = ['entities', 'boardTasks', 'events', 'inbox', 'inspirations', 'experiments'];
+const recoverable = ['entities', 'boardTasks', 'events', 'inbox', 'inspirations', 'experiments', 'reimbursements'];
 const relations = {
   entities: { parentId: 'entities', projectId: 'entities', suspendedBy: 'entities', sourceEntityId: 'entities' },
   inbox: { entityId: 'entities' },
   boardTasks: { dailyTaskId: 'entities', projectId: 'entities' },
   inspirations: { entityId: 'entities' },
-  experiments: { projectId: 'entities', taskId: 'entities' }
+  experiments: { projectId: 'entities', taskId: 'entities' },
+  reimbursements: {projectId:'entities',entityId:'entities',boardTaskId:'boardTasks'}
 };
 const itemKey = (collection, id) => collection + ':' + id;
 const validRecordId = id => typeof id === 'string' && /^[a-zA-Z0-9-]+$/.test(id);
@@ -497,7 +504,9 @@ function detachUnavailable(state, collection, record) {
   if ('stepId' in next && !next.entityId) next.stepId = '';
   if ('sourceStepId' in next && !next.sourceEntityId) next.sourceStepId = '';
   if(next.projectStepId){
-    const project=collection==='boardTasks'
+    const project=collection==='reimbursements'
+      ? state.entities.find(x=>x.id===next.projectId)
+      : collection==='boardTasks'
       ? state.entities.find(x=>x.id===next.projectId)||
           projectOf(state,state.entities.find(x=>x.id===next.dailyTaskId))
       : projectOf(state,next);
@@ -513,7 +522,7 @@ export function moveToTrash(state, collection, ids, deletedAt = new Date().toISO
   if (!records.length || records.length !== selected.size) throw new Error('所选记录已不存在。');
 
   const references = new Map(records.map(item => [item.id, []]));
-  if (collection === 'entities') {
+  if (collection === 'entities'||collection==='boardTasks') {
     for (const [source, fields] of Object.entries(relations)) {
       for (const item of state[source]) {
         if (source === collection && selected.has(item.id)) continue;
@@ -525,12 +534,16 @@ export function moveToTrash(state, collection, ids, deletedAt = new Date().toISO
   }
   const next = collection === 'entities'
     ? withoutEntities(state, records.map(item => item.id))
-    : { ...state, [collection]: state[collection].filter(item => !selected.has(item.id)) };
+    : collection==='boardTasks'
+      ? {...state,boardTasks:state.boardTasks.filter(row=>!selected.has(row.id)),
+         reimbursements:(state.reimbursements||[]).map(row=>selected.has(row.boardTaskId)?
+           {...row,boardTaskId:''}:row)}
+      : { ...state, [collection]: state[collection].filter(item => !selected.has(item.id)) };
   const entries = records.map(record => ({
     id: itemKey(collection, record.id), collection, record: structuredClone(record), deletedAt,
-    ...(collection === 'entities' ? {
+    ...((collection === 'entities'||collection==='boardTasks') ? {
       references: references.get(record.id),
-      stepLinks: ['inbox', 'inspirations', 'entities'].flatMap(source => (state[source] || [])
+      stepLinks: collection==='entities'?['inbox', 'inspirations', 'entities'].flatMap(source => (state[source] || [])
         .filter(item => source === 'entities'
           ? item.sourceEntityId === record.id && item.sourceStepId
           : item.entityId === record.id && item.stepId)
@@ -542,9 +555,9 @@ export function moveToTrash(state, collection, ids, deletedAt = new Date().toISO
           ...(state.boardTasks||[]).filter(item=>item.projectStepId&&
             (item.projectId||projectOf(state,state.entities.find(x=>x.id===item.dailyTaskId))?.id)===record.id)
             .map(item=>({collection:'boardTasks',id:item.id,stepId:item.projectStepId,field:'projectStepId'}))
-        ]:[]),
-      logs: state.logs.filter(item => item.entityId === record.id),
-      links: state.links.filter(item => item.entityId === record.id)
+        ]:[]):[],
+      logs: collection==='entities'?state.logs.filter(item => item.entityId === record.id):[],
+      links: collection==='entities'?state.links.filter(item => item.entityId === record.id):[]
     } : {})
   }));
   return { ...next, trash: [...entries, ...(state.trash || [])] };
@@ -560,10 +573,10 @@ export function restoreRecord(state, id) {
     trash: state.trash.filter(item => item.id !== id),
     [collection]: [...state[collection], detachUnavailable(state, collection, record)]
   };
-  if (collection === 'entities') {
+  if (collection === 'entities'||collection==='boardTasks') {
     for (const source of Object.keys(relations)) {
       const fieldsByRecord = new Map();
-      for (const ref of entry.references.filter(ref => ref.collection === source)) {
+      for (const ref of (entry.references||[]).filter(ref => ref.collection === source)) {
         fieldsByRecord.set(ref.id, [...(fieldsByRecord.get(ref.id) || []), ref.field]);
       }
       // Previously deleted records still carry any relationships they had at deletion.
@@ -586,14 +599,16 @@ export function restoreRecord(state, id) {
       });
       next.trash = next.trash.map(item => item.collection === source ? { ...item, record: reattach(item.record) } : item);
     }
-    next.logs = [...state.logs, ...entry.logs.filter(row => !state.logs.some(item => item.id === row.id))];
-    next.links = [...state.links, ...(entry.links || []).filter(row => !state.links.some(item => item.id === row.id))];
+    if(collection==='entities'){
+      next.logs = [...state.logs, ...(entry.logs||[]).filter(row => !state.logs.some(item => item.id === row.id))];
+      next.links = [...state.links, ...(entry.links || []).filter(row => !state.links.some(item => item.id === row.id))];
+    }
   }
   // Keep references to items restored later, including items deleted in the same batch.
   for (const field of Object.keys(relations[collection] || {})) {
     const target = record[field];
     if (!target || next[collection].find(item => item.id === record.id)[field]) continue;
-    next.trash = next.trash.map(item => item.id === itemKey('entities', target) &&
+    next.trash = next.trash.map(item => item.id === itemKey(relations[collection][field], target) &&
       !item.references.some(ref => ref.collection === collection && ref.id === record.id && ref.field === field)
       ? { ...item, references: [...item.references, { collection, id: record.id, field }] } : item);
   }
@@ -617,7 +632,7 @@ function validateTrash(state) {
     keys.add(id);
     const sample = emptyState();
     const detached = detachUnavailable(sample, collection, record);
-    if (collection === 'entities') {
+    if (collection === 'entities'||collection==='boardTasks') {
       if (!Array.isArray(entry.references) || !Array.isArray(entry.logs) ||
           (entry.links != null && !Array.isArray(entry.links)) ||
           (entry.stepLinks != null && (!Array.isArray(entry.stepLinks) || entry.stepLinks.some(link =>
@@ -627,7 +642,7 @@ function validateTrash(state) {
             !Object.hasOwn(relations[ref.collection] || {}, ref.field)) ||
           entry.logs.some(log => log?.entityId !== record.id) ||
           (entry.links || []).some(link => link?.entityId !== record.id)) throw new Error('回收站关联记录无效。');
-      sample.logs = entry.logs;
+      sample.logs = entry.logs||[];
       sample.links = entry.links || [];
     }
     sample[collection] = [detached];
@@ -904,6 +919,16 @@ export function validateState(value) {
     if (cardIds.has(task.id)) throw new Error('看板任务标识重复');
     cardIds.add(task.id);
     return task;
+  });
+  s.reimbursements ??= [];
+  if(!Array.isArray(s.reimbursements)||s.reimbursements.length>10000)
+    throw Error('报销记录结构无效。');
+  const reimbursementIds=new Set();
+  s.reimbursements=s.reimbursements.map(input=>{
+    const row=validateReimbursement(s,input);
+    if(reimbursementIds.has(row.id))throw Error('报销记录标识重复。');
+    reimbursementIds.add(row.id);
+    return row;
   });
   s.trash ??= [];
   validateTrash(s);
