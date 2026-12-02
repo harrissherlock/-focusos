@@ -560,3 +560,7 @@ section[aria-label="任务动态"] .timeline small{font-size:11px;color:var(--mu
 .daily-task-view-toolbar{gap:10px}
 .daily-task-view-toolbar .bulk-entry{margin:0}
 .daily-task-view-toolbar .bulk-entry button{min-height:38px}
+
+/* Reimbursement status progression controls. */
+.reimbursement-advance-check{flex:0 0 18px}
+.reimbursement-advance-check:disabled{opacity:.65;cursor:default}
