@@ -513,8 +513,6 @@ section[aria-label="任务动态"] .timeline small{font-size:11px;color:var(--mu
 .software-timeline-event a{font-size:12px}
 .software-summary{background:#fbf7f5;border-radius:10px;padding:14px}
 .software-summary p{white-space:pre-wrap;overflow-wrap:anywhere}
-.software-folder-items{max-height:330px;overflow:auto}
-.software-folder-items p{padding:7px 4px;border-bottom:1px solid #eee5df;margin:0}
 /* Task summary, compact rows and user-defined category colors */
 .task-mode-switch{margin:10px 0}
 .task-list{display:grid;gap:6px;margin:14px 0}
