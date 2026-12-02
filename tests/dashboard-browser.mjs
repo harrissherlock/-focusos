@@ -668,12 +668,12 @@ try {
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"software\"]').click()");
   assert.ok(await evaluate("document.querySelector('.page-heading h2')?.textContent.includes('软件开发记录')"));
   assert.ok(await evaluate("document.querySelector('.software-project-card')?.textContent.includes('FocusOS')"));
-  assert.ok(await evaluate("document.querySelector('.software-stat:last-child')?.textContent.includes('6')"));
+  assert.ok(await evaluate("document.querySelector('.software-stat:last-child')?.textContent.includes('8')"));
   await evaluate("document.querySelector('[data-action=\"software-open\"][data-id=\"software-focusos\"]').click()");
   assert.equal(await evaluate("document.querySelectorAll('.software-section-switch [data-action=\"software-section\"]').length"),4);
   await until(()=>evaluate("document.querySelector('.software-history-panel')?.textContent.includes('Add software development records')"),'GitHub 开发记录未显示');
-  await evaluate("document.querySelector('[data-action=\"software-section\"][data-id=\"doing\"]').click()");
-  assert.equal(await evaluate("document.querySelectorAll('.software-feature-card').length"),2);
+  await evaluate("document.querySelector('[data-action=\"software-section\"][data-id=\"done\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.software-feature-card').length"),8);
   await evaluate("document.querySelector('[data-action=\"software-feature-new\"]').click()");
   await evaluate("document.querySelector('#edit-form [name=\"title\"]').value='集成软件更新提醒';document.querySelector('#edit-form [name=\"description\"]').value='在软件总览中提示新提交';document.querySelector('#edit-form').requestSubmit()");
   const newSoftwareFeature=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).softwareProjects[0].features.find(f=>f.title==='集成软件更新提醒')?.id"),'新的软件需求未保存');
