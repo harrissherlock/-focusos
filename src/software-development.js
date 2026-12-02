@@ -134,8 +134,8 @@ export function ensureFocusOSSoftware(state,now=new Date().toISOString()) {
     ['收集箱与总览','管理待整理事项，并在总览显示收集箱内容。','done'],
     ['Obsidian 任务导入与同步','支持导入任务和多级任务的 Obsidian 导出同步。','done'],
     ['报销记录','记录待报销事项，关联任务与本地文件夹。','done'],
-    ['软件开发记录','查看软件开发需求和 GitHub 开发时间线。','doing'],
-    ['任务统计与自定义展示','提供任务完成情况统计、图块和列表视图、分类颜色设置。','doing']
+    ['软件开发记录','查看软件开发需求和 GitHub 开发时间线。','done'],
+    ['任务统计与自定义展示','提供任务完成情况统计、图块和列表视图、分类颜色设置。','done']
   ];
   for(const [index,feature] of initial.entries()) {
     next=saveSoftwareFeature(next,id,{
