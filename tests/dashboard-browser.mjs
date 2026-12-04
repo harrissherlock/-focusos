@@ -266,8 +266,8 @@ try {
   await evaluate("document.querySelector('#edit-form').requestSubmit()");
   await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).inbox.length===0"),'收集记录转换后仍在收集箱。');
   // Converting an inbox entry must offer a real category selector and persist the selected category.
-  const converted=await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(e=>e.title==='尝试新的实验')");
-  assert.equal(converted.category,'科研');
+  const convertedInboxTask=await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(e=>e.title==='尝试新的实验')");
+  assert.equal(convertedInboxTask.category,'科研');
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"home\"]').click()");
   assert.equal(await evaluate("!!document.querySelector('[data-dashboard-widget=\"inbox\"]')"),false);
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"inbox\"]').click()");
