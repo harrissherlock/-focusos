@@ -259,8 +259,15 @@ try {
   await until(()=>evaluate("!!document.querySelector('#edit-form input[name=\\\"inboxId\\\"]')"),'未进入每日任务编辑。');
   assert.equal(await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value"),'尝试新的实验');
   assert.equal(await evaluate("document.querySelector('#edit-form select[name=\\\"projectId\\\"]').value"),projectId);
+  assert.equal(await evaluate("document.querySelectorAll('#edit-form [data-category-picker]').length"),1);
+  assert.equal(await evaluate("Array.from(document.querySelector('#edit-form [data-category-picker]').options).some(opt=>opt.value==='科研')"),true);
+  await evaluate("(()=>{const select=document.querySelector('#edit-form [data-category-picker]');select.value='科研';select.dispatchEvent(new Event('change',{bubbles:true}));})()");
+  assert.equal(await evaluate("document.querySelector('#edit-form input[name=' + JSON.stringify('category') + ']').value"),'科研');
   await evaluate("document.querySelector('#edit-form').requestSubmit()");
   await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).inbox.length===0"),'收集记录转换后仍在收集箱。');
+  // Converting an inbox entry must offer a real category selector and persist the selected category.
+  const convertedInboxTask=await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(e=>e.title==='尝试新的实验')");
+  assert.equal(convertedInboxTask.category,'科研');
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"home\"]').click()");
   assert.equal(await evaluate("!!document.querySelector('[data-dashboard-widget=\"inbox\"]')"),false);
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"inbox\"]').click()");
@@ -400,7 +407,12 @@ try {
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"day\"]').click()");
   assert.equal(await evaluate("document.querySelector('[data-action=\"daily-layout\"]')"),null);
   assert.equal(await evaluate("document.querySelector('.daily-board')"),null);
-  assert.ok(await evaluate("document.querySelector('[data-action=\"daily-group\"][data-id=\"category\"]')!==null"));
+  assert.equal(await evaluate("document.querySelectorAll('[data-action=\"daily-group\"]').length"),0);
+  assert.equal(await evaluate("document.querySelectorAll('.daily-task-view-toolbar button').length"),3);
+  assert.equal(await evaluate("document.querySelectorAll('.daily-task-view-toolbar .bulk-entry').length"),1);
+  assert.equal(await evaluate("document.querySelectorAll('main .content > .bulk-entry').length"),0);
+  assert.ok(Math.abs(await evaluate("document.querySelector('.daily-task-view-toolbar .bulk-entry').getBoundingClientRect().top - document.querySelector('.daily-task-view-toolbar .task-mode-switch').getBoundingClientRect().top")) < 4);
+  assert.equal(await evaluate("document.querySelector('#filters').getBoundingClientRect().top < document.querySelector('.task-summary-switch').getBoundingClientRect().top"),true);
 
   assert.equal(await evaluate("!!document.querySelector('[data-daily-category=\"科研\"]')"),true);
   assert.equal(await evaluate("document.querySelector('[data-daily-category=\"科研\"]').textContent.includes('尝试新的实验')"),true);
@@ -414,10 +426,13 @@ try {
   await evaluate("document.querySelector('#filters select[name=\"categoryFilter\"]').value='科研';document.querySelector('#filters').requestSubmit()");
   assert.equal(await evaluate("document.querySelectorAll('[data-daily-category=\"生活\"]').length"),0);
   assert.equal(await evaluate("!!document.querySelector('[data-category-path=\"科研/论文研究\"]')"),true);
-  await evaluate("document.querySelector('[data-action=\"daily-group\"][data-id=\"flat\"]').click()");
-  assert.equal(await evaluate("document.querySelectorAll('.category-daily-groups').length"),0);
-  assert.equal(await evaluate("document.querySelector('.work-grid').textContent.includes('阅读论文')"),true);
-  await evaluate("document.querySelector('[data-action=\"daily-group\"][data-id=\"category\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"task-view-mode\"][data-id=\"day|rows\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.daily-grouped-list').length > 0"),true);
+  assert.equal(await evaluate("document.querySelectorAll('.category-daily-groups').length"),1);
+  assert.equal(await evaluate("document.querySelector('[data-action=\"task-view-mode\"][data-id=\"day|rows\"]').getAttribute('aria-pressed')"),'true');
+  await evaluate("document.querySelector('[data-action=\"task-view-mode\"][data-id=\"day|cards\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.daily-grouped-list').length"),0);
+  assert.equal(await evaluate("document.querySelectorAll('.category-daily-groups').length"),1);
   await send('Page.reload',{ignoreCache:true});
   await until(()=>evaluate("document.readyState==='complete'&&!!document.querySelector('[data-action=\"nav\"][data-id=\"day\"]')"),'分类视图刷新后无法打开。');
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"day\"]').click()");
@@ -649,6 +664,27 @@ try {
   await evaluate("document.querySelector('[data-action=\"reimbursement-bulk-status\"][data-id=\"reimbursed\"]').click()");
   await evaluate("document.querySelector('#edit-form').requestSubmit()");
   assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).reimbursements.find(x=>x.id==='${receiptId}').status`),'reimbursed');
+  // Direct checkboxes advance each reimbursement through pending, submitted and reimbursed.
+  await evaluate("document.querySelector('[data-action=\"reimbursement-filter\"][data-id=\"all\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"reimbursement-bulk-toggle\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('[data-reimbursement-select]').length"),0);
+  assert.equal(await evaluate(`document.querySelector('[data-reimbursement-advance="${receiptId}"]').checked`),true);
+  assert.equal(await evaluate(`document.querySelector('[data-reimbursement-advance="${receiptId}"]').disabled`),true);
+  await evaluate("document.querySelector('[data-action=\"reimbursement-new\"]').click()");
+  await evaluate("document.querySelector('#edit-form input[name=\"title\"]').value='直接勾选报销流程';document.querySelector('#edit-form').requestSubmit()");
+  const directId=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).reimbursements.find(r=>r.title==='直接勾选报销流程')?.id"),'直接勾选测试记录未保存');
+  await until(()=>evaluate("!!document.querySelector('[data-action=\"reimbursement-back\"]')"),'新报销记录详情未显示');
+  await evaluate("document.querySelector('[data-action=\"reimbursement-back\"]').click()");
+  await until(()=>evaluate(`!!document.querySelector('[data-reimbursement-advance="${directId}"]')`),'直接勾选控件未显示');
+  assert.equal(await evaluate(`document.querySelector('[data-reimbursement-advance="${directId}"]').checked`),false);
+  await evaluate(`document.querySelector('[data-reimbursement-advance="${directId}"]').click()`);
+  assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).reimbursements.find(r=>r.id==='${directId}').status`),'submitted');
+  assert.equal(await evaluate(`document.querySelector('[data-reimbursement-advance="${directId}"]').checked`),false);
+  await evaluate(`document.querySelector('[data-reimbursement-advance="${directId}"]').click()`);
+  assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).reimbursements.find(r=>r.id==='${directId}').status`),'reimbursed');
+  assert.equal(await evaluate(`document.querySelector('[data-reimbursement-advance="${directId}"]').checked`),true);
+  assert.equal(await evaluate(`document.querySelector('[data-reimbursement-advance="${directId}"]').disabled`),true);
+  assert.deepEqual(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).reimbursements.find(r=>r.id==='${directId}').history.map(e=>e.status)`),['pending','submitted','reimbursed']);
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"project\"]').click()");
   await evaluate(`document.querySelector('[data-action="detail"][data-id="${secondProjectId}"]').click()`);
   assert.ok(await evaluate("document.body.textContent.includes('购买科研实验耗材')"));
@@ -712,6 +748,7 @@ try {
     await evaluate("document.querySelector('.task-summary-switch [data-id=\"all\"]').click()");
     await evaluate("document.querySelector('[data-action=\"task-view-mode\"][data-id=\""+kind+"|rows\"]').click()");
     assert.ok(await evaluate("document.querySelector('.task-list')!==null"));
+    if(kind==='day')assert.equal(await evaluate("document.querySelectorAll('.category-daily-groups').length"),1);
     await evaluate("document.querySelector('[data-action=\"task-view-mode\"][data-id=\""+kind+"|cards\"]').click()");
     assert.ok(await evaluate("document.querySelector('.task-list')===null"));
   }

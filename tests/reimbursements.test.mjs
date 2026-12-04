@@ -5,7 +5,7 @@ import {
 } from '../src/domain.js';
 import {
   saveReimbursement,validateReimbursement,batchReimbursementStatus,relatedReimbursements,
-  reimbursementSummary,reimbursementProjectId,dueReimbursementReminders
+  reimbursementSummary,reimbursementProjectId,dueReimbursementReminders,nextReimbursementStatus
 } from '../src/reimbursements.js';
 import { desktopReminderPlan } from '../src/desktop-reminders.js';
 import { inboxNotifications } from '../src/workspace-enhancements.js';
@@ -217,4 +217,21 @@ test('reimbursement local material paths remain private when deleted records are
   assert.equal(restored.trash[0].record.folderPath,'C:/private');
   const otherDevice=applySyncSnapshot(setup().s,checkSyncSnapshot(outgoing));
   assert.equal(otherDevice.trash[0].record.folderName,'');
+});
+
+test('checkbox reimbursement status progression advances exactly one stage with history',()=>{
+  assert.equal(nextReimbursementStatus('pending'),'submitted');
+  assert.equal(nextReimbursementStatus('submitted'),'reimbursed');
+  assert.equal(nextReimbursementStatus('reimbursed'),null);
+  assert.throws(()=>nextReimbursementStatus('invalid'),/无效/);
+  let state=saveReimbursement(setup().s,{id:'check-progress',title:'直接勾选报销'},today,instant);
+  state=saveReimbursement(state,{id:'check-progress',status:nextReimbursementStatus(state.reimbursements[0].status)},'2026-12-03','2026-12-03T08:00:00Z');
+  assert.equal(state.reimbursements[0].status,'submitted');
+  assert.equal(state.reimbursements[0].submittedAt,'2026-12-03');
+  assert.equal(state.reimbursements[0].reimbursedAt,'');
+  state=saveReimbursement(state,{id:'check-progress',status:nextReimbursementStatus(state.reimbursements[0].status)},'2026-12-04','2026-12-04T08:00:00Z');
+  assert.equal(state.reimbursements[0].status,'reimbursed');
+  assert.equal(state.reimbursements[0].reimbursedAt,'2026-12-04');
+  assert.deepEqual(state.reimbursements[0].history.map(entry=>entry.status),['pending','submitted','reimbursed']);
+  assert.equal(validateState(state).reimbursements[0].status,'reimbursed');
 });

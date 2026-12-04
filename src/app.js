@@ -21,7 +21,7 @@ import { softwareOverviewHtml,softwareDetailHtml,softwareProjectFormHtml,
 import {taskColor,taskView,saveTaskDisplay,periodTaskSummary,filterPlanMetric,
   defaultTaskTypeColors} from './task-display.js';
 import { reimbursementStatuses, reimbursementCurrencies, reimbursementProjectId,
-  saveReimbursement, batchReimbursementStatus, relatedReimbursements,
+  saveReimbursement, batchReimbursementStatus, nextReimbursementStatus, relatedReimbursements,
   reimbursementSummary, dueReimbursementReminders } from './reimbursements.js';
 const KEY = 'focusos.v2';
 let state = emptyState(), loadError = '', storageError = '', lastSaved = '';
@@ -270,8 +270,21 @@ function taskAccent(row) {
 function taskAccentStyle(row) {
   return ' style="--task-accent:'+taskAccent(row)+'"';
 }
-function taskModeSwitch(kind) {
+function taskModeSwitch(kind, list = []) {
   const current=taskView(state.settings,kind);
+  if(kind==='day') {
+    const icons={
+      cards:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>',
+      rows:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h12M9 12h12M9 18h12M3 6h2M3 12h2M3 18h2"/></svg>'
+    };
+    return '<div class="daily-task-view-toolbar">'+
+      (bulkScope !== 'day' ? batchToggle('day',list) : '')+
+      '<div class="task-mode-switch" role="group" aria-label="每日任务展示方式">'+
+      [['cards','图块展示'],['rows','列表展示']].map(([id,name])=>
+        '<button type="button" data-action="task-view-mode" data-id="day|'+id+
+        '" aria-label="'+name+'" title="'+name+'" aria-pressed="'+(current===id)+'">'+icons[id]+'</button>').join('')+
+      '</div></div>';
+  }
   return '<div class="task-mode-switch" role="group" aria-label="任务显示方式">'+
     [['cards','图块展示'],['rows','列表展示']].map(([id,name])=>
       button(name,'task-view-mode',kind+'|'+id,current===id?'pill':'text-button')).join('')+'</div>';
@@ -334,18 +347,30 @@ function toolbar(kind) {
   return `<div class="page-heading"><div><h2>${labels[kind]}</h2><p>${kind === 'project' ? '集中管理规划、里程碑与项目资料' : archiveView ? '已归档的事项' : `${titlePeriod(kind, viewPeriod)} · 周期内自由安排工作内容`}</p></div><div class="tool-actions">${kind !== 'project' && !archiveView ? button('‹ 上期', 'prev') + button('本期', 'current') + button('下期 ›', 'next') : ''}${button(archiveView ? '返回当前列表' : '查看归档', 'archive-view')}${kind === 'project' && !archiveView ? button('从文件夹新建', 'folder-project-new') + button('批量导入文件夹', 'folder-batch-open') : ''}${kind === 'day' && !archiveView ? `<input class="day-date" id="day-date" type="date" aria-label="查看日期" value="${esc(viewPeriod)}">${button('从 Obsidian 导入', 'obsidian-import')}` : ''}${add}</div></div>`;
 }
 
-function categoryEditorFields(category = '', listId = 'shared-category-options') {
-  return `<label>分类（可以输入新分类）<input name="category" list="${listId}" maxlength="120" value="${esc(category)}" placeholder="例如：科研/论文研究">
-    <datalist id="${listId}">${categoryPaths(state).filter(path => path !== unclassifiedCategory).map(path => `<option value="${esc(path)}"></option>`).join('')}</datalist>
-    <small>使用 / 创建下级分类。留空时自动继承关联项目或上级任务的分类；填写“未分类”可取消继承。</small>
-  </label>`;
+function categoryEditorFields(category = '') {
+  const categories = categoryPaths(state).filter(path => path !== unclassifiedCategory);
+  const selected = categories.includes(category) ? category : '';
+  return `<div class="category-editor-fields">
+    <label>选择已有分类
+      <select data-category-picker aria-label="选择已有分类">
+        ${option('', '请选择已有分类', selected)}
+        ${categories.map(path => option(path, path.replaceAll('/', ' / '), selected)).join('')}
+      </select>
+    </label>
+    <label>分类（也可以输入新分类）
+      <input name="category" maxlength="120" value="${esc(category)}" placeholder="例如：科研/论文研究" aria-label="分类名称">
+      <small>选择上方分类会自动填写；也可输入新分类或下级分类。留空时继承关联项目或上级任务的分类；输入“未分类”可取消继承。</small>
+    </label>
+  </div>`;
 }
 function dailyCategorizedCards(list, selecting) {
   return `<div class="category-daily-groups" aria-label="按分类分组的每日任务">${categoryGroups(state, list).map(group => `<section class="daily-category-section" data-daily-category="${esc(group.root)}" style="--task-accent:${taskColor(state.settings,'day',group.root)}">
     <header class="daily-category-header"><h3>${esc(group.root)}</h3><span>${group.count} 项</span></header>
     ${group.sections.map(section => `<div class="daily-category-subsection" data-category-path="${esc(section.path)}">
       ${section.path !== group.root ? `<h4>${esc(section.path.split('/').slice(1).join(' / '))} <span>${section.items.length} 项</span></h4>` : ''}
-      <div class="work-grid">${section.items.map(item => card(item, selecting)).join('')}</div>
+      ${taskView(state.settings,'day')==='rows'?
+        '<div class="task-list daily-grouped-list">'+section.items.map(item=>taskCompactRow(item,selecting)).join('')+'</div>':
+        '<div class="work-grid">'+section.items.map(item=>card(item,selecting)).join('')+'</div>'}
     </div>`).join('')}
   </section>`).join('')}</div>`;
 }
@@ -671,15 +696,16 @@ function planPage(kind) {
     (current&&kind!=='day'?'<div class="planning-hint"><strong>本期规划</strong><span>检查顺延事项，处理暂缓提醒，再补充本期重点。月度和每周事项无须分配执行日期。</span></div>':''):'';
   const totals=!archiveView&&['month','week','day'].includes(kind)?planTaskTotals(kind,base):'';
   const rowsMode=taskView(state.settings,kind)==='rows';
-  const view=rowsMode?'<div class="task-list" aria-label="任务列表">'+
+  const view=kind==='day'&&!archiveView?dailyCategorizedCards(list,selecting):
+    rowsMode?'<div class="task-list" aria-label="任务列表">'+
       list.map(e=>taskCompactRow(e,selecting)).join('')+'</div>':
-      kind==='day'&&state.settings.dailyGroupByCategory!==false&&!archiveView?
-        dailyCategorizedCards(list,selecting):
-        '<div class="work-grid">'+list.map(e=>card(e,selecting)).join('')+'</div>';
+      '<div class="work-grid">'+list.map(e=>card(e,selecting)).join('')+'</div>';
   const emptyList=list.length?'':archiveView?empty('当前范围没有已归档的事项。'):
     empty('当前范围没有事项。','new-'+kind);
-  return toolbar(kind)+planning+(kind==='day'&&!archiveView?dailyViewBar(current):'')+
-    totals+taskModeSwitch(kind)+filters(kind)+savedViewsBar()+bulkTools(list,kind)+
+  return toolbar(kind)+(kind==='day'?filters(kind)+savedViewsBar()+totals+planning+
+    (!archiveView?taskModeSwitch(kind,list):'')+
+    (bulkScope===kind||archiveView?bulkTools(list,kind):''):
+    planning+totals+taskModeSwitch(kind)+filters(kind)+savedViewsBar()+bulkTools(list,kind))+
     view+emptyList;
 }
 function globalBoardPage(){
@@ -699,13 +725,7 @@ function notificationsPage(){
  return `<div class="page-heading"><div><h2>通知中心</h2><p>集中处理到期提醒、等待跟进、截止日期和日程</p></div></div><section class="panel">${rows.map(n=>`<div class="wb-notification"><div><strong>${esc(n.title)}</strong><p>${esc(n.detail)} · ${esc(n.date)}</p></div>${n.kind==='followup'?button('打开卡片','board-edit',n.source):n.kind==='event'?button('打开日程','nav','calendar'):n.kind==='reimbursement'?button('查看报销','reimbursement-open',n.source):button('打开任务','detail',n.source)}${button('明天再提醒','notify-snooze',n.id)}${button('已读','notify-read',n.id)}</div>`).join('')||'<p class="section-copy">当前没有需要处理的通知。</p>'}</section>`;
 }
 function dailyViewBar() {
-  return `<div class="daily-view-bar"><div class="daily-category-switch"
-    role="group" aria-label="每日任务分类展示">
-    ${button('按分类分组','daily-group','category',
-      state.settings.dailyGroupByCategory!==false?'pill':'text-button')}
-    ${button('不分组','daily-group','flat',
-      state.settings.dailyGroupByCategory===false?'pill':'text-button')}
-  </div></div>`;
+  return '';
 }
 function boardLinkSummary(dailyTaskId) {
   const { daily, week, month, project } = boardTaskContext(state, dailyTaskId);
@@ -1460,7 +1480,14 @@ function reimbursementCompact(row) {
   return `<article class="reimbursement-row">
     <div class="reimbursement-main">
       ${reimbursementBulkMode?`<input type="checkbox" data-reimbursement-select="${esc(row.id)}"
-        aria-label="选择报销记录 ${esc(row.title)}" ${reimbursementSelected.has(row.id)?'checked':''}>`:''}
+        aria-label="选择报销记录 ${esc(row.title)}" ${reimbursementSelected.has(row.id)?'checked':''}>`:
+        `<input class="reimbursement-advance-check" type="checkbox"
+          data-reimbursement-advance="${esc(row.id)}"
+          aria-label="${row.status==='pending'?'标记'+esc(row.title)+'为已提交':
+            row.status==='submitted'?'标记'+esc(row.title)+'为已报销':
+              esc(row.title)+'已报销'}"
+          title="${row.status==='pending'?'标记为已提交':row.status==='submitted'?'标记为已报销':'已报销'}"
+          ${row.status==='reimbursed'?'checked disabled':''}>`}
       <div class="reimbursement-text">
         ${button(esc(row.title),'reimbursement-open',row.id,'wb-row-title')}
         <small>${esc([project?.title,task?.title,row.folderName].filter(Boolean).join(' · ')||
@@ -2881,7 +2908,6 @@ app.addEventListener('click', async event => {
     else if (action === 'dashboard-reset') { if(!save(updateDashboard(state,{order:[...defaultDashboard],hidden:[],pinned:[],widths:{},heights:{},showEmpty:false,limit:5})))throw Error(storageError);refreshDashboardLayout(); }
     else if (action === 'dashboard-move') { const [wid,delta]=id.split('|'); const cfg=dashboardConfig(state),order=[...cfg.order],at=order.indexOf(wid),next=at+Number(delta);if(at>=0&&next>=0&&next<order.length){[order[at],order[next]]=[order[next],order[at]];if(!save(updateDashboard(state,{order})))throw Error(storageError);refreshDashboardLayout();} }
     else if (action === 'global-group') {globalBoardGrouping=id;render();}
-    else if (action === 'daily-group') {if(!save({...state,settings:{...state.settings,dailyGroupByCategory:id==='category'}}))throw Error(storageError);render();}
     else if (action === 'notify-read'||action === 'notify-snooze') {commitNotification(id,action==='notify-read'?'read':'snooze');}
     else if (action === 'view-save') openForm('保存当前视图',field('视图名称','name','', 'text',true),'save-view');
     else if (action === 'view-open') openSavedView(id);
@@ -3054,6 +3080,14 @@ form.addEventListener('click', event => {
 });
 form.addEventListener('change', event => {
   const input = event.target;
+  if(input.matches('[data-category-picker]')){
+    const categoryInput=form.elements.category;
+    if(categoryInput){
+      categoryInput.value=input.value;
+      categoryInput.dispatchEvent(new Event('input',{bubbles:true}));
+    }
+    return;
+  }
   if(mode==='reimbursement'&&input.name==='projectId')refreshReimbursementChoices('project');
   if(mode==='reimbursement'&&input.name==='taskLink'){
     const selected=reimbursementTaskChoices().find(x=>x.id===input.value);
@@ -3384,6 +3418,18 @@ app.addEventListener('change', async event => {
     return;
   }
   try {
+    if(page==='reimbursements'&&el.hasAttribute('data-reimbursement-advance')){
+      const recordId=el.dataset.reimbursementAdvance;
+      const row=(state.reimbursements||[]).find(item=>item.id===recordId);
+      if(!row)throw Error('报销记录不存在。');
+      const status=nextReimbursementStatus(row.status);
+      if(!status)return;
+      beginHistory('推进报销状态');
+      if(!save(saveReimbursement(state,{id:recordId,status})))throw Error(storageError);
+      render();
+      toast(status==='submitted'?'已标记为已提交':'已标记为已报销');
+      return;
+    }
     if(el.dataset.taskTypeColor||el.dataset.taskCategoryColor){
       beginHistory('修改任务展示颜色');
       const change=el.dataset.taskTypeColor?

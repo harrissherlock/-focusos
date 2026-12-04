@@ -541,3 +541,30 @@ section[aria-label="任务动态"] .timeline small{font-size:11px;color:var(--mu
   .task-compact-row .tool-actions{width:100%;padding-left:20px}
   .software-project-list,.software-feature-grid{grid-template-columns:minmax(0,1fr)}
 }
+
+/* Task category colors apply to the filled card surface. */
+.work-card{border-top:1px solid #e8e1db}
+.work-card .work-card-head{border-left:0;background:color-mix(in srgb,var(--task-accent,#b16a67) 19%,white)}
+.task-compact-row{border-left:1px solid #e9e3df;background:color-mix(in srgb,var(--task-accent,#b16a67) 12%,white)}
+.category-daily-groups .daily-category-section{border-left:1px solid var(--line);padding-left:18px}
+.daily-task-view-toolbar{display:flex;justify-content:flex-end;margin:0 0 -2px;align-items:center}
+.daily-task-view-toolbar .task-mode-switch{display:inline-flex;gap:3px;padding:3px;margin:0;background:var(--paper);border:1px solid var(--line);border-radius:9px}
+.daily-task-view-toolbar .task-mode-switch button{width:34px;height:32px;padding:6px;display:grid;place-items:center;border-radius:6px;background:transparent;color:var(--muted)}
+.daily-task-view-toolbar .task-mode-switch button[aria-pressed="true"]{background:var(--accent);color:#fff}
+.daily-task-view-toolbar .task-mode-switch button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.daily-task-view-toolbar .task-mode-switch svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.daily-grouped-list{margin:0}
+@media(max-width:700px){.category-daily-groups .daily-category-section{padding-left:12px}}
+
+/* Keep batch actions beside the compact task view controls. */
+.daily-task-view-toolbar{gap:10px}
+.daily-task-view-toolbar .bulk-entry{margin:0}
+.daily-task-view-toolbar .bulk-entry button{min-height:38px}
+
+/* Reimbursement status progression controls. */
+.reimbursement-advance-check{flex:0 0 18px}
+.reimbursement-advance-check:disabled{opacity:.65;cursor:default}
+
+.category-editor-fields{display:grid;gap:0;min-width:0}
+.category-editor-fields select{width:100%;min-height:38px}
+.category-editor-fields label{min-width:0}
