@@ -564,3 +564,7 @@ section[aria-label="任务动态"] .timeline small{font-size:11px;color:var(--mu
 /* Reimbursement status progression controls. */
 .reimbursement-advance-check{flex:0 0 18px}
 .reimbursement-advance-check:disabled{opacity:.65;cursor:default}
+
+.category-editor-fields{display:grid;gap:0;min-width:0}
+.category-editor-fields select{width:100%;min-height:38px}
+.category-editor-fields label{min-width:0}
