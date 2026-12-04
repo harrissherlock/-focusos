@@ -347,11 +347,21 @@ function toolbar(kind) {
   return `<div class="page-heading"><div><h2>${labels[kind]}</h2><p>${kind === 'project' ? '集中管理规划、里程碑与项目资料' : archiveView ? '已归档的事项' : `${titlePeriod(kind, viewPeriod)} · 周期内自由安排工作内容`}</p></div><div class="tool-actions">${kind !== 'project' && !archiveView ? button('‹ 上期', 'prev') + button('本期', 'current') + button('下期 ›', 'next') : ''}${button(archiveView ? '返回当前列表' : '查看归档', 'archive-view')}${kind === 'project' && !archiveView ? button('从文件夹新建', 'folder-project-new') + button('批量导入文件夹', 'folder-batch-open') : ''}${kind === 'day' && !archiveView ? `<input class="day-date" id="day-date" type="date" aria-label="查看日期" value="${esc(viewPeriod)}">${button('从 Obsidian 导入', 'obsidian-import')}` : ''}${add}</div></div>`;
 }
 
-function categoryEditorFields(category = '', listId = 'shared-category-options') {
-  return `<label>分类（可以输入新分类）<input name="category" list="${listId}" maxlength="120" value="${esc(category)}" placeholder="例如：科研/论文研究">
-    <datalist id="${listId}">${categoryPaths(state).filter(path => path !== unclassifiedCategory).map(path => `<option value="${esc(path)}"></option>`).join('')}</datalist>
-    <small>使用 / 创建下级分类。留空时自动继承关联项目或上级任务的分类；填写“未分类”可取消继承。</small>
-  </label>`;
+function categoryEditorFields(category = '') {
+  const categories = categoryPaths(state).filter(path => path !== unclassifiedCategory);
+  const selected = categories.includes(category) ? category : '';
+  return `<div class="category-editor-fields">
+    <label>选择已有分类
+      <select data-category-picker aria-label="选择已有分类">
+        ${option('', '请选择已有分类', selected)}
+        ${categories.map(path => option(path, path.replaceAll('/', ' / '), selected)).join('')}
+      </select>
+    </label>
+    <label>分类（也可以输入新分类）
+      <input name="category" maxlength="120" value="${esc(category)}" placeholder="例如：科研/论文研究" aria-label="分类名称">
+      <small>选择上方分类会自动填写；也可输入新分类或下级分类。留空时继承关联项目或上级任务的分类；输入“未分类”可取消继承。</small>
+    </label>
+  </div>`;
 }
 function dailyCategorizedCards(list, selecting) {
   return `<div class="category-daily-groups" aria-label="按分类分组的每日任务">${categoryGroups(state, list).map(group => `<section class="daily-category-section" data-daily-category="${esc(group.root)}" style="--task-accent:${taskColor(state.settings,'day',group.root)}">
@@ -3070,6 +3080,14 @@ form.addEventListener('click', event => {
 });
 form.addEventListener('change', event => {
   const input = event.target;
+  if(input.matches('[data-category-picker]')){
+    const categoryInput=form.elements.category;
+    if(categoryInput){
+      categoryInput.value=input.value;
+      categoryInput.dispatchEvent(new Event('input',{bubbles:true}));
+    }
+    return;
+  }
   if(mode==='reimbursement'&&input.name==='projectId')refreshReimbursementChoices('project');
   if(mode==='reimbursement'&&input.name==='taskLink'){
     const selected=reimbursementTaskChoices().find(x=>x.id===input.value);
