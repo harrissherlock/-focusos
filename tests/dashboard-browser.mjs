@@ -259,8 +259,15 @@ try {
   await until(()=>evaluate("!!document.querySelector('#edit-form input[name=\\\"inboxId\\\"]')"),'未进入每日任务编辑。');
   assert.equal(await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value"),'尝试新的实验');
   assert.equal(await evaluate("document.querySelector('#edit-form select[name=\\\"projectId\\\"]').value"),projectId);
+  assert.equal(await evaluate("document.querySelectorAll('#edit-form [data-category-picker]').length"),1);
+  assert.equal(await evaluate("Array.from(document.querySelector('#edit-form [data-category-picker]').options).some(opt=>opt.value==='科研')"),true);
+  await evaluate("(()=>{const select=document.querySelector('#edit-form [data-category-picker]');select.value='科研';select.dispatchEvent(new Event('change',{bubbles:true}));})()");
+  assert.equal(await evaluate("document.querySelector('#edit-form input[name=' + JSON.stringify('category') + ']').value"),'科研');
   await evaluate("document.querySelector('#edit-form').requestSubmit()");
   await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).inbox.length===0"),'收集记录转换后仍在收集箱。');
+  // Converting an inbox entry must offer a real category selector and persist the selected category.
+  const converted=await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(e=>e.title==='尝试新的实验')");
+  assert.equal(converted.category,'科研');
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"home\"]').click()");
   assert.equal(await evaluate("!!document.querySelector('[data-dashboard-widget=\"inbox\"]')"),false);
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"inbox\"]').click()");
