@@ -381,7 +381,7 @@ function categoryManagement() {
   const custom = (state.settings?.categories || []).filter(path => !['生活','科研','工作','学习','其他'].includes(path));
   const existing = categoryPaths(state);
   return `<section class="panel"><div class="panel-head"><h2>分类管理</h2>${button('＋ 添加分类', 'category-add', '', 'pill')}</div>
-    <p class="section-copy">分类在项目、规划任务、灵感与收集箱中共用。下级分类以“/”分隔，关联项目的任务可自动继承分类。</p>
+    <p class="section-copy">分类在项目、规划任务、购物清单、灵感与收集箱中共用。下级分类以“/”分隔，关联项目的任务可自动继承分类。</p>
     <div class="category-chip-list">${existing.filter(path => path !== unclassifiedCategory).map(path =>
       `<span class="category-manage-chip">${esc(path)}${custom.includes(path) ? button('×', 'category-remove', path) : ''}</span>`).join('')}</div>
   </section>`;
