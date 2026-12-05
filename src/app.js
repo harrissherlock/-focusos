@@ -20,6 +20,8 @@ import { softwareOverviewHtml,softwareDetailHtml,softwareProjectFormHtml,
   softwareFeatureFormHtml } from './software-ui.js';
 import {taskColor,taskView,saveTaskDisplay,periodTaskSummary,filterPlanMetric,
   defaultTaskTypeColors} from './task-display.js';
+import { saveShoppingItem,setShoppingPurchased,changeShoppingCategory } from './shopping.js';
+import { shoppingFormHtml,shoppingPageHtml,shoppingRelatedHtml } from './shopping-ui.js';
 import { reimbursementStatuses, reimbursementCurrencies, reimbursementProjectId,
   saveReimbursement, batchReimbursementStatus, nextReimbursementStatus, relatedReimbursements,
   reimbursementSummary, dueReimbursementReminders } from './reimbursements.js';
@@ -33,6 +35,7 @@ let noteQuery = '', selectedNote = '', notes = [], handles = new Map(), backups 
 let globalQuery = '', guideKind = '', guidePeriod = '', guideStep = 0, reviewKind = 'month';
 let activityFilter='all';
 let selectedReimbursement='',reimbursementStatusFilter='pending',reimbursementProjectFilter='',reimbursementSearch='';
+let shoppingStatusFilter='all',shoppingCategoryFilter='全部',shoppingSearch='',shoppingGrouped=true,shoppingTaskFilter='',shoppingBulkMode=false,shoppingSelected=new Set();
 let reimbursementBulkMode=false,reimbursementSelected=new Set(),reimbursementFolderDraft=null,reimbursementFolderFiles=new Map();
 let reimbursementDateStart='',reimbursementDateEnd='';
 let selectedSoftware='',softwareSection='overview',softwareTimelineOpen=false,
@@ -89,7 +92,7 @@ let globalBoardGrouping = 'project', globalBoardSearch = '', globalBoardProject 
 let mode = '', editing = '', confirmAction = null, confirmLabel = '', taskImport = null, projectFolderDraft = null, folderBatchDraft = null, newProjectDraft = null;
 const assistant = { intent: 'query', scope: 'day', date: dateKey(), provider: '', question: '', token: '', configuration: null, configError: '', busy: false, error: '', result: null };
 const app = document.querySelector('#app'), dialog = document.querySelector('#editor'), form = document.querySelector('#edit-form');
-const nav = [['home', '⌂', '总览'], ['project', '▦', '项目'], ['month', '◫', '月度规划'], ['week', '☷', '每周规划'], ['day', '☑', '今日任务'], ['global-board', '▥', '跨项目看板'], ['backlog', '◷', '待办库'], ['inbox', '＋', '收集箱'], ['inspiration', '✦', '灵感'], ['reimbursements', '▤', '报销记录'], ['software', '⌘', '软件开发记录'], ['calendar', '▣', '日程'], ['notifications', '◉', '通知中心'], ['obsidian', '◇', 'Obsidian'], ['obsidian-sync', '⇄', 'Obsidian 同步'], ['review', '▥', '统计复盘'], ['assistant', '✧', 'AI 助手'], ['experiments', '⚗', '科研实验'], ['experiment-templates', '▤', '实验模板'], ['operation-history', '↶', '操作历史'], ['settings', '⚙', '设置与数据']];
+const nav = [['home', '⌂', '总览'], ['project', '▦', '项目'], ['month', '◫', '月度规划'], ['week', '☷', '每周规划'], ['day', '☑', '今日任务'], ['global-board', '▥', '跨项目看板'], ['backlog', '◷', '待办库'], ['inbox', '＋', '收集箱'], ['shopping', '▣', '购物清单'], ['inspiration', '✦', '灵感'], ['reimbursements', '▤', '报销记录'], ['software', '⌘', '软件开发记录'], ['calendar', '▣', '日程'], ['notifications', '◉', '通知中心'], ['obsidian', '◇', 'Obsidian'], ['obsidian-sync', '⇄', 'Obsidian 同步'], ['review', '▥', '统计复盘'], ['assistant', '✧', 'AI 助手'], ['experiments', '⚗', '科研实验'], ['experiment-templates', '▤', '实验模板'], ['operation-history', '↶', '操作历史'], ['settings', '⚙', '设置与数据']];
 const services = workspaceServices({
   getState: () => state,
   apply: next => save(next, false),
@@ -239,7 +242,7 @@ function resetBulkSelection() {
   boardSelected.clear();
   otherSelected.clear();
 }
-function navigate(target) { planMetricFilter='all';selectedSoftware='';softwareSection='overview';softwareTimelineOpen=false;selectedReimbursement='';reimbursementBulkMode=false;reimbursementSelected.clear();activityFilter='all';resetBulkSelection(); history.replaceState(null,'',location.pathname); page = target; selectedEntity = ''; archiveView = false; viewPeriod = period(kinds.includes(page) ? page : 'day'); query = ''; statusFilter = 'all'; priorityFilter = 'all'; parentFilter = ''; categoryFilter = ''; render(); if (target === 'assistant') void loadAssistantConfiguration();
+function navigate(target) { if(target!=='shopping')shoppingTaskFilter='';planMetricFilter='all';selectedSoftware='';softwareSection='overview';softwareTimelineOpen=false;selectedReimbursement='';reimbursementBulkMode=false;reimbursementSelected.clear();activityFilter='all';resetBulkSelection(); history.replaceState(null,'',location.pathname); page = target; selectedEntity = ''; archiveView = false; viewPeriod = period(kinds.includes(page) ? page : 'day'); query = ''; statusFilter = 'all'; priorityFilter = 'all'; parentFilter = ''; categoryFilter = ''; render(); if (target === 'assistant') void loadAssistantConfiguration();
   if(target==='software')void loadSoftwareOverviewHistories(); }
 async function saveSnapshot(id = uid()) {
   await put('backups', { id, at: new Date().toISOString(), state: structuredClone(state) });
@@ -951,7 +954,7 @@ function detail() {
   const p = progress(state, e), childKind = kinds[kinds.indexOf(e.kind) + 1];
   const associated = state.links.filter(l => l.entityId === e.id);
   return `<div class="page-heading"><div><p>${labels[e.kind]}详情</p><h2>${esc(e.title)}</h2></div><div class="tool-actions">${button('返回列表', 'back')}${button('复制事项链接', 'copy-link', e.id)}${button('编辑', 'edit', e.id, 'pill')}${button('记录进展','progress-add','entity|'+e.id+'|')}${button('截止日期与提醒','reminder-settings','entity|'+e.id)}${button(e.kind === 'project' ? '删除项目' : '删除任务', 'delete-entity', e.id, 'text-button danger-button')}</div></div><div class="two-columns"><section class="panel"><div class="status-line"><span class="badge">${itemStatus(e)}</span>${manualTaskProgress(e)!==null?`<b>${manualTaskProgress(e)}%</b><span>手动进度</span>`:''}</div><p class="section-copy">分类：${esc(categoryOf(state,e).replaceAll('/', ' / '))}</p>${e.deadline?`<p class="section-copy">截止日期：${esc(e.deadline)}</p>`:''}${(e.reminders?.length||e.remindAt)?`<p class="section-copy">已设置 ${new Set([...(e.reminders||[]),e.remindAt].filter(Boolean)).size} 次提醒</p>`:''}${e.obsidianTask && e.notes ? `<div class="markdown">${markdown(e.notes)}</div>` : e.notes || e.kind !== 'day' ? `<p class="long-text">${esc(e.notes || '添加目标、阶段和预期成果，让规划更清晰。')}</p>` : ''}${e.projectStepId?`<p class="section-copy">所属项目子分类：${esc(projectStepPath(state,projectOf(state,e)?.id,e.projectStepId))}</p>`:''}${e.kind !== 'project' ? `<p class="section-copy">当前周期 ${esc(e.period)} · 原始周期 ${esc(e.originalPeriod)} · 顺延 ${e.rollovers || 0} 次</p>` : ''}${entity(e.sourceEntityId) ? `<p class="section-copy">原收集记录关联：${button(esc(associationLabel({entityId: e.sourceEntityId, stepId: e.sourceStepId || ''})), 'detail', e.sourceEntityId)}</p>` : ''}${e.kind === 'project' ? projectFolder(e) : taskSource(e)}<div class="tool-actions">${e.status === 'active' ? button('移入待办库', 'pause', e.id) : e.status === 'paused' ? button('重新安排', 'resume', e.id) : ''}${button(e.archived ? '取消归档' : '归档事项', 'archive', e.id)}</div></section><section class="panel"><div class="panel-head"><h2>关联笔记</h2>${button('＋ 关联', 'link-note', e.id, 'pill')}</div>${associated.map(l => { const n = notes.find(n => n.id === l.noteId); return `<div class="note-association">${button(esc(n?.title || l.path || '关联笔记'), 'note', l.noteId)}<small>${n?.missing ? '文件缺失，请重新关联' : esc(n?.path || l.path || '索引尚未加载')}</small>${button('解除', 'unlink-note', l.id)}</div>`; }).join('') || empty('可关联 Obsidian 中的项目文档。')}</section></div>${e.kind === 'project' ? `<section class="panel"><div class="panel-head"><h2>阶段与里程碑</h2>${button('＋ 里程碑', 'milestone', e.id, 'pill')}</div>${(e.milestones || []).map(m => `<div class="milestone"><input type="checkbox" data-milestone="${m.id}" data-parent="${e.id}" aria-label="完成里程碑 ${esc(m.title)}" ${m.done ? 'checked' : ''}><div><strong>${esc(m.title)}</strong><small>${esc(m.date || '未设置日期')} · 权重 ${m.weight}</small></div>${button('编辑', 'edit-milestone', m.id)}${button('删除', 'delete-milestone', m.id)}</div>`).join('') || empty('为重要阶段设置里程碑，可根据权重计算项目进度。')}</section>` : ''}${`<section class="panel"><div class="panel-head"><div><h2>${e.kind === 'project' ? '项目子分类' : '任务环节'}</h2><p class="section-copy">${e.kind==='project'?'支持多级子分类，任务创建时可以直接关联。':'支持多级环节拆分。'}</p></div>${button(e.kind==='project'?'＋ 添加任务子分类':'＋ 添加环节', 'task-step-add', e.id, 'pill')}</div>
-    <div class="task-phase-tree">${taskPhaseTree(e) || empty('尚未添加下级环节。')}</div></section>`}${childKind ? `<section class="panel"><div class="panel-head"><h2>关联${labels[childKind]}</h2>${button('＋ 创建', 'child', e.id, 'pill')}</div><div class="work-grid">${children(state, e.id).map(e => card(e)).join('')}</div>${!children(state, e.id).length ? empty('尚未创建下级事项。') : ''}</section>` : ''}${activityPanel(e)}${reimbursementRelations(e)}${taskDependencyPanel(e)}${e.kind==='project'?projectTimelinePanel(e)+projectExperimentsPanel(e):''}<section class="panel"><div class="panel-head"><h2>关联灵感</h2>${button('＋ 记录灵感', 'idea-new', e.id, 'pill')}</div>${inspirationCards(state.inspirations.filter(idea => idea.entityId === e.id)) || empty('暂无关联灵感。')}</section>`;
+    <div class="task-phase-tree">${taskPhaseTree(e) || empty('尚未添加下级环节。')}</div></section>`}${childKind ? `<section class="panel"><div class="panel-head"><h2>关联${labels[childKind]}</h2>${button('＋ 创建', 'child', e.id, 'pill')}</div><div class="work-grid">${children(state, e.id).map(e => card(e)).join('')}</div>${!children(state, e.id).length ? empty('尚未创建下级事项。') : ''}</section>` : ''}${activityPanel(e)}${reimbursementRelations(e)}${shoppingRelatedHtml(state,e)}${taskDependencyPanel(e)}${e.kind==='project'?projectTimelinePanel(e)+projectExperimentsPanel(e):''}<section class="panel"><div class="panel-head"><h2>关联灵感</h2>${button('＋ 记录灵感', 'idea-new', e.id, 'pill')}</div>${inspirationCards(state.inspirations.filter(idea => idea.entityId === e.id)) || empty('暂无关联灵感。')}</section>`;
 }
 function activityPanel(item) {
   const isProject=item.kind==='project';
@@ -1132,6 +1135,11 @@ function inspirationForm(id = '', linkedId = '') {
     <label>灵感内容<textarea name="body" rows="6" maxlength="10000">${esc(idea?.body || '')}</textarea></label>
     ${categoryEditorFields(category, 'idea-category-options')}
     ${associationFields(target, idea?.stepId || '', '独立灵感')}`, 'inspiration', id, '保存灵感');
+}
+function shoppingItemForm(id='',linkedId=''){
+  const item=(state.shoppingItems||[]).find(row=>row.id===id);
+  openForm(item?'编辑购物物品':'新增购物物品',
+    shoppingFormHtml(state,item||{entityId:linkedId}),'shopping-item',id,'保存物品');
 }
 function inboxPage() {
   const entries = inboxCategoryFilter === '全部' ? state.inbox : state.inbox.filter(item => categoryMatches(categoryOf(state, item), inboxCategoryFilter));
@@ -1996,7 +2004,7 @@ async function checkConnections(){
 }
 function render() {
   const today = dateKey(), done = state.entities.filter(e => e.kind === 'day' && e.status === 'done' && e.completedAt === today).length;
-  app.innerHTML = `<aside><div class="brand"><div class="avatar">F</div><div class="brand-text"><strong>FocusOS</strong><small>项目与规划工作台</small></div></div><nav>${nav.map(([id, icon, title]) => `<button data-action="nav" data-id="${id}" aria-label="${title}" class="${page === id ? 'active' : ''}"><span>${icon}</span><span class="nav-text">${title}</span></button>`).join('')}</nav><div class="sidebar-foot">${dataStatus()}</div></aside><main class="${page==='home'?'wb-home':''} ${dashboardEditing&&page==='home'?'wb-editing':''}"><header class="hero"><div><h1>你好，${esc(state.settings?.name || 'weiwei')} ☀</h1><p class="date-line">${new Date().toLocaleDateString('zh-CN', { dateStyle: 'full' })}</p><small>今天已完成 ${done} 项任务 · ${state.inbox.length} 项内容待整理</small></div><div class="header-actions"><form id="global-search"><input name="query" aria-label="全局搜索" placeholder="搜索项目、任务、笔记…" required><button type="submit" aria-label="搜索">⌕</button></form>${journal.canUndo ? button('↶ 撤销','history-undo') : ''}${button('快捷操作 Ctrl+K', 'command-open')}${button('＋ 快速记录', 'capture', '', 'pill')}</div></header>${loadError || storageError || localWarning ? `<div class="warning" role="alert">${esc(loadError || storageError || localWarning)}</div>` : ''}<div class="content">${selectedEntity ? detail() : page === 'home' ? dashboardPage() : kinds.includes(page) ? planPage(page) : page === 'backlog' ? backlogPage() : page === 'inbox' ? inboxPage() : page === 'inspiration' ? inspirationPage() : page === 'reimbursements' ? (selectedReimbursement ? reimbursementDetail() : reimbursementsPage()) : page === 'software' ? softwarePage() : page === 'calendar' ? calendarPage() : page === 'obsidian' ? notesPage() : page === 'obsidian-sync' ? obsidianSyncPage() : page === 'review' ? reviewPage() : page === 'assistant' ? assistantPage(state, assistant) : page === 'global-board' ? globalBoardPage() : page === 'experiments' ? experimentsPage() : page === 'experiment-templates' ? experimentTemplatesPage() : page === 'operation-history' ? operationHistoryPage() : page === 'notifications' ? notificationsPage() : page === 'search' ? searchPage() : page === 'trash' ? trashPage() : settingsPage()}</div><footer>FocusOS · 项目有方向，行动有记录</footer></main>`;
+  app.innerHTML = `<aside><div class="brand"><div class="avatar">F</div><div class="brand-text"><strong>FocusOS</strong><small>项目与规划工作台</small></div></div><nav>${nav.map(([id, icon, title]) => `<button data-action="nav" data-id="${id}" aria-label="${title}" class="${page === id ? 'active' : ''}"><span>${icon}</span><span class="nav-text">${title}</span></button>`).join('')}</nav><div class="sidebar-foot">${dataStatus()}</div></aside><main class="${page==='home'?'wb-home':''} ${dashboardEditing&&page==='home'?'wb-editing':''}"><header class="hero"><div><h1>你好，${esc(state.settings?.name || 'weiwei')} ☀</h1><p class="date-line">${new Date().toLocaleDateString('zh-CN', { dateStyle: 'full' })}</p><small>今天已完成 ${done} 项任务 · ${state.inbox.length} 项内容待整理</small></div><div class="header-actions"><form id="global-search"><input name="query" aria-label="全局搜索" placeholder="搜索项目、任务、笔记…" required><button type="submit" aria-label="搜索">⌕</button></form>${journal.canUndo ? button('↶ 撤销','history-undo') : ''}${button('快捷操作 Ctrl+K', 'command-open')}${button('＋ 快速记录', 'capture', '', 'pill')}</div></header>${loadError || storageError || localWarning ? `<div class="warning" role="alert">${esc(loadError || storageError || localWarning)}</div>` : ''}<div class="content">${selectedEntity ? detail() : page === 'home' ? dashboardPage() : kinds.includes(page) ? planPage(page) : page === 'backlog' ? backlogPage() : page === 'inbox' ? inboxPage() : page === 'shopping' ? shoppingPageHtml(state,{status:shoppingStatusFilter,category:shoppingCategoryFilter,search:shoppingSearch,grouped:shoppingGrouped,taskId:shoppingTaskFilter,bulk:shoppingBulkMode,selected:shoppingSelected}) : page === 'inspiration' ? inspirationPage() : page === 'reimbursements' ? (selectedReimbursement ? reimbursementDetail() : reimbursementsPage()) : page === 'software' ? softwarePage() : page === 'calendar' ? calendarPage() : page === 'obsidian' ? notesPage() : page === 'obsidian-sync' ? obsidianSyncPage() : page === 'review' ? reviewPage() : page === 'assistant' ? assistantPage(state, assistant) : page === 'global-board' ? globalBoardPage() : page === 'experiments' ? experimentsPage() : page === 'experiment-templates' ? experimentTemplatesPage() : page === 'operation-history' ? operationHistoryPage() : page === 'notifications' ? notificationsPage() : page === 'search' ? searchPage() : page === 'trash' ? trashPage() : settingsPage()}</div><footer>FocusOS · 项目有方向，行动有记录</footer></main>`;
   const bulkToolbar = app.querySelector('.bulk-tools');
   if (bulkToolbar) {
     const items = [...app.querySelectorAll('[data-bulk-id], [data-board-bulk-id], [data-other-id]')];
@@ -2890,6 +2898,41 @@ app.addEventListener('click', async event => {
       }, '确认' + label);
     }
     else if (action === 'capture' || action === 'capture-edit') capture(id);
+    else if(action==='shopping-new')shoppingItemForm('',id);
+    else if(action==='shopping-edit')shoppingItemForm(id);
+    else if(action==='shopping-related'){shoppingTaskFilter=id;page='shopping';selectedEntity='';render();}
+    else if(action==='shopping-task-clear'){shoppingTaskFilter='';render();}
+    else if(action==='shopping-status'){shoppingStatusFilter=id;shoppingSelected.clear();render();}
+    else if(action==='shopping-category'){shoppingCategoryFilter=id;shoppingSelected.clear();render();}
+    else if(action==='shopping-group-toggle'){shoppingGrouped=!shoppingGrouped;render();}
+    else if(action==='shopping-view'){
+      beginHistory('切换购物清单展示');
+      if(!save({...state,settings:{...state.settings,shoppingView:id==='rows'?'rows':'cards'}}))throw Error(storageError);
+      render();
+    }
+    else if(action==='shopping-bulk-toggle'){shoppingBulkMode=!shoppingBulkMode;shoppingSelected.clear();render();}
+    else if(action==='shopping-delete')confirm('删除购物物品','将此物品移入回收站？',()=>{
+      beginHistory('删除购物物品');
+      if(!save(moveToTrash(state,'shoppingItems',[id])))throw Error(storageError);
+      shoppingSelected.delete(id);render();
+    },'确认删除');
+    else if(action==='shopping-bulk-category'){
+      if(!shoppingSelected.size)throw Error('请先选择购物物品。');
+      openForm('批量修改购物分类',categoryEditorFields(''),'shopping-category','','保存分类');
+    }
+    else if(['shopping-bulk-done','shopping-bulk-open','shopping-bulk-delete'].includes(action)){
+      const ids=[...shoppingSelected].filter(itemId=>(state.shoppingItems||[]).some(row=>row.id===itemId));
+      if(!ids.length)throw Error('请先选择购物物品。');
+      const removing=action==='shopping-bulk-delete';
+      confirm(removing?'批量删除购物物品':'批量更新购买状态',
+        removing?'将选中的 '+ids.length+' 项物品移入回收站？':'更新选中的 '+ids.length+' 项物品状态？',()=>{
+        beginHistory(removing?'删除购物物品':'批量更新购买状态');
+        const next=removing?moveToTrash(state,'shoppingItems',ids):
+          setShoppingPurchased(state,ids,action==='shopping-bulk-done');
+        if(!save(next))throw Error(storageError);
+        shoppingSelected.clear();render();
+      },'确认操作');
+    }
     else if (action === 'inbox-filter') { inboxCategoryFilter=id; render(); }
     else if (action === 'inbox-delete') confirm('删除收集记录', '将这条收集记录移入回收站？', () => deleteRecords('inbox', [id]), '确认删除');
     else if (action === 'inbox-convert') openForm('整理为规划事项', `<input type="hidden" name="inboxId" value="${id}"><label>放入<select name="kind">${kinds.map(k => option(k, labels[k], 'day')).join('')}</select></label>`, 'convert');
@@ -3141,6 +3184,18 @@ form.addEventListener('submit', async event => {
         experiment:'保存科研实验','experiment-template':'保存实验模板','deadline-reminders':'修改截止日期与提醒',
         'bulk-change':'批量修改任务'};
       beginHistory(mode==='confirm'?(confirmLabel||'确认操作'):(descriptions[mode]||'保存：'+mode));
+    }
+    if(mode==='shopping-item'){
+      const next=saveShoppingItem(state,{id:editing||uid(),title:data.title,category:data.category||'',quantity:data.quantity,
+        unit:data.unit,notes:data.notes||'',url:data.url||'',entityId:data.entityId||''});
+      if(!save(next))throw Error(storageError);
+      dialog.close();render();toast('购物物品已保存');return;
+    }
+    if(mode==='shopping-category'){
+      const ids=[...shoppingSelected].filter(id=>(state.shoppingItems||[]).some(row=>row.id===id));
+      if(!ids.length)throw Error('请先选择购物物品。');
+      if(!save(changeShoppingCategory(state,ids,data.category||'')))throw Error(storageError);
+      shoppingSelected.clear();dialog.close();render();toast('分类已更新');return;
     }
     if(mode==='software-project'){
       const id=editing||uid();
@@ -3397,6 +3452,13 @@ function visibleSelection(field, checked = false) {
 
 app.addEventListener('input', event => {
   const input = event.target;
+  if(page==='shopping'&&input.id==='shopping-search'){
+    const pos=input.selectionStart;
+    shoppingSearch=input.value;render();
+    const next=app.querySelector('#shopping-search');
+    next?.focus();next?.setSelectionRange(pos,pos);
+    return;
+  }
   if (input.form?.id === 'assistant-form' && ['question', 'token'].includes(input.name)) {
     assistant[input.name] = input.value;
   }
@@ -3418,6 +3480,23 @@ app.addEventListener('change', async event => {
     return;
   }
   try {
+    if(page==='shopping'&&el.hasAttribute('data-shopping-done')){
+      beginHistory('更新购物状态');
+      if(!save(setShoppingPurchased(state,[el.dataset.shoppingDone],el.checked)))throw Error(storageError);
+      render();return;
+    }
+    if(page==='shopping'&&el.hasAttribute('data-shopping-select')){
+      if(el.checked)shoppingSelected.add(el.dataset.shoppingSelect);
+      else shoppingSelected.delete(el.dataset.shoppingSelect);
+      render();return;
+    }
+    if(page==='shopping'&&el.hasAttribute('data-shopping-select-all')){
+      for(const input of app.querySelectorAll('[data-shopping-select]')){
+        if(el.checked)shoppingSelected.add(input.dataset.shoppingSelect);
+        else shoppingSelected.delete(input.dataset.shoppingSelect);
+      }
+      render();return;
+    }
     if(page==='reimbursements'&&el.hasAttribute('data-reimbursement-advance')){
       const recordId=el.dataset.reimbursementAdvance;
       const row=(state.reimbursements||[]).find(item=>item.id===recordId);
