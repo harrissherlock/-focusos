@@ -771,6 +771,40 @@ try {
     assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.taskCategoryColors["+JSON.stringify(colorCategory)+"]"),'#123456');
   }
 
+
+  // Shopping checklist: linked item, category colors, view switching, filtering and completion.
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"shopping\"]').click()");
+  assert.ok(await evaluate("document.querySelector('.page-heading h2')?.textContent.includes('购物清单')"));
+  assert.equal(await evaluate("document.querySelectorAll('.shopping-stats button').length"),3);
+  await evaluate("document.querySelector('[data-action=\"shopping-new\"]').click()");
+  assert.equal(await evaluate("document.querySelector('#editor-title').textContent"),'新增购物物品');
+  await evaluate("(()=>{const f=document.querySelector('#edit-form');f.elements.title.value='购物测试移动硬盘';f.elements.category.value='科研/电子设备';f.elements.quantity.value='2';f.elements.unit.value='个';f.elements.notes.value='2TB 固态硬盘';f.elements.entityId.value="+JSON.stringify(secondTaskId)+";f.requestSubmit();})()");
+  const shoppingId=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).shoppingItems.find(x=>x.title==='购物测试移动硬盘')?.id"),'购物物品未保存');
+  assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).shoppingItems.find(x=>x.id==='${shoppingId}').entityId`),secondTaskId);
+  assert.equal(await evaluate("document.querySelectorAll('.shopping-category-section').length"),1);
+  assert.ok(await evaluate("document.querySelector('[data-shopping-category=\"科研\"]')!==null"));
+  assert.equal(await evaluate("document.querySelector('.shopping-item').getAttribute('style').includes('--shopping-color'),true);
+  await evaluate(`document.querySelector('[data-shopping-done="${shoppingId}"]').click()`);
+  assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).shoppingItems.find(x=>x.id==='${shoppingId}').done`),true);
+  await evaluate("document.querySelector('[data-action=\"shopping-status\"][data-id=\"open\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.shopping-item').length"),0);
+  await evaluate("document.querySelector('[data-action=\"shopping-status\"][data-id=\"done\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.shopping-item').length"),1);
+  await evaluate("document.querySelector('[data-action=\"shopping-view\"][data-id=\"rows\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.shopping-rows .shopping-item').length"),1);
+  await evaluate("document.querySelector('[data-action=\"shopping-group-toggle\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.shopping-category-section').length"),0);
+  await evaluate("document.querySelector('[data-action=\"shopping-group-toggle\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"shopping-bulk-toggle\"]').click()");
+  await evaluate(`document.querySelector('[data-shopping-select="${shoppingId}"]').click()`);
+  await evaluate("document.querySelector('[data-action=\"shopping-bulk-open\"]').click()");
+  await evaluate("document.querySelector('#edit-form').requestSubmit()");
+  assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).shoppingItems.find(x=>x.id==='${shoppingId}').done`),false);
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"day\"]').click()");
+  await evaluate(`document.querySelector('[data-action="detail"][data-id="${secondTaskId}"]').click()`);
+  assert.ok(await evaluate("document.body.textContent.includes('关联购物物品')"));
+  assert.ok(await evaluate("document.body.textContent.includes('购物测试移动硬盘')"));
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"shopping\"]').click()");
   console.log('Browser verification passed: undo/redo, experiments, templates, deadlines, multi-reminders, Obsidian exports, dashboard and project files.');
 
 
