@@ -783,7 +783,7 @@ try {
   assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).shoppingItems.find(x=>x.id==='${shoppingId}').entityId`),secondTaskId);
   assert.equal(await evaluate("document.querySelectorAll('.shopping-category-section').length"),1);
   assert.ok(await evaluate("document.querySelector('[data-shopping-category=\"科研\"]')!==null"));
-  assert.equal(await evaluate("document.querySelector('.shopping-item').getAttribute('style').includes('--shopping-color'),true);
+  assert.equal(await evaluate("document.querySelector('.shopping-item').getAttribute('style').includes('--shopping-color')"),true);
   await evaluate(`document.querySelector('[data-shopping-done="${shoppingId}"]').click()`);
   assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).shoppingItems.find(x=>x.id==='${shoppingId}').done`),true);
   await evaluate("document.querySelector('[data-action=\"shopping-status\"][data-id=\"open\"]').click()");
