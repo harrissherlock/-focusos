@@ -282,7 +282,7 @@ try {
   assert.equal(await evaluate("document.querySelector('[data-action=\\\"idea-filter\\\"][data-id=\\\"生活\\\"]')!==null"),true);
   await evaluate("document.querySelector('[data-action=\\\"idea-new\\\"]').click()");
   await until(()=>evaluate("!!document.querySelector('#edit-form input[name=\\\"category\\\"]')"),'灵感分类输入不可用。');
-  assert.ok(await evaluate("document.querySelectorAll('#idea-category-options option').length")>=5);
+  assert.ok(await evaluate("document.querySelectorAll('#edit-form [data-category-picker] option').length")>=5);
   await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='新实验灵感';document.querySelector('#edit-form textarea[name=\\\"body\\\"]').value='实验构想';document.querySelector('#edit-form input[name=\\\"category\\\"]').value='科研';document.querySelector('#edit-form select[name=\\\"entityId\\\"]').value="+JSON.stringify(projectId)+";document.querySelector('#edit-form').requestSubmit()");
   await until(()=>evaluate("document.querySelector('.idea-card')?.textContent.includes('新实验灵感')"),'科研灵感未显示。');
   assert.equal(await evaluate("document.querySelector('.idea-card .idea-category-label').textContent"),'科研');
