@@ -23,7 +23,7 @@ export function validateShoppingItems(state, source) {
       typeof input.url !== 'string' || input.url.length > 2048 ||
       (input.url && !/^https?:\/\//i.test(input.url)) ||
       !Number.isFinite(input.quantity) || input.quantity <= 0 || input.quantity > 10000000 ||
-      !Number.isInteger(Math.round(input.quantity * 1000)) ||
+      Math.abs(input.quantity * 1000 - Math.round(input.quantity * 1000)) > 1e-7 ||
       typeof input.done !== 'boolean' ||
       typeof input.entityId !== 'string' || (input.entityId &&
         !state.entities.some(item => item.id === input.entityId)) ||
