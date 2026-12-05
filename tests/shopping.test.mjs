@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {emptyState,upsert,validateState,moveToTrash,restoreRecord,categoryPaths} from '../src/domain.js';
 import {saveShoppingItem,setShoppingPurchased,changeShoppingCategory,shoppingCounts} from '../src/shopping.js';
 import {shoppingFormHtml,shoppingPageHtml,shoppingRelatedHtml} from '../src/shopping-ui.js';
+import {syncSnapshot,checkSyncSnapshot,applySyncSnapshot,mergeSyncSnapshots} from '../src/workspace-sync.js';
 
 const date='2026-12-06',now='2026-12-06T06:00:00.000Z';
 function fixture(){
@@ -72,4 +73,18 @@ test('shopping item rejects invalid links, quantities and unsafe URLs',()=>{
   assert.throws(()=>saveShoppingItem(s,{id:'bad',title:'坏的购买物品',entityId:'missing'},now,date),/购物/);
   assert.throws(()=>saveShoppingItem(s,{id:'bad',title:'坏的购买物品',quantity:0},now,date),/购物/);
   assert.throws(()=>saveShoppingItem(s,{id:'bad',title:'坏的购买物品',url:'javascript:alert(1)'},now,date),/购物/);
+});
+
+test('shopping items survive workspace synchronization and older snapshots',()=>{
+  const source=saveShoppingItem(fixture(),{id:'shopping-sync',title:'实验材料',category:'科研/耗材',entityId:'day-one'},now,date);
+  const outgoing=syncSnapshot(source);
+  assert.equal(outgoing.shoppingItems.length,1);
+  assert.equal(checkSyncSnapshot(outgoing).shoppingItems[0].title,'实验材料');
+  const restored=applySyncSnapshot(fixture(),outgoing);
+  assert.equal(restored.shoppingItems[0].entityId,'day-one');
+  const old=structuredClone(outgoing);delete old.shoppingItems;
+  assert.deepEqual(checkSyncSnapshot(old).shoppingItems,[]);
+  const merged=mergeSyncSnapshots(old,outgoing,old);
+  assert.equal(merged.structural,false);
+  assert.equal(merged.snapshot.shoppingItems.length,1);
 });
