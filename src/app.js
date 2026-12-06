@@ -47,13 +47,13 @@ const obsidianSyncKey='focusos.obsidian-export.v1';
 let obsidianConfig;
 try{obsidianConfig=obsidianSyncSettings(JSON.parse(localStorage.getItem(obsidianSyncKey)||'{}'));}
 catch{obsidianConfig=obsidianSyncSettings();}
-const obsidianStatus={busy:false,error:'',ready:false,files:0,changed:0};
+const obsidianStatus={busy:false,error:'',ready:false,files:0,changed:0,conflicts:[],backups:0};
 let obsidianSyncTimer=null;
 function persistObsidianConfig(next) {
   obsidianConfig=obsidianSyncSettings(next);
   localStorage.setItem(obsidianSyncKey,JSON.stringify(obsidianConfig));
 }
-async function runObsidianExport(interactive=false) {
+async function runObsidianExport(interactive=false,backupConflicts=false) {
   if((!obsidianConfig.enabled&&!interactive)||obsidianStatus.busy)return;
   const vault=handles.get('obsidian-sync');
   if(!vault){obsidianStatus.error='请选择 Obsidian Vault 文件夹。';if(page==='obsidian-sync')render();return;}
@@ -63,12 +63,15 @@ async function runObsidianExport(interactive=false) {
     if(access!=='granted'&&interactive && typeof vault.requestPermission==='function')access=await vault.requestPermission({mode:'readwrite'});
     if(access!=='granted')throw Error('请在 Obsidian 同步页面重新授权写入权限。');
     const snapshot=structuredClone(state);
-    const result=await writeObsidianTasks(vault,obsidianConfig,snapshot);
+    const result=await writeObsidianTasks(vault,obsidianConfig,snapshot,{backupConflicts});
     persistObsidianConfig({...obsidianConfig,lastAt:new Date().toISOString(),vaultName:vault.name});
     obsidianStatus.files=result.files;obsidianStatus.changed=result.changed;obsidianStatus.error='';
-    if(interactive)toast('已同步 '+result.files+' 个任务文件，更新 '+result.changed+' 个，清理 '+result.removed+' 个旧文件');
+    obsidianStatus.conflicts=[];obsidianStatus.backups=result.backups;
+    if(interactive)toast('已同步 '+result.files+' 个任务文件，更新 '+result.changed+' 个，清理 '+result.removed+' 个旧文件'+
+      (result.backups?'，备份 '+result.backups+' 个冲突文件':''));
   }catch(error){
     obsidianStatus.error=error.message;
+    obsidianStatus.conflicts=error.code==='OBSIDIAN_SYNC_CONFLICT'?error.files:[];
     if(interactive)toast('Obsidian 同步失败：'+error.message);
   }finally{
     obsidianStatus.busy=false;
@@ -1176,12 +1179,16 @@ function obsidianSyncPage() {
     </form>
     <div class="tool-actions">${button(obsidianStatus.busy?'正在同步…':'立即同步所有任务','obsidian-sync-now','','pill')}
       <span>上次成功同步：${esc(saved)}</span></div>
-    <p class="section-copy">当前共 ${count} 项任务及环节。同步时项目任务和看板任务分别保存为独立文件，月度、每周、每日任务按月份汇总到 YYYY-MM.md。每份文件都保留多级任务环节、完成情况、截止日期、提醒与关联项目。</p>
-    ${obsidianStatus.error?`<p class="warning" role="alert">${esc(obsidianStatus.error)}</p>`:''}
+    <p class="section-copy">当前共 ${count} 项任务及环节。项目任务和看板任务分别导出，月度、每周、每日任务汇总在 YYYY-MM.md；每日任务按照星期和日期分组，直接以勾选框显示完成情况。任务的关联、截止日期和提醒等信息保留在 Markdown 注释中。</p>
+    ${obsidianStatus.error?`<div class="warning" role="alert"><p>${esc(obsidianStatus.error)}</p>
+      ${obsidianStatus.conflicts.length?`<p>涉及文件：${obsidianStatus.conflicts.map(esc).join('、')}。原文件目前保持不变。</p>
+        <p>可以先在 Obsidian 中检查修改内容；确认需要以 FocusOS 当前任务重新生成后，点击下方按钮。原文件会保存在同步目录的「FocusOS同步备份」文件夹中。</p>
+        ${button('备份冲突文件并继续同步','obsidian-sync-backup','','pill')}`:''}</div>`:''}
+    ${obsidianStatus.backups?`<p class="section-copy">上次同步已备份 ${obsidianStatus.backups} 个冲突文件，备份位置：${esc(obsidianConfig.relativePath)}/FocusOS同步备份</p>`:''}
   </section>
   <section class="panel"><h3>文件管理说明</h3>
     <p>所有文件只写入所选 Vault 的指定子目录。首次同步会建立专用 Markdown 文件；旧版自动生成的月、周、日文件及已无任务的月份文件会在完整性检查后清理。已有个人笔记及原始日记不会改变。</p>
-    <p>若检测到其他程序修改了自动生成的文件，FocusOS 将停止本次写入，以保护手动修改的内容。</p>
+    <p>检测到外部修改时会暂停同步。确认后可先备份冲突文件，再继续生成最新任务内容。备份保存在同步目录下的「FocusOS同步备份」文件夹中。</p>
     <p class="section-copy">自动同步需要网页保持运行。浏览器重新授权文件夹后，即可继续更新。此功能采用 FocusOS → Obsidian 的单向任务导出；原有的 Obsidian 每日任务导入功能继续保留。</p>
     <div class="tool-actions">${[...obsidianTaskDocuments(state).keys()].map(x=>`<code>${esc(x)}</code>`).join('')}</div>
   </section>`;
@@ -2685,6 +2692,13 @@ app.addEventListener('click', async event => {
     }
     else if(action==='obsidian-sync-now'){
       await runObsidianExport(true);
+    }
+    else if(action==='obsidian-sync-backup'){
+      if(!obsidianStatus.conflicts.length)throw Error('当前没有需要处理的同步冲突。');
+      confirm('备份并继续 Obsidian 同步',
+        '将先备份以下冲突文件，再用 FocusOS 当前任务内容更新同步目录中的同名文件：'+
+        obsidianStatus.conflicts.join('、')+'。请确认已检查需要保留的修改内容。',
+        async()=>{await runObsidianExport(true,true);},'备份并同步');
     }
 
     else if (action === 'workspace-connect') openForm('连接同步服务器', `${field('服务地址', 'address', services.address || location.origin, 'url', true)}${field('同步口令', 'token', '', 'password', true)}`, 'workspace-connect', '', '连接并同步');
