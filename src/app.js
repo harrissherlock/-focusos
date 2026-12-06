@@ -1092,7 +1092,7 @@ function calendarPage() {
       ${dayEvents ? `<small class="calendar-event-count">${dayEvents} 项日程</small>` : ''}
     </button>`;
   }).join('')}</div>`;
-  return `<div class="page-heading"><div><h2>日程与任务日历</h2></div>${button('＋ 新建日程', 'event-new', '', 'pill')}</div>
+  return `<div class="page-heading"><div><h2>日程与任务日历</h2></div><div class="tool-actions">${button('＋ 新建每日任务', 'calendar-task-new', '', 'pill')}${button('＋ 新建日程', 'event-new', '', 'pill')}</div></div>
     <div class="calendar-layout">
       <section class="panel"><label class="date-control">查看月份<input id="calendar-month" type="month" value="${month}"></label>
         ${grid}<p class="section-copy">日期中的数字表示已完成任务数 / 当日任务数。</p>
@@ -2139,7 +2139,7 @@ function refreshProjectStepSelect() {
     !steps.length?'该项目尚未创建任务子分类，可在项目详情中添加。':
     '仅展示「'+project.title+'」下的任务子分类。';
 }
-function editEntity(kind, id = '', parentId = '', inboxId = '', projectIdOverride='', projectStepIdOverride='', shoppingId='') {
+function editEntity(kind, id = '', parentId = '', inboxId = '', projectIdOverride='', projectStepIdOverride='', shoppingId='', dateOverride='') {
   const old = entity(id), incoming = state.inbox.find(i => i.id === inboxId);
   const shoppingSource=shoppingId?(state.shoppingItems||[]).find(i=>i.id===shoppingId):null;
   if(shoppingId&&!shoppingSource)throw Error('购物物品不存在。');
@@ -2157,7 +2157,7 @@ function editEntity(kind, id = '', parentId = '', inboxId = '', projectIdOverrid
     projectId: projectIdOverride || originalLink.projectId || (kind!=='project'?shoppingProject?.id||'':''),
     projectStepId: projectStepIdOverride || '', sourceEntityId: originalLink.sourceEntityId || '',
     sourceStepId: originalLink.sourceStepId || '', notes: incoming?.notes || shoppingNotes,
-    period: period(kind, viewPeriod || dateKey()), priority: '一般', category: incoming?.category || shoppingSource?.category || '' };
+    period: period(kind, dateOverride || viewPeriod || dateKey()), priority: '一般', category: incoming?.category || shoppingSource?.category || '' };
   const parentKind = kinds[kinds.indexOf(item.kind) - 1];
   const projects = state.entities.filter(e => e.kind === 'project' && (!e.archived || e.id === item.projectId));
   newProjectDraft = item.kind === 'project' && !old ? { parent: null, choosing: false, saving: false } : null;
@@ -3040,6 +3040,7 @@ app.addEventListener('click', async event => {
         app.querySelector('#calendar-detail-title')?.scrollIntoView({ block: 'nearest' });
       }
     }
+    else if (action === 'calendar-task-new') editEntity('day','','','','','','',validDate(viewPeriod)?viewPeriod:dateKey());
     else if (action === 'event-new' || action === 'event-edit') eventForm(id, page === 'calendar' ? viewPeriod : '');
     else if (action === 'event-delete') confirm('删除日程', '将这条日程移入回收站？', () => deleteRecords('events', [id]), '确认删除');
     else if (action === 'vault-connect') await connectVault();
