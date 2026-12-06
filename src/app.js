@@ -2147,7 +2147,7 @@ function editEntity(kind, id = '', parentId = '', inboxId = '', projectIdOverrid
   const shoppingProject=shoppingLinked?.kind==='project'?shoppingLinked:
     shoppingLinked?projectOf(state,shoppingLinked):null;
   const priorKind=kinds[kinds.indexOf(kind)-1];
-  const shoppingParent=shoppingLinked?.kind===priorKind?shoppingLinked.id:'';
+  const shoppingParent=shoppingLinked&&shoppingLinked.kind===priorKind?shoppingLinked.id:'';
   const linked = incoming && entity(incoming.entityId);
   const originalLink = incoming && !old ? inboxConversionLink(state, inboxId, kind) : {};
   const shoppingNotes=shoppingSource?
