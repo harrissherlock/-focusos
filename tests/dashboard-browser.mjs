@@ -805,6 +805,22 @@ try {
   assert.ok(await evaluate("document.body.textContent.includes('关联购物物品')"));
   assert.ok(await evaluate("document.body.textContent.includes('购物测试移动硬盘')"));
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"shopping\"]').click()");
+  // Shopping conversion follows inbox conversion, and keeps the shopping record linked to its task.
+  await evaluate("document.querySelector('[data-action=\\"shopping-new\\"]').click()");
+  await evaluate("(()=>{const f=document.querySelector('#edit-form');f.elements.title.value='待整理的购买事项';f.elements.category.value='生活/日用品';f.elements.quantity.value='3';f.elements.unit.value='包';f.elements.notes.value='周末采购';f.requestSubmit();})()");
+  const convertShoppingId=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).shoppingItems.find(x=>x.title==='待整理的购买事项')?.id"),'购物物品未保存');
+  await evaluate(`document.querySelector('[data-action="shopping-convert"][data-id="${convertShoppingId}"]').click()`);
+  assert.equal(await evaluate("document.querySelector('#editor-title').textContent"),'整理为规划事项');
+  await evaluate("document.querySelector('#edit-form select[name=\\"kind\\"]').value='week';document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("!!document.querySelector('#edit-form input[name=\\"shoppingId\\"]')"),'未打开购物事项编辑');
+  assert.equal(await evaluate("document.querySelector('#edit-form input[name=\\"title\\"]').value"),'待整理的购买事项');
+  assert.equal(await evaluate("document.querySelector('#edit-form input[name=\\"category\\"]').value"),'生活/日用品');
+  assert.ok(await evaluate("document.querySelector('#edit-form textarea[name=\\"notes\\"]').value.includes('3 包')"));
+  await evaluate("document.querySelector('#edit-form').requestSubmit()");
+  const createdShoppingTask=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).shoppingItems.find(x=>x.id==="+JSON.stringify(convertShoppingId)+")?.entityId"),'未建立购物关联');
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.id==="+JSON.stringify(createdShoppingTask)+")?.kind"),'week');
+  assert.ok(await evaluate("document.querySelector('[data-action=\\"detail\\"][data-id="+JSON.stringify(createdShoppingTask)+"]')!==null"));
+  assert.ok(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).shoppingItems.some(x=>x.id==="+JSON.stringify(convertShoppingId)+")"));
   console.log('Browser verification passed: undo/redo, experiments, templates, deadlines, multi-reminders, Obsidian exports, dashboard and project files.');
 
 
