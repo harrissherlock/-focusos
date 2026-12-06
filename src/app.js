@@ -273,24 +273,19 @@ function taskAccent(row) {
 function taskAccentStyle(row) {
   return ' style="--task-accent:'+taskAccent(row)+'"';
 }
+const taskViewIcons={
+  cards:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>',
+  rows:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h12M9 12h12M9 18h12M3 6h2M3 12h2M3 18h2"/></svg>'
+};
 function taskModeSwitch(kind, list = []) {
   const current=taskView(state.settings,kind);
-  if(kind==='day') {
-    const icons={
-      cards:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>',
-      rows:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h12M9 12h12M9 18h12M3 6h2M3 12h2M3 18h2"/></svg>'
-    };
-    return '<div class="daily-task-view-toolbar">'+
-      (bulkScope !== 'day' ? batchToggle('day',list) : '')+
-      '<div class="task-mode-switch" role="group" aria-label="每日任务展示方式">'+
-      [['cards','图块展示'],['rows','列表展示']].map(([id,name])=>
-        '<button type="button" data-action="task-view-mode" data-id="day|'+id+
-        '" aria-label="'+name+'" title="'+name+'" aria-pressed="'+(current===id)+'">'+icons[id]+'</button>').join('')+
-      '</div></div>';
-  }
-  return '<div class="task-mode-switch" role="group" aria-label="任务显示方式">'+
+  const batch=kind!=='global-board'&&bulkScope!==kind?batchToggle(kind,list):'';
+  return '<div class="daily-task-view-toolbar" data-view-toolbar="'+kind+'">'+batch+
+    '<div class="task-mode-switch" role="group" aria-label="'+(labels[kind]||'任务')+'展示方式">'+
     [['cards','图块展示'],['rows','列表展示']].map(([id,name])=>
-      button(name,'task-view-mode',kind+'|'+id,current===id?'pill':'text-button')).join('')+'</div>';
+      '<button type="button" data-action="task-view-mode" data-id="'+kind+'|'+id+
+      '" aria-label="'+name+'" title="'+name+'" aria-pressed="'+(current===id)+'">'+taskViewIcons[id]+'</button>').join('')+
+    '</div></div>';
 }
 function planTaskTotals(kind,rows,isBoard=false) {
   const counts=periodTaskSummary(rows,isBoard?row=>row.stage==='done':row=>row.status==='done');
@@ -709,7 +704,8 @@ function planPage(kind) {
   return toolbar(kind)+(kind==='day'?filters(kind)+savedViewsBar()+totals+planning+
     (!archiveView?taskModeSwitch(kind,list):'')+
     (bulkScope===kind||archiveView?bulkTools(list,kind):''):
-    planning+totals+taskModeSwitch(kind)+filters(kind)+savedViewsBar()+bulkTools(list,kind))+
+    planning+totals+filters(kind)+savedViewsBar()+taskModeSwitch(kind,list)+
+    (bulkScope===kind?bulkTools(list,kind):''))+
     view+emptyList;
 }
 function globalBoardPage(){
@@ -1031,7 +1027,7 @@ function simpleBulkTools(items, type) {
 }
 function backlogPage() {
   const roots = state.entities.filter(e => !e.archived && e.status === 'paused' && (!e.suspendedBy || e.suspendedBy === e.id || entity(e.suspendedBy)?.status !== 'paused'));
-  return `<div class="page-heading"><div><h2>待办库</h2><p>暂时不执行的事项。每日任务在下周提醒，每周事项在下月提醒。</p></div></div>${reviewBanner()}${taskModeSwitch('backlog')}${bulkTools(roots, 'backlog')}${roots.map(e => `<section class="panel backlog-record ${taskView(state.settings,'backlog')==='rows'?'backlog-list-row':''}" ${taskAccentStyle(e)}><div class="panel-head">${bulkScope === 'backlog' ? `<label class="inline-check"><input type="checkbox" data-bulk-id="${e.id}" aria-label="选择 ${esc(e.title)}" ${bulkSelected.has(e.id) ? 'checked' : ''}>选择</label>` : ''}<h2>${esc(e.title)}</h2><span class="badge">${labels[e.kind]}</span></div><p class="section-copy">${e.reviewAt <= dateKey() ? '现在可以重新安排' : '下次提醒：' + esc(e.reviewAt)} · ${descendants(state, e.id).filter(x => x.status === 'paused').length} 项下级事项已暂缓</p><div class="tool-actions">${button('重新安排', 'resume', e.id, 'pill')}${button('继续暂缓', 'defer', e.id)}${button('修改提醒日期', 'review-date', e.id)}${button('详情', 'detail', e.id)}${button('归档', 'archive', e.id)}</div></section>`).join('') || empty('待办库为空。可在事项详情中选择暂缓。')}`;
+  return `<div class="page-heading"><div><h2>待办库</h2><p>暂时不执行的事项。每日任务在下周提醒，每周事项在下月提醒。</p></div></div>${reviewBanner()}${taskModeSwitch('backlog', roots)}${bulkScope==='backlog'?bulkTools(roots,'backlog'):''}${roots.map(e => `<section class="panel backlog-record ${taskView(state.settings,'backlog')==='rows'?'backlog-list-row':''}" ${taskAccentStyle(e)}><div class="panel-head">${bulkScope === 'backlog' ? `<label class="inline-check"><input type="checkbox" data-bulk-id="${e.id}" aria-label="选择 ${esc(e.title)}" ${bulkSelected.has(e.id) ? 'checked' : ''}>选择</label>` : ''}<h2>${esc(e.title)}</h2><span class="badge">${labels[e.kind]}</span></div><p class="section-copy">${e.reviewAt <= dateKey() ? '现在可以重新安排' : '下次提醒：' + esc(e.reviewAt)} · ${descendants(state, e.id).filter(x => x.status === 'paused').length} 项下级事项已暂缓</p><div class="tool-actions">${button('重新安排', 'resume', e.id, 'pill')}${button('继续暂缓', 'defer', e.id)}${button('修改提醒日期', 'review-date', e.id)}${button('详情', 'detail', e.id)}${button('归档', 'archive', e.id)}</div></section>`).join('') || empty('待办库为空。可在事项详情中选择暂缓。')}`;
 }
 function eventRows(rows, selecting = false) {
   return rows.map(e => `<div class="event-row">${selecting
