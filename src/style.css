@@ -607,3 +607,5 @@ section[aria-label="任务动态"] .timeline small{font-size:11px;color:var(--mu
 .shopping-bulk-actions .inline-check{margin:0}
 .shopping-bulk-actions span{font-size:12px;color:var(--muted)}
 @media(max-width:620px){.shopping-stats{gap:7px}.shopping-stats button{padding:11px}.shopping-stats button[aria-pressed=true]{padding:10px}.shopping-stats button strong{font-size:20px}.shopping-category-section{padding:11px}.shopping-toolbar{justify-content:flex-start}}
+
+.category-editor-fields .category-custom-field[hidden]{display:none!important}
