@@ -758,12 +758,21 @@ try {
     assert.ok(await evaluate("document.querySelector('.task-list')===null"));
   }
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"project\"]').click()");
+  for(const kind of ['project','month','week','day']){
+    await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\""+kind+"\"]').click()");
+    assert.equal(await evaluate("document.querySelectorAll('[data-view-toolbar=\""+kind+"\"] .task-mode-switch button').length"),2);
+    assert.equal(await evaluate("document.querySelectorAll('[data-view-toolbar=\""+kind+"\"] svg').length"),2);
+    assert.equal(await evaluate("document.querySelector('[data-view-toolbar=\""+kind+"\"]').getBoundingClientRect().right <= document.querySelector('main').getBoundingClientRect().right + 2"),true);
+  }
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"project\"]').click()");
   await evaluate("document.querySelector('[data-action=\"task-view-mode\"][data-id=\"project|rows\"]').click()");
   assert.ok(await evaluate("document.querySelector('.task-list')!==null"));
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"global-board\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('[data-view-toolbar=\"global-board\"] svg').length"),2);
   await evaluate("document.querySelector('[data-action=\"task-view-mode\"][data-id=\"global-board|rows\"]').click()");
   assert.ok(await evaluate("document.querySelector('.task-list')!==null"));
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"backlog\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('[data-view-toolbar=\"backlog\"] svg').length"),2);
   await evaluate("document.querySelector('[data-action=\"task-view-mode\"][data-id=\"backlog|rows\"]').click()");
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.taskViews.backlog"),'rows');
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"settings\"]').click()");
@@ -795,6 +804,8 @@ try {
   assert.equal(await evaluate("document.querySelectorAll('.shopping-item').length"),0);
   await evaluate("document.querySelector('[data-action=\"shopping-status\"][data-id=\"done\"]').click()");
   assert.equal(await evaluate("document.querySelectorAll('.shopping-item').length"),1);
+  assert.equal(await evaluate("document.querySelectorAll('.shopping-layout-switch svg').length"),2);
+  assert.equal(await evaluate("document.querySelectorAll('.shopping-layout-switch button[aria-pressed]').length"),2);
   await evaluate("document.querySelector('[data-action=\"shopping-view\"][data-id=\"rows\"]').click()");
   assert.equal(await evaluate("document.querySelectorAll('.shopping-rows .shopping-item').length"),1);
   await evaluate("document.querySelector('[data-action=\"shopping-group-toggle\"]').click()");
