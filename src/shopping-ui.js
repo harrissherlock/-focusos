@@ -76,9 +76,9 @@ export function shoppingPageHtml(state,ui) {
     ${ui.taskId?'<div>关联事项：'+esc(state.entities.find(e=>e.id===ui.taskId)?.title||'')+' '+button('清除关联筛选','shopping-task-clear')+'</div>':''}</section>
     <div class="shopping-toolbar">${button(ui.bulk?'结束批量操作':'批量操作','shopping-bulk-toggle')}
       ${button(ui.grouped?'按类别分组 ✓':'按类别分组','shopping-group-toggle')}
-      <div class="shopping-layout-switch" role="group" aria-label="展示方式">
-        ${button('▦','shopping-view','cards',!rows?'shopping-active-view':'text-button')}
-        ${button('☷','shopping-view','rows',rows?'shopping-active-view':'text-button')}</div></div>
+      <div class="shopping-layout-switch" role="group" aria-label="购物清单展示方式">
+        <button type="button" data-action="shopping-view" data-id="cards" aria-label="图块展示" title="图块展示" aria-pressed="${!rows}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></button>
+        <button type="button" data-action="shopping-view" data-id="rows" aria-label="列表展示" title="列表展示" aria-pressed="${rows}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h12M9 12h12M9 18h12M3 6h2M3 12h2M3 18h2"/></svg></button></div></div>
     ${ui.bulk?`<div class="panel shopping-bulk-actions"><label class="inline-check">
       <input type="checkbox" data-shopping-select-all ${visible.length&&visible.every(x=>ui.selected.has(x.id))?'checked':''}>全选当前结果</label>
       <span>已选择 ${visible.filter(x=>ui.selected.has(x.id)).length} 项</span>
