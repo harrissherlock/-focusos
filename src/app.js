@@ -352,17 +352,18 @@ function toolbar(kind) {
 
 function categoryEditorFields(category = '') {
   const categories = categoryPaths(state).filter(path => path !== unclassifiedCategory);
-  const selected = categories.includes(category) ? category : '';
+  const custom=Boolean(category&&!categories.includes(category));
   return `<div class="category-editor-fields">
-    <label>选择已有分类
-      <select data-category-picker aria-label="选择已有分类">
-        ${option('', '请选择已有分类', selected)}
-        ${categories.map(path => option(path, path.replaceAll('/', ' / '), selected)).join('')}
+    <label>分类
+      <select data-category-picker aria-label="分类">
+        ${option('', '请选择分类（可留空）', !custom?category:'')}
+        ${categories.map(path => option(path, path.replaceAll('/', ' / '), !custom?category:'')).join('')}
+        ${option('__custom__', '＋ 新建分类', custom?'__custom__':'')}
       </select>
     </label>
-    <label>分类（也可以输入新分类）
-      <input name="category" maxlength="120" value="${esc(category)}" placeholder="例如：科研/论文研究" aria-label="分类名称">
-      <small>选择上方分类会自动填写；也可输入新分类或下级分类。留空时继承关联项目或上级任务的分类；输入“未分类”可取消继承。</small>
+    <label class="category-custom-field" ${custom?'':'hidden'}>新分类名称
+      <input name="category" maxlength="120" value="${esc(category)}" placeholder="例如：科研/论文研究" aria-label="新分类名称">
+      <small>可以用 / 创建下级分类；填写“未分类”可以取消分类继承。</small>
     </label>
   </div>`;
 }
@@ -3147,9 +3148,13 @@ form.addEventListener('change', event => {
   const input = event.target;
   if(input.matches('[data-category-picker]')){
     const categoryInput=form.elements.category;
+    const customField=form.querySelector('.category-custom-field');
+    const custom=input.value==='__custom__';
+    if(customField)customField.hidden=!custom;
     if(categoryInput){
-      categoryInput.value=input.value;
+      categoryInput.value=custom?'':input.value;
       categoryInput.dispatchEvent(new Event('input',{bubbles:true}));
+      if(custom)categoryInput.focus();
     }
     return;
   }
