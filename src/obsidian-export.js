@@ -56,7 +56,8 @@ function entityLines(state,kind,subset=state.entities,compact=false) {
       const checkbox=row.status==='done'?'x':' ';
       const details=metadata(row,kind,state)+(row.archived?' · 已归档':'');
       return ['- ['+checkbox+'] '+md(row.title)+
-        (compact?'':' '+details)+ ' <!-- focusos-id:'+row.id+' -->',
+        (compact?'':' '+details+' <!-- focusos-id:'+row.id+' -->'),
+        ...(compact?['  <!-- focusos-id:'+row.id+' -->']:[]),
         ...(compact&&details.trim()?['  <!-- focusos-info:'+details.replaceAll('--','—')+' -->']:[]),
         ...(row.notes?[note(row.notes)]:[]),
         ...progressLines(row),
