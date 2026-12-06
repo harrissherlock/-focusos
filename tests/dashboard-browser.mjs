@@ -66,7 +66,7 @@ try {
   }
   async function evaluate(expression){
     const result=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
-    if(result.exceptionDetails)throw Error(result.exceptionDetails.text);
+    if(result.exceptionDetails)throw Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
     return result.result.value;
   }
   async function clickAt(selector){
