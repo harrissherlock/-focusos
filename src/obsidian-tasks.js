@@ -99,7 +99,7 @@ export function parseMonthlyTasks(body, note) {
       if (heading === false) warnings.push(`${note.path} 第 ${index + 1} 行的日期无效`);
       continue;
     }
-    if (!trimmed || !previous) continue;
+    if (!trimmed || !previous || /^<!-- focusos-(?:id|info):/.test(trimmed)) continue;
     const reference = /^[-*+]?\s*(?:!?\[\[|!?\[[^\]]+\]\(|<?https?:\/\/)/i.test(trimmed);
     const indent = line.length - line.trimStart().length;
     if (reference || indent > previous.indent && !/^[-*+]\s+/.test(trimmed)) {
