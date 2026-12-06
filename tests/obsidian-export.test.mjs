@@ -61,6 +61,43 @@ test('Obsidian export keeps projects and boards separate and groups planning tas
   assert.match(documents.get('2026-12.md'),/十二月每日任务/);
   assert.doesNotMatch(documents.get('2026-12.md'),/模型训练/);
 });
+test('monthly export groups daily checkboxes under chronological weekday headings',()=>{
+  const state=emptyState();
+  upsert(state,{id:'first',kind:'day',title:'继续修改论文',period:'2025-11-01',status:'active'},'2025-11-01');
+  upsert(state,{id:'second',kind:'day',title:'回到学校',period:'2025-11-03',status:'done',completedAt:'2025-11-03'},'2025-11-03');
+  upsert(state,{id:'third',kind:'day',title:'整理资料',period:'2025-11-01',status:'done',completedAt:'2025-11-01'},'2025-11-01');
+  const doc=obsidianTaskDocuments(state).get('2025-11.md');
+  assert.match(doc,/^# 2025-11\n/m);
+  assert.match(doc,/### • 周六（1\/11）\n\n- \[ \] 继续修改论文/);
+  assert.match(doc,/### • 周一（3\/11）\n\n- \[x\] 回到学校/);
+  assert.ok(doc.indexOf('### • 周六')<doc.indexOf('### • 周一'));
+  assert.match(doc,/^- \[x\] 整理资料/m);
+  assert.doesNotMatch(doc,/^- \[[ x]\] .+ · 优先级:/m);
+  assert.match(doc,/<!-- focusos-id:first -->/);
+});
+test('manual Obsidian changes can be backed up only with explicit confirmation',async()=>{
+  const vault=new MockDirectory(),config=obsidianSyncSettings(),state=sample();
+  await writeObsidianTasks(vault,config,state);
+  const folder=await(await vault.getDirectoryHandle('FocusOS')).getDirectoryHandle('Tasks');
+  const modified=await folder.getFileHandle('2026-11.md');
+  modified.data+='\n用户在 Obsidian 中增加的内容';
+  const original=modified.data;
+  let error;
+  try{await writeObsidianTasks(vault,config,state);}
+  catch(e){error=e;}
+  assert.equal(error?.code,'OBSIDIAN_SYNC_CONFLICT');
+  assert.deepEqual(error.files,['2026-11.md']);
+  assert.equal(modified.data,original);
+  const result=await writeObsidianTasks(vault,config,state,{backupConflicts:true});
+  assert.equal(result.backups,1);
+  assert.doesNotMatch(modified.data,/用户在 Obsidian 中增加的内容/);
+  const backups=await folder.getDirectoryHandle('FocusOS同步备份');
+  assert.equal(backups.files.size,1);
+  assert.equal([...backups.files.values()][0].data,original);
+  const next=await writeObsidianTasks(vault,config,state);
+  assert.equal(next.changed,0);
+  assert.equal(next.backups,0);
+});
 test('Obsidian automatic export defaults on and path/cadence are configurable',()=>{
   assert.deepEqual(obsidianSyncSettings(),{
     enabled:true,intervalMinutes:15,relativePath:'FocusOS/Tasks',lastAt:'',vaultName:''
@@ -75,7 +112,7 @@ test('writes only dedicated generated files, skips unchanged files, and refuses 
   const state=sample();
   const config=obsidianSyncSettings();
   const first=await writeObsidianTasks(vault,config,state);
-  assert.deepEqual(first,{path:'FocusOS/Tasks',files:3,changed:3,removed:0});
+  assert.deepEqual(first,{path:'FocusOS/Tasks',files:3,changed:3,removed:0,backups:0});
   const output=await(await vault.getDirectoryHandle('FocusOS')).getDirectoryHandle('Tasks');
   assert.equal(output.files.size,3);
   const contents=(await(await output.getFileHandle('2026-11.md')).getFile()).text();
