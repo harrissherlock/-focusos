@@ -609,3 +609,26 @@ section[aria-label="任务动态"] .timeline small{font-size:11px;color:var(--mu
 @media(max-width:620px){.shopping-stats{gap:7px}.shopping-stats button{padding:11px}.shopping-stats button[aria-pressed=true]{padding:10px}.shopping-stats button strong{font-size:20px}.shopping-category-section{padding:11px}.shopping-toolbar{justify-content:flex-start}}
 
 .category-editor-fields .category-custom-field[hidden]{display:none!important}
+
+/* Shared compact view controls across task, board and shopping pages. */
+.daily-task-view-toolbar,.shopping-toolbar{display:flex;justify-content:flex-end;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px}
+.daily-task-view-toolbar .bulk-entry{margin:0}
+.daily-task-view-toolbar .task-mode-switch,.shopping-toolbar .shopping-layout-switch{
+  display:inline-flex;align-items:center;gap:3px;margin:0;padding:3px;
+  background:var(--paper);border:1px solid var(--line);border-radius:9px;
+}
+.daily-task-view-toolbar .task-mode-switch button,.shopping-toolbar .shopping-layout-switch button{
+  display:grid;place-items:center;width:34px;height:32px;min-width:34px;min-height:32px;
+  padding:6px;border:0;border-radius:6px;background:transparent;color:var(--muted);
+  cursor:pointer;box-shadow:none;
+}
+.daily-task-view-toolbar .task-mode-switch button[aria-pressed="true"],.shopping-toolbar .shopping-layout-switch button[aria-pressed="true"]{
+  background:var(--accent);color:#fff;
+}
+.daily-task-view-toolbar .task-mode-switch button:focus-visible,.shopping-toolbar .shopping-layout-switch button:focus-visible{
+  outline:2px solid var(--accent);outline-offset:2px;
+}
+.daily-task-view-toolbar .task-mode-switch svg,.shopping-toolbar .shopping-layout-switch svg{
+  width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;
+  stroke-linecap:round;stroke-linejoin:round;
+}
