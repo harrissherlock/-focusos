@@ -52,6 +52,7 @@ export function shoppingPageHtml(state,ui) {
             ${item.url?'<a href="'+esc(item.url)+'" target="_blank" rel="noopener noreferrer">商品链接</a>':''}
           </div>
         </div><div class="shopping-item-actions"><span class="badge">${item.done?'已购买':'待购买'}</span>
+        ${related?button('查看关联任务','detail',related.id):button('整理为事项','shopping-convert',item.id)}
         ${button('编辑','shopping-edit',item.id)}${button('删除','shopping-delete',item.id,'text-button danger-button')}</div>
       </article>`;
     }).join('')+'</div>';
