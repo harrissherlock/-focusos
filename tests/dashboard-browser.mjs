@@ -260,6 +260,11 @@ try {
   assert.equal(await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value"),'尝试新的实验');
   assert.equal(await evaluate("document.querySelector('#edit-form select[name=\\\"projectId\\\"]').value"),projectId);
   assert.equal(await evaluate("document.querySelectorAll('#edit-form [data-category-picker]').length"),1);
+  assert.equal(await evaluate("document.querySelectorAll('#edit-form .category-custom-field:not([hidden])').length"),0);
+  await evaluate("(()=>{const picker=document.querySelector('#edit-form [data-category-picker]');picker.value='__custom__';picker.dispatchEvent(new Event('change',{bubbles:true}));})()");
+  assert.equal(await evaluate("document.querySelectorAll('#edit-form .category-custom-field:not([hidden])').length"),1);
+  await evaluate("(()=>{const picker=document.querySelector('#edit-form [data-category-picker]');picker.value='科研';picker.dispatchEvent(new Event('change',{bubbles:true}));})()");
+  assert.equal(await evaluate("document.querySelectorAll('#edit-form .category-custom-field:not([hidden])').length"),0);
   assert.equal(await evaluate("Array.from(document.querySelector('#edit-form [data-category-picker]').options).some(opt=>opt.value==='科研')"),true);
   await evaluate("(()=>{const select=document.querySelector('#edit-form [data-category-picker]');select.value='科研';select.dispatchEvent(new Event('change',{bubbles:true}));})()");
   assert.equal(await evaluate("document.querySelector('#edit-form input[name=' + JSON.stringify('category') + ']').value"),'科研');
