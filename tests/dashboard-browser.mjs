@@ -806,6 +806,7 @@ try {
   assert.ok(await evaluate("document.body.textContent.includes('购物测试移动硬盘')"));
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"shopping\"]').click()");
   // Shopping conversion follows inbox conversion, and keeps the shopping record linked to its task.
+  await evaluate("document.querySelector('[data-action=\"shopping-status\"][data-id=\"all\"]').click()");
   await evaluate("document.querySelector('[data-action=\"shopping-new\"]').click()");
   await evaluate("(()=>{const f=document.querySelector('#edit-form');f.elements.title.value='待整理的购买事项';f.elements.category.value='生活/日用品';f.elements.quantity.value='3';f.elements.unit.value='包';f.elements.notes.value='周末采购';f.requestSubmit();})()");
   const convertShoppingId=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).shoppingItems.find(x=>x.title==='待整理的购买事项')?.id"),'购物物品未保存');
