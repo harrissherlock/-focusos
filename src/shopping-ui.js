@@ -14,10 +14,13 @@ export function shoppingFormHtml(state,item={}) {
   const paths=categoryPaths(state).filter(x=>x!=='未分类');
   const linked=state.entities.filter(e=>!e.archived||e.id===item.entityId);
   return `<label>物品名称<input type="text" name="title" maxlength="200" required value="${esc(item.title||'')}"></label>
-    <div class="category-editor-fields"><label>选择已有分类<select data-category-picker>
-      ${option('','请选择已有分类',item.category||'')}
-      ${paths.map(path=>option(path,path.replaceAll('/',' / '),item.category||'')).join('')}</select></label>
-      <label>分类（可以输入新分类）<input name="category" maxlength="120" value="${esc(item.category||'')}" placeholder="例如：科研/实验材料"></label></div>
+    <div class="category-editor-fields"><label>分类<select data-category-picker aria-label="分类">
+      ${option('','请选择分类（可留空）',!item.category||paths.includes(item.category)?item.category||'':'')}
+      ${paths.map(path=>option(path,path.replaceAll('/',' / '),item.category||'')).join('')}
+      ${option('__custom__','＋ 新建分类',item.category&&!paths.includes(item.category)?'__custom__':'')}</select></label>
+      <label class="category-custom-field" ${item.category&&!paths.includes(item.category)?'':'hidden'}>新分类名称
+        <input name="category" maxlength="120" value="${esc(item.category||'')}" placeholder="例如：科研/实验材料">
+      </label></div>
     <div class="form-row"><label>数量<input type="number" name="quantity" min="0.001" max="10000000" step="0.001" value="${esc(item.quantity??1)}" required></label>
       <label>单位<input type="text" name="unit" list="shopping-units" maxlength="30" value="${esc(item.unit||'个')}" required>
       <datalist id="shopping-units">${['个','件','包','盒','瓶','袋','条','本','克','千克'].map(x=>'<option value="'+x+'"></option>').join('')}</datalist></label></div>
