@@ -805,6 +805,18 @@ try {
   assert.ok(await evaluate("document.body.textContent.includes('关联购物物品')"));
   assert.ok(await evaluate("document.body.textContent.includes('购物测试移动硬盘')"));
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"shopping\"]').click()");
+  // Calendar can create a daily task directly on the selected date.
+  await evaluate("document.querySelector('[data-action=\\\"nav\\\"][data-id=\\\"calendar\\\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('[data-action=\\\"calendar-task-new\\\"]').length"),1);
+  assert.equal(await evaluate("document.querySelectorAll('[data-action=\\\"event-new\\\"]').length"),1);
+  const calendarTarget='2026-12-16';
+  await evaluate("document.querySelector('[data-action=\\\"calendar-day\\\"][data-id=\\\"2026-12-16\\\"]').click()");
+  assert.equal(await evaluate("document.querySelector('[data-action=\\\"calendar-day\\\"][data-id=\\\"2026-12-16\\\"]').getAttribute('aria-pressed')"),'true');
+  await evaluate("document.querySelector('[data-action=\\\"calendar-task-new\\\"]').click()");
+  assert.equal(await evaluate("document.querySelector('#edit-form input[name=\\\"period\\\"]').value"),calendarTarget);
+  await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='日历直接创建任务';document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.some(e=>e.title==='日历直接创建任务'&&e.kind==='day'&&e.period==='2026-12-16')"),'日历任务未保存到指定日期');
+  assert.equal(await evaluate("document.querySelector('[data-action=\\\"calendar-day\\\"][data-id=\\\"2026-12-16\\\"]').textContent.includes('0/1')"),true);
   // Shopping conversion follows inbox conversion, and keeps the shopping record linked to its task.
   await evaluate("document.querySelector('[data-action=\"shopping-status\"][data-id=\"all\"]').click()");
   await evaluate("document.querySelector('[data-action=\"shopping-new\"]').click()");
