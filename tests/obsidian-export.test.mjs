@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { emptyState, upsert, saveTaskStep, saveBoardTask } from '../src/domain.js';
 import { obsidianTaskDocuments, obsidianSyncSettings, writeObsidianTasks } from '../src/obsidian-export.js';
 import { saveTaskProgress } from '../src/task-progress.js';
+import { monthlyNote, parseMonthlyTasks } from '../src/obsidian-tasks.js';
 
 class MockFile {
   constructor(name) { this.kind='file'; this.name=name; this.data=''; }
@@ -74,6 +75,13 @@ test('monthly export groups daily checkboxes under chronological weekday heading
   assert.match(doc,/^- \[x\] 整理资料/m);
   assert.doesNotMatch(doc,/^- \[[ x]\] .+ · 优先级:/m);
   assert.match(doc,/<!-- focusos-id:first -->/);
+  const imported=parseMonthlyTasks(doc,monthlyNote('2025-11.md'));
+  assert.deepEqual(imported.tasks.map(row=>[row.title,row.start,row.done]),[
+    ['继续修改论文','2025-11-01',false],['整理资料','2025-11-01',true],
+    ['回到学校','2025-11-03',true]
+  ]);
+  assert.ok(imported.tasks.every(row=>!row.notes.includes('focusos-id')));
+
 });
 test('manual Obsidian changes can be backed up only with explicit confirmation',async()=>{
   const vault=new MockDirectory(),config=obsidianSyncSettings(),state=sample();
