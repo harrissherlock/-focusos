@@ -818,6 +818,7 @@ try {
   await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.some(e=>e.title==='日历直接创建任务'&&e.kind==='day'&&e.period==='2026-12-16')"),'日历任务未保存到指定日期');
   assert.equal(await evaluate("document.querySelector('[data-action=\\\"calendar-day\\\"][data-id=\\\"2026-12-16\\\"]').textContent.includes('0/1')"),true);
   // Shopping conversion follows inbox conversion, and keeps the shopping record linked to its task.
+  await evaluate("document.querySelector('[data-action=\\\"nav\\\"][data-id=\\\"shopping\\\"]').click()");
   await evaluate("document.querySelector('[data-action=\"shopping-status\"][data-id=\"all\"]').click()");
   await evaluate("document.querySelector('[data-action=\"shopping-new\"]').click()");
   await evaluate("(()=>{const f=document.querySelector('#edit-form');f.elements.title.value='待整理的购买事项';f.elements.category.value='生活/日用品';f.elements.quantity.value='3';f.elements.unit.value='包';f.elements.notes.value='周末采购';f.requestSubmit();})()");
