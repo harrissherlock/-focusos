@@ -680,3 +680,11 @@ section[aria-label="任务动态"] .timeline small{font-size:11px;color:var(--mu
 .shopping-item-actions button{
   white-space:nowrap;
 }
+
+.task-progress-history{margin-top:20px;padding-top:15px;border-top:1px solid var(--line)}
+.task-progress-history-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px}
+.task-progress-history-heading h3{margin:0;font-size:15px}
+.task-progress-history .progress-history-list{max-height:320px;overflow-y:auto;padding-right:6px}
+.task-progress-history .timeline{margin:10px 0;padding-bottom:10px}
+.task-progress-history .timeline p{white-space:pre-wrap;overflow-wrap:anywhere}
+.task-progress-history .empty{padding:14px 0}
