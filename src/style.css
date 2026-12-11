@@ -632,3 +632,51 @@ section[aria-label="任务动态"] .timeline small{font-size:11px;color:var(--mu
   width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;
   stroke-linecap:round;stroke-linejoin:round;
 }
+
+/* Shopping cards keep item information above actions, with readable horizontal text. */
+.shopping-item{
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  align-content:start;
+  justify-content:stretch;
+  gap:12px;
+}
+.shopping-item-main{
+  display:flex;
+  width:100%;
+  min-width:0;
+  flex:none;
+}
+.shopping-item-text{
+  display:flex;
+  flex-direction:column;
+  flex:1 1 auto;
+  min-width:0;
+  width:100%;
+  align-items:flex-start;
+}
+.shopping-title{
+  display:block;
+  width:100%;
+  max-width:100%;
+  min-width:0;
+  white-space:normal;
+  word-break:normal;
+  overflow-wrap:anywhere;
+  line-height:1.5;
+}
+.shopping-item-text small,.shopping-item-text p,.shopping-item-text a{
+  width:100%;
+  max-width:100%;
+  word-break:normal;
+}
+.shopping-item-actions{
+  width:100%;
+  min-width:0;
+  justify-content:flex-start;
+  align-items:center;
+  gap:6px;
+}
+.shopping-item-actions button{
+  white-space:nowrap;
+}
