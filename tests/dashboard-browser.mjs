@@ -798,6 +798,9 @@ try {
   assert.equal(await evaluate("document.querySelectorAll('.shopping-category-section').length"),1);
   assert.ok(await evaluate("document.querySelector('[data-shopping-category=\"科研\"]')!==null"));
   assert.equal(await evaluate("document.querySelector('.shopping-item').getAttribute('style').includes('--shopping-color')"),true);
+  assert.ok(await evaluate("document.querySelector('.shopping-item-text').getBoundingClientRect().width >= 130"),'图块内物品文字区域过窄');
+  assert.ok(await evaluate("(()=>{const card=document.querySelector('.shopping-item'),text=card.querySelector('.shopping-item-text'),actions=card.querySelector('.shopping-item-actions');return text.getBoundingClientRect().bottom <= actions.getBoundingClientRect().top+2})()"),'图块操作按钮占据了文字位置');
+  assert.ok(await evaluate("(()=>{const title=document.querySelector('.shopping-title');const r=title.getBoundingClientRect();return r.width>=130&&r.height<60})()"),'购物物品名称发生异常纵向换行');
   await evaluate(`document.querySelector('[data-shopping-done="${shoppingId}"]').click()`);
   assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).shoppingItems.find(x=>x.id==='${shoppingId}').done`),true);
   await evaluate("document.querySelector('[data-action=\"shopping-status\"][data-id=\"open\"]').click()");
@@ -808,6 +811,7 @@ try {
   assert.equal(await evaluate("document.querySelectorAll('.shopping-layout-switch button[aria-pressed]').length"),2);
   await evaluate("document.querySelector('[data-action=\"shopping-view\"][data-id=\"rows\"]').click()");
   assert.equal(await evaluate("document.querySelectorAll('.shopping-rows .shopping-item').length"),1);
+  assert.ok(await evaluate("document.querySelector('.shopping-rows .shopping-title').getBoundingClientRect().width>=130"),'列表展示文字区域过窄');
   await evaluate("document.querySelector('[data-action=\"shopping-group-toggle\"]').click()");
   assert.equal(await evaluate("document.querySelectorAll('.shopping-category-section').length"),0);
   await evaluate("document.querySelector('[data-action=\"shopping-group-toggle\"]').click()");
