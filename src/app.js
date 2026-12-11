@@ -436,7 +436,12 @@ function taskProgressForm(encoded,entryId='') {
     <label>任务整体进度（可选，留空则不显示进度）
       <input type="number" name="percent" min="0" max="100" step="0.1" value="${esc(value)}" placeholder="不填写百分比">
     </label>
-    <p class="section-copy">保存进展不会更改任务的完成状态，未完成任务仍按原有规则顺延。</p>`,
+    <p class="section-copy">保存进展不会更改任务的完成状态，未完成任务仍按原有规则顺延。</p>
+    <section class="task-progress-history" aria-label="此前记录的任务进展">
+      <div class="task-progress-history-heading"><h3>进展记录（${(row.progressEntries||[]).length}）</h3>
+      ${entry?button('＋ 新增进展','progress-new',[kind,ownerId,stepId].join('|')):''}</div>
+      <div class="progress-history-list">${datedProgressRows(row,kind,ownerId,stepId)}</div>
+    </section>`,
     'task-progress',[kind,ownerId,stepId,entryId].join('|'),'保存进展');
 }
 function card(e, selecting = false) {
@@ -3095,12 +3100,16 @@ form.addEventListener('click', event => {
     });
     return;
   }
-  if(mode==='progress-history'&&action==='progress-edit'){
+  if(['task-progress','progress-history'].includes(mode)&&action==='progress-new'){
+    taskProgressForm(event.target.closest('[data-action]').dataset.id);
+    return;
+  }
+  if(['task-progress','progress-history'].includes(mode)&&action==='progress-edit'){
     const [kind,ownerId,stepId,entryId]=event.target.closest('[data-action]').dataset.id.split('|');
     taskProgressForm([kind,ownerId,stepId].join('|'),entryId);
     return;
   }
-  if(mode==='progress-history'&&action==='progress-delete'){
+  if(['task-progress','progress-history'].includes(mode)&&action==='progress-delete'){
     const [kind,ownerId,stepId,entryId]=event.target.closest('[data-action]').dataset.id.split('|');
     confirm('删除进展记录','确定删除这条任务进展记录吗？',()=>{
       if(!save(deleteTaskProgress(state,kind,ownerId,stepId,entryId)))throw Error(storageError);
