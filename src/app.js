@@ -427,6 +427,8 @@ function taskProgressForm(encoded,entryId='') {
   const row=kind==='step'?owner?.steps?.find(x=>x.id===stepId):owner;
   if(!row)throw Error('任务不存在。');
   const entry=(row.progressEntries||[]).find(x=>x.id===entryId);
+  const earlierLogs=kind==='entity'?(state.logs||[]).filter(log=>log.entityId===ownerId&&log.type==='manual')
+    .slice().sort((a,b)=>b.at.localeCompare(a.at)):[];
   const value=entry?(entry.percent??''):(manualTaskProgress(row)??'');
   openForm(entry?'编辑任务进展':'记录任务进展',
     `<p class="section-copy">${esc(row.title)} · 可仅填写文字进展，百分比完全由你手动设置。</p>
@@ -438,9 +440,14 @@ function taskProgressForm(encoded,entryId='') {
     </label>
     <p class="section-copy">保存进展不会更改任务的完成状态，未完成任务仍按原有规则顺延。</p>
     <section class="task-progress-history" aria-label="此前记录的任务进展">
-      <div class="task-progress-history-heading"><h3>进展记录（${(row.progressEntries||[]).length}）</h3>
+      <div class="task-progress-history-heading"><h3>进展记录（${(row.progressEntries||[]).length+earlierLogs.length}）</h3>
       ${entry?button('＋ 新增进展','progress-new',[kind,ownerId,stepId].join('|')):''}</div>
-      <div class="progress-history-list">${datedProgressRows(row,kind,ownerId,stepId)}</div>
+      <div class="progress-history-list">
+        ${(row.progressEntries||[]).length?datedProgressRows(row,kind,ownerId,stepId):''}
+        ${earlierLogs.map(log=>`<div class="timeline"><small>${esc(new Date(log.at).toLocaleString('zh-CN'))} · 历史工作记录</small>
+          <p class="long-text">${esc(log.text)}</p></div>`).join('')}
+        ${!(row.progressEntries||[]).length&&!earlierLogs.length?empty('尚未记录进展。'):''}
+      </div>
     </section>`,
     'task-progress',[kind,ownerId,stepId,entryId].join('|'),'保存进展');
 }
