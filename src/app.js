@@ -3622,6 +3622,14 @@ function visibleSelection(field, checked = false) {
 
 app.addEventListener('input', event => {
   const input = event.target;
+  if(page==='insights'&&input.id==='insight-search'){
+    const position=input.selectionStart;
+    insightFilters.search=input.value;
+    render();
+    const target=app.querySelector('#insight-search');
+    target?.focus();target?.setSelectionRange(position,position);
+    return;
+  }
   if(page==='shopping'&&input.id==='shopping-search'){
     const pos=input.selectionStart;
     shoppingSearch=input.value;render();
@@ -3636,6 +3644,11 @@ app.addEventListener('input', event => {
 
 app.addEventListener('change', async event => {
   const el = event.target;
+  if(page==='insights'&&['insight-category','insight-source','insight-from','insight-to'].includes(el.id)){
+    insightFilters[{'insight-category':'category','insight-source':'source','insight-from':'from','insight-to':'to'}[el.id]]=el.value;
+    render();
+    return;
+  }
   if(el.dataset.done||el.dataset.step||el.dataset.milestone||el.dataset.dailyStage||
      el.dataset.dashboardWidth||el.dataset.dashboardHeight)
     beginHistory('更新任务或模块状态');
