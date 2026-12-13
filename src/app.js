@@ -2219,7 +2219,7 @@ function editEntity(kind, id = '', parentId = '', inboxId = '', projectIdOverrid
   const shoppingNotes=shoppingSource?
     [shoppingSource.notes,shoppingSource.quantity+' '+shoppingSource.unit,
       shoppingSource.url?'商品链接：'+shoppingSource.url:''].filter(Boolean).join('\n'):'';
-  const item = old || { kind, title: incoming?.title || shoppingSource?.title || insightSource?.title || '', parentId: originalLink.parentId || shoppingParent || (insightParent?.kind===kinds[kinds.indexOf(kind)-1]?insightParent.id:'') || parentId,
+  const item = old || { kind, title: incoming?.title || shoppingSource?.title || insightSource?.title || '', parentId: originalLink.parentId || shoppingParent || (insightParent&&insightParent.kind===kinds[kinds.indexOf(kind)-1]?insightParent.id:'') || parentId,
     projectId: projectIdOverride || originalLink.projectId || (kind!=='project'?shoppingProject?.id||insightProject?.id||'':''),
     projectStepId: projectStepIdOverride || '', sourceEntityId: originalLink.sourceEntityId || '',
     sourceStepId: originalLink.sourceStepId || '', notes: incoming?.notes || shoppingNotes || insightSource?.body || '',
