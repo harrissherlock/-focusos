@@ -83,3 +83,50 @@ export function progressSummary(state,start,end) {
   const distinct=new Set(records.map(r=>r.ownerKind+':'+r.ownerId+':'+(r.stepId||'')));
   return {records,taskCount:distinct.size};
 }
+
+/**
+ * Resolve all tasks contributing to an item's progress, including tasks linked
+ * directly to a project, descendants of intermediate plans and board cards.
+ * Records retain their original owners so edits never duplicate stored progress.
+ */
+export function relatedProgressScope(state, rootId) {
+  const entities=state.entities||[],root=entities.find(row=>row.id===rootId);
+  if(!root)return {root:null,entities:[],tasks:[],boards:[],counts:{total:0,done:0,open:0},latest:[]};
+  const byId=new Map(entities.map(row=>[row.id,row]));
+  const ownerProject=row=>{
+    const visited=new Set();
+    while(row&&!visited.has(row.id)){
+      if(row.kind==='project')return row.id;
+      visited.add(row.id);
+      if(row.projectId)return byId.get(row.projectId)?.kind==='project'?row.projectId:null;
+      row=byId.get(row.parentId);
+    }
+    return null;
+  };
+  const underParent=row=>{
+    const visited=new Set();
+    while(row?.parentId&&!visited.has(row.id)){
+      visited.add(row.id);
+      if(row.parentId===rootId)return true;
+      row=byId.get(row.parentId);
+    }
+    return false;
+  };
+  const contributing=entities.filter(row=>row.id===rootId||
+    (root.kind==='project'?row.kind!=='project'&&ownerProject(row)===rootId:underParent(row)));
+  const owned=new Set(contributing.map(row=>row.id));
+  const tasks=contributing.filter(row=>row.id!==rootId);
+  const boards=(state.boardTasks||[]).filter(board=>owned.has(board.dailyTaskId)||
+    root.kind==='project'&&board.projectId===rootId);
+  const completed=tasks.filter(row=>row.status==='done').length;
+  const latest=tasks.map(row=>{
+    const records=[...(row.progressEntries||[]),...(row.steps||[]).flatMap(step=>step.progressEntries||[])];
+    const manualLogs=(state.logs||[]).filter(log=>log.entityId===row.id&&log.type==='manual');
+    const lastRecord=records.slice().sort((a,b)=>b.date.localeCompare(a.date))[0];
+    const lastLog=manualLogs.slice().sort((a,b)=>b.at.localeCompare(a.at))[0];
+    return {row,latestRecord:lastRecord||null,latestLog:lastLog||null};
+  });
+  return {root,entities:contributing,tasks,boards,
+    counts:{total:tasks.length,done:completed,open:tasks.length-completed},
+    latest};
+}
