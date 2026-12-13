@@ -1026,7 +1026,7 @@ function activityPanel(item) {
   }
   for(const board of boards)addProgress(board,'board',board.id,'','看板：'+board.title);
   for(const logRecord of state.logs.filter(logRecord=>relatedIds.has(logRecord.entityId))) {
-    all.push({type:'operation',at:logRecord.at,html:`
+    all.push({type:logRecord.type==='manual'?'progress':'operation',at:logRecord.at,html:`
       <div class="timeline"><small>${esc(new Date(logRecord.at).toLocaleString('zh-CN'))}
         · ${esc(entity(logRecord.entityId)?.title||item.title)}</small>
         <p class="long-text">${esc(logRecord.text)}</p>
@@ -1047,6 +1047,17 @@ function activityPanel(item) {
       <div class="history-row"><small>${esc(date)} · ${esc(owner.title)}</small>
         <span>${esc(names[h.action]||h.action)}
           ${esc(h.from||'')}${h.to?' → '+esc(h.to):''}</span></div>`});
+  }
+  for(const relatedTask of scope.tasks) {
+    if(relatedTask.status!=='done')continue;
+    const completed=relatedTask.completedAt||relatedTask.period;
+    if(!completed)continue;
+    all.push({type:'progress',at:completed+'T12:00:00',html:`
+      <div class="timeline" data-linked-completion="${esc(relatedTask.id)}">
+        <small>${esc(completed)} · ${esc(labels[relatedTask.kind])} · 任务完成</small>
+        <p class="long-text">${esc(relatedTask.title)}</p>
+        <div class="tool-actions">${button('查看任务','detail',relatedTask.id)}</div>
+      </div>`});
   }
   all.sort((a,b)=>b.at.localeCompare(a.at));
   const selected=all.filter(record=>activityFilter==='all'||record.type===activityFilter);
