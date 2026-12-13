@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {emptyState,upsert,saveTaskStep,saveBoardTask,rollForward,validateState} from '../src/domain.js';
-import {manualTaskProgress,saveTaskProgress,deleteTaskProgress,progressSummary} from '../src/task-progress.js';
+import {manualTaskProgress,saveTaskProgress,deleteTaskProgress,progressSummary,relatedProgressScope} from '../src/task-progress.js';
 const sample=()=>{
   let state=emptyState();
   upsert(state,{id:'p',kind:'project',title:'研究项目'});
@@ -74,4 +74,57 @@ test('clearing a manually entered percentage hides it without removing dated not
   s=saveTaskProgress(s,'entity','day','',fields('2026-12-01',''));
   assert.equal(manualTaskProgress(s.entities.find(x=>x.id==='day')),null);
   assert.equal(s.entities.find(x=>x.id==='day').progressEntries.length,3);
+});
+
+test('linked progress follows nested parents, project references and boards',()=>{
+  let s=emptyState();
+  upsert(s,{id:'projA',kind:'project',title:'项目 A'});
+  upsert(s,{id:'projB',kind:'project',title:'项目 B'});
+  upsert(s,{id:'monthA',kind:'month',title:'月度',projectId:'projA',period:'2026-11-01'});
+  upsert(s,{id:'weekA',kind:'week',title:'周计划',parentId:'monthA',period:'2026-11-30'});
+  upsert(s,{id:'dayA',kind:'day',title:'训练',parentId:'weekA',period:'2026-11-30'});
+  upsert(s,{id:'directDay',kind:'day',title:'直属项目',projectId:'projA',period:'2026-11-30'});
+  s=saveTaskProgress(s,'entity','dayA','',fields('2026-11-30','训练完成50轮',70));
+  s=saveTaskProgress(s,'entity','directDay','',fields('2026-11-30','数据准备',40));
+  s=saveBoardTask(s,{id:'boardA',title:'看板训练',period:'2026-11-30',dailyTaskId:'dayA',projectId:'projA'},'2026-11-30');
+  let project=relatedProgressScope(s,'projA'),month=relatedProgressScope(s,'monthA'),week=relatedProgressScope(s,'weekA');
+  assert.deepEqual(new Set(project.tasks.map(t=>t.id)),new Set(['monthA','weekA','dayA','directDay']));
+  assert.deepEqual(new Set(month.tasks.map(t=>t.id)),new Set(['weekA','dayA']));
+  assert.deepEqual(week.tasks.map(t=>t.id),['dayA']);
+  assert.deepEqual(project.boards.map(t=>t.id),['boardA']);
+  assert.deepEqual(month.boards.map(t=>t.id),['boardA']);
+  assert.deepEqual(week.boards.map(t=>t.id),['boardA']);
+  assert.equal(project.latest.find(t=>t.row.id==='dayA').latestRecord.text,'训练完成50轮');
+  s=saveTaskProgress(s,'entity','dayA','',fields('2026-12-01','更新结果',85));
+  assert.equal(relatedProgressScope(s,'monthA').latest.find(t=>t.row.id==='dayA').latestRecord.text,'更新结果');
+  s.entities.find(t=>t.id==='dayA').status='done';
+  assert.equal(relatedProgressScope(s,'monthA').counts.done,1);
+  assert.equal(manualTaskProgress(s.entities.find(t=>t.id==='monthA')),null);
+  assert.equal(relatedProgressScope(s,'monthA').boards.length,1);
+  assert.equal(validateState(s).entities.length,6);
+});
+test('changing the parent or project changes progress membership without copying history',()=>{
+  let s=emptyState();
+  upsert(s,{id:'pa',kind:'project',title:'A'});
+  upsert(s,{id:'pb',kind:'project',title:'B'});
+  upsert(s,{id:'ma',kind:'month',title:'A 的月度',projectId:'pa',period:'2026-11-01'});
+  upsert(s,{id:'mb',kind:'month',title:'B 的月度',projectId:'pb',period:'2026-11-01'});
+  upsert(s,{id:'w',kind:'week',title:'调研',parentId:'ma',period:'2026-11-30'});
+  s=saveTaskProgress(s,'entity','w','',fields('2026-11-30','调研阶段记录'));
+  assert.equal(relatedProgressScope(s,'ma').tasks.length,1);
+  upsert(s,{...s.entities.find(e=>e.id==='w'),parentId:'mb'},'2026-11-30');
+  assert.equal(relatedProgressScope(s,'ma').tasks.length,0);
+  assert.equal(relatedProgressScope(s,'mb').latest[0].latestRecord.text,'调研阶段记录');
+  assert.equal(relatedProgressScope(s,'pa').tasks.some(x=>x.id==='w'),false);
+  assert.equal(relatedProgressScope(s,'pb').tasks.some(x=>x.id==='w'),true);
+  assert.equal(s.entities.find(e=>e.id==='w').progressEntries.length,1);
+});
+test('project scope deduplicates tasks with both parent and project links',()=>{
+  const s=emptyState();
+  upsert(s,{id:'p',kind:'project',title:'P'});
+  upsert(s,{id:'m',kind:'month',title:'M',projectId:'p',period:'2026-11-01'});
+  upsert(s,{id:'w',kind:'week',title:'W',parentId:'m',projectId:'p',period:'2026-11-30'});
+  const scope=relatedProgressScope(s,'p');
+  assert.deepEqual(scope.tasks.map(x=>x.id),['m','w']);
+  assert.equal(scope.counts.total,2);
 });

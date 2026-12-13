@@ -66,7 +66,7 @@ try {
   }
   async function evaluate(expression){
     const result=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
-    if(result.exceptionDetails)throw Error(result.exceptionDetails.text);
+    if(result.exceptionDetails)throw Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
     return result.result.value;
   }
   async function clickAt(selector){
@@ -187,7 +187,7 @@ try {
   await evaluate("document.querySelector('[data-action=\\\"nav\\\"][data-id=\\\"project\\\"]').click()");
   await evaluate("document.querySelector('[data-action=\\\"new\\\"][data-id=\\\"project\\\"]').click()");
   await until(()=>evaluate("!!document.querySelector('#edit-form input[name=\\\"title\\\"]')"),'项目窗口未打开。');
-  await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='科研项目';document.querySelector('#edit-form select[name=\\\"projectStorageMode\\\"]').value='record';document.querySelector('#edit-form').requestSubmit()");
+  await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='科研项目';document.querySelector('#edit-form [name=\\\"projectStorageMode\\\"]').value='record';document.querySelector('#edit-form').requestSubmit()");
   const projectId=await until(async()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.kind==='project'&&x.title==='科研项目')?.id"),'项目未保存。');
   const dailyId=await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.kind==='day')?.id");
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"home\"]').click()");
@@ -260,6 +260,11 @@ try {
   assert.equal(await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value"),'尝试新的实验');
   assert.equal(await evaluate("document.querySelector('#edit-form select[name=\\\"projectId\\\"]').value"),projectId);
   assert.equal(await evaluate("document.querySelectorAll('#edit-form [data-category-picker]').length"),1);
+  assert.equal(await evaluate("document.querySelectorAll('#edit-form .category-custom-field:not([hidden])').length"),0);
+  await evaluate("(()=>{const picker=document.querySelector('#edit-form [data-category-picker]');picker.value='__custom__';picker.dispatchEvent(new Event('change',{bubbles:true}));})()");
+  assert.equal(await evaluate("document.querySelectorAll('#edit-form .category-custom-field:not([hidden])').length"),1);
+  await evaluate("(()=>{const picker=document.querySelector('#edit-form [data-category-picker]');picker.value='科研';picker.dispatchEvent(new Event('change',{bubbles:true}));})()");
+  assert.equal(await evaluate("document.querySelectorAll('#edit-form .category-custom-field:not([hidden])').length"),0);
   assert.equal(await evaluate("Array.from(document.querySelector('#edit-form [data-category-picker]').options).some(opt=>opt.value==='科研')"),true);
   await evaluate("(()=>{const select=document.querySelector('#edit-form [data-category-picker]');select.value='科研';select.dispatchEvent(new Event('change',{bubbles:true}));})()");
   assert.equal(await evaluate("document.querySelector('#edit-form input[name=' + JSON.stringify('category') + ']').value"),'科研');
@@ -282,7 +287,7 @@ try {
   assert.equal(await evaluate("document.querySelector('[data-action=\\\"idea-filter\\\"][data-id=\\\"生活\\\"]')!==null"),true);
   await evaluate("document.querySelector('[data-action=\\\"idea-new\\\"]').click()");
   await until(()=>evaluate("!!document.querySelector('#edit-form input[name=\\\"category\\\"]')"),'灵感分类输入不可用。');
-  assert.ok(await evaluate("document.querySelectorAll('#idea-category-options option').length")>=5);
+  assert.ok(await evaluate("document.querySelectorAll('#edit-form [data-category-picker] option').length")>=5);
   await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='新实验灵感';document.querySelector('#edit-form textarea[name=\\\"body\\\"]').value='实验构想';document.querySelector('#edit-form input[name=\\\"category\\\"]').value='科研';document.querySelector('#edit-form select[name=\\\"entityId\\\"]').value="+JSON.stringify(projectId)+";document.querySelector('#edit-form').requestSubmit()");
   await until(()=>evaluate("document.querySelector('.idea-card')?.textContent.includes('新实验灵感')"),'科研灵感未显示。');
   assert.equal(await evaluate("document.querySelector('.idea-card .idea-category-label').textContent"),'科研');
@@ -500,6 +505,18 @@ try {
   await evaluate('document.querySelector('+JSON.stringify('[data-action="progress-add"][data-id="step|'+projectId+'|'+projectStepId+'"]')+').click()');
   await evaluate("document.querySelector('#edit-form [name=\"text\"]').value='已经完成第一阶段数据清洗';document.querySelector('#edit-form [name=\"percent\"]').value='40';document.querySelector('#edit-form').requestSubmit()");
   assert.ok(await evaluate("document.querySelector('[aria-label=\"项目动态\"]')?.textContent.includes('已经完成第一阶段数据清洗')"));
+  assert.ok(await evaluate("document.querySelector('[aria-label=\"关联任务进展\"]')?.textContent.includes('子分类关联测试任务')"));
+  await evaluate('document.querySelector('+JSON.stringify('[data-action="progress-add"][data-id="step|'+projectId+'|'+projectStepId+'"]')+').click()');
+  assert.equal(await evaluate("document.querySelector('.task-progress-history-heading h3')?.textContent"),'进展记录（1）');
+  assert.equal(await evaluate("document.querySelector('.task-progress-history .timeline .long-text')?.textContent"),'已经完成第一阶段数据清洗');
+  assert.ok(await evaluate("document.querySelector('.task-progress-history .timeline')?.textContent.includes('40%')"));
+  await evaluate("document.querySelector('#edit-form .task-progress-history [data-action=\"progress-edit\"]').click()");
+  assert.equal(await evaluate("document.querySelector('#editor-title')?.textContent"),'编辑任务进展');
+  assert.equal(await evaluate("document.querySelector('#edit-form textarea[name=\"text\"]').value"),'已经完成第一阶段数据清洗');
+  await evaluate("document.querySelector('#edit-form [data-action=\"progress-new\"]').click()");
+  assert.equal(await evaluate("document.querySelector('#editor-title')?.textContent"),'记录任务进展');
+  assert.equal(await evaluate("document.querySelector('.task-progress-history .timeline')!==null"),true);
+  await evaluate("document.querySelector('#edit-form [data-action=\"close\"]').click()");
   await evaluate("document.querySelector('[data-action=\"activity-filter\"][data-id=\"operation\"]').click()");
   assert.equal(await evaluate("document.querySelector('[aria-label=\"项目动态\"]')?.textContent.includes('已经完成第一阶段数据清洗')"),false);
   await evaluate("document.querySelector('[data-action=\"activity-filter\"][data-id=\"progress\"]').click()");
@@ -753,12 +770,21 @@ try {
     assert.ok(await evaluate("document.querySelector('.task-list')===null"));
   }
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"project\"]').click()");
+  for(const kind of ['project','month','week','day']){
+    await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\""+kind+"\"]').click()");
+    assert.equal(await evaluate("document.querySelectorAll('[data-view-toolbar=\""+kind+"\"] .task-mode-switch button').length"),2);
+    assert.equal(await evaluate("document.querySelectorAll('[data-view-toolbar=\""+kind+"\"] svg').length"),2);
+    assert.equal(await evaluate("document.querySelector('[data-view-toolbar=\""+kind+"\"]').getBoundingClientRect().right <= document.querySelector('main').getBoundingClientRect().right + 2"),true);
+  }
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"project\"]').click()");
   await evaluate("document.querySelector('[data-action=\"task-view-mode\"][data-id=\"project|rows\"]').click()");
   assert.ok(await evaluate("document.querySelector('.task-list')!==null"));
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"global-board\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('[data-view-toolbar=\"global-board\"] svg').length"),2);
   await evaluate("document.querySelector('[data-action=\"task-view-mode\"][data-id=\"global-board|rows\"]').click()");
   assert.ok(await evaluate("document.querySelector('.task-list')!==null"));
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"backlog\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('[data-view-toolbar=\"backlog\"] svg').length"),2);
   await evaluate("document.querySelector('[data-action=\"task-view-mode\"][data-id=\"backlog|rows\"]').click()");
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.taskViews.backlog"),'rows');
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"settings\"]').click()");
@@ -771,6 +797,76 @@ try {
     assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).settings.taskCategoryColors["+JSON.stringify(colorCategory)+"]"),'#123456');
   }
 
+
+  // Shopping checklist: linked item, category colors, view switching, filtering and completion.
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"shopping\"]').click()");
+  assert.ok(await evaluate("document.querySelector('.page-heading h2')?.textContent.includes('购物清单')"));
+  assert.equal(await evaluate("document.querySelectorAll('.shopping-stats button').length"),3);
+  await evaluate("document.querySelector('[data-action=\"shopping-new\"]').click()");
+  assert.equal(await evaluate("document.querySelector('#editor-title').textContent"),'新增购物物品');
+  await evaluate("(()=>{const f=document.querySelector('#edit-form');f.elements.title.value='购物测试移动硬盘';f.elements.category.value='科研/电子设备';f.elements.quantity.value='2';f.elements.unit.value='个';f.elements.notes.value='2TB 固态硬盘';f.elements.entityId.value="+JSON.stringify(secondTaskId)+";f.requestSubmit();})()");
+  const shoppingId=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).shoppingItems.find(x=>x.title==='购物测试移动硬盘')?.id"),'购物物品未保存');
+  assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).shoppingItems.find(x=>x.id==='${shoppingId}').entityId`),secondTaskId);
+  assert.equal(await evaluate("document.querySelectorAll('.shopping-category-section').length"),1);
+  assert.ok(await evaluate("document.querySelector('[data-shopping-category=\"科研\"]')!==null"));
+  assert.equal(await evaluate("document.querySelector('.shopping-item').getAttribute('style').includes('--shopping-color')"),true);
+  assert.ok(await evaluate("document.querySelector('.shopping-item-text').getBoundingClientRect().width >= 130"),'图块内物品文字区域过窄');
+  assert.ok(await evaluate("(()=>{const card=document.querySelector('.shopping-item'),text=card.querySelector('.shopping-item-text'),actions=card.querySelector('.shopping-item-actions');return text.getBoundingClientRect().bottom <= actions.getBoundingClientRect().top+2})()"),'图块操作按钮占据了文字位置');
+  assert.ok(await evaluate("(()=>{const title=document.querySelector('.shopping-title');const r=title.getBoundingClientRect();return r.width>=130&&r.height<60})()"),'购物物品名称发生异常纵向换行');
+  await evaluate(`document.querySelector('[data-shopping-done="${shoppingId}"]').click()`);
+  assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).shoppingItems.find(x=>x.id==='${shoppingId}').done`),true);
+  await evaluate("document.querySelector('[data-action=\"shopping-status\"][data-id=\"open\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.shopping-item').length"),0);
+  await evaluate("document.querySelector('[data-action=\"shopping-status\"][data-id=\"done\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.shopping-item').length"),1);
+  assert.equal(await evaluate("document.querySelectorAll('.shopping-layout-switch svg').length"),2);
+  assert.equal(await evaluate("document.querySelectorAll('.shopping-layout-switch button[aria-pressed]').length"),2);
+  await evaluate("document.querySelector('[data-action=\"shopping-view\"][data-id=\"rows\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.shopping-rows .shopping-item').length"),1);
+  assert.ok(await evaluate("document.querySelector('.shopping-rows .shopping-title').getBoundingClientRect().width>=130"),'列表展示文字区域过窄');
+  await evaluate("document.querySelector('[data-action=\"shopping-group-toggle\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.shopping-category-section').length"),0);
+  await evaluate("document.querySelector('[data-action=\"shopping-group-toggle\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"shopping-bulk-toggle\"]').click()");
+  await evaluate(`document.querySelector('[data-shopping-select="${shoppingId}"]').click()`);
+  await evaluate("document.querySelector('[data-action=\"shopping-bulk-open\"]').click()");
+  await evaluate("document.querySelector('#edit-form').requestSubmit()");
+  assert.equal(await evaluate(`JSON.parse(localStorage.getItem('focusos.v2')).shoppingItems.find(x=>x.id==='${shoppingId}').done`),false);
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"day\"]').click()");
+  await evaluate(`document.querySelector('[data-action="detail"][data-id="${secondTaskId}"]').click()`);
+  assert.ok(await evaluate("document.body.textContent.includes('关联购物物品')"));
+  assert.ok(await evaluate("document.body.textContent.includes('购物测试移动硬盘')"));
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"shopping\"]').click()");
+  // Calendar can create a daily task directly on the selected date.
+  await evaluate("document.querySelector('[data-action=\\\"nav\\\"][data-id=\\\"calendar\\\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('[data-action=\\\"calendar-task-new\\\"]').length"),1);
+  assert.equal(await evaluate("document.querySelectorAll('[data-action=\\\"event-new\\\"]').length"),1);
+  const calendarTarget='2026-12-16';
+  await evaluate("document.querySelector('[data-action=\\\"calendar-day\\\"][data-id=\\\"2026-12-16\\\"]').click()");
+  assert.equal(await evaluate("document.querySelector('[data-action=\\\"calendar-day\\\"][data-id=\\\"2026-12-16\\\"]').getAttribute('aria-pressed')"),'true');
+  await evaluate("document.querySelector('[data-action=\\\"calendar-task-new\\\"]').click()");
+  assert.equal(await evaluate("document.querySelector('#edit-form input[name=\\\"period\\\"]').value"),calendarTarget);
+  await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='日历直接创建任务';document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.some(e=>e.title==='日历直接创建任务'&&e.kind==='day'&&e.period==='2026-12-16')"),'日历任务未保存到指定日期');
+  assert.equal(await evaluate("document.querySelector('[data-action=\\\"calendar-day\\\"][data-id=\\\"2026-12-16\\\"]').textContent.includes('0/1')"),true);
+  // Shopping conversion follows inbox conversion, and keeps the shopping record linked to its task.
+  await evaluate("document.querySelector('[data-action=\\\"nav\\\"][data-id=\\\"shopping\\\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"shopping-status\"][data-id=\"all\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"shopping-new\"]').click()");
+  await evaluate("(()=>{const f=document.querySelector('#edit-form');f.elements.title.value='待整理的购买事项';f.elements.category.value='生活/日用品';f.elements.quantity.value='3';f.elements.unit.value='包';f.elements.notes.value='周末采购';f.requestSubmit();})()");
+  const convertShoppingId=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).shoppingItems.find(x=>x.title==='待整理的购买事项')?.id"),'购物物品未保存');
+  await evaluate(`document.querySelector('[data-action="shopping-convert"][data-id="${convertShoppingId}"]').click()`);
+  assert.equal(await evaluate("document.querySelector('#editor-title').textContent"),'整理为规划事项');
+  await evaluate("document.querySelector('#edit-form select[name=\"kind\"]').value='week';document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("!!document.querySelector('#edit-form input[name=\"shoppingId\"]')"),'未打开购物事项编辑');
+  assert.equal(await evaluate("document.querySelector('#edit-form input[name=\"title\"]').value"),'待整理的购买事项');
+  assert.equal(await evaluate("document.querySelector('#edit-form input[name=\"category\"]').value"),'生活/日用品');
+  assert.ok(await evaluate("document.querySelector('#edit-form textarea[name=\"notes\"]').value.includes('3 包')"));
+  await evaluate("document.querySelector('#edit-form').requestSubmit()");
+  const createdShoppingTask=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).shoppingItems.find(x=>x.id==="+JSON.stringify(convertShoppingId)+")?.entityId"),'未建立购物关联');
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.id==="+JSON.stringify(createdShoppingTask)+")?.kind"),'week');
+  assert.ok(await evaluate("document.querySelector('[data-action=\"detail\"][data-id="+JSON.stringify(createdShoppingTask)+"]')!==null"));
+  assert.ok(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).shoppingItems.some(x=>x.id==="+JSON.stringify(convertShoppingId)+")"));
   console.log('Browser verification passed: undo/redo, experiments, templates, deadlines, multi-reminders, Obsidian exports, dashboard and project files.');
 
 
