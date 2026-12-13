@@ -2,6 +2,7 @@ import { validateProgressFields, progressSummary } from './task-progress.js';
 import { validateReimbursement, reconcileReimbursementLinks } from './reimbursements.js';
 import { validateSoftwareProject, reconcileSoftwareReferences } from './software-development.js';
 import { validateShoppingItems } from './shopping.js';
+import { validateInsights } from './insights.js';
 
 export const defaultCategories = ['生活', '科研', '工作', '学习', '其他'];
 export const unclassifiedCategory = '未分类';
@@ -49,7 +50,7 @@ export function categoryPaths(state) {
   for (const path of state?.settings?.categories || []) {
     if (typeof path === 'string' && path.trim()) known.add(path.trim());
   }
-  for (const collection of ['entities', 'inbox', 'inspirations', 'boardTasks', 'shoppingItems']) {
+  for (const collection of ['entities', 'inbox', 'inspirations', 'boardTasks', 'shoppingItems', 'insightEntries']) {
     for (const record of state?.[collection] || []) {
       if (record.category?.trim()) known.add(record.category.trim());
     }
@@ -119,7 +120,7 @@ export function periodDistance(kind, from, to) {
 }
 export const reviewDate = (kind, today = dateKey()) => shiftPeriod(kind === 'day' ? 'week' : 'month', period(kind === 'day' ? 'week' : 'month', today));
 export function emptyState() {
-  return { version: 2, entities: [], boardTasks: [], events: [], inbox: [], inspirations: [], experiments: [], experimentTemplates: [], reimbursements: [], softwareProjects: [], shoppingItems: [], trash: [], logs: [], vaults: [], links: [], periodReviews: [], planningSessions: [], settings: { name: 'weiwei', categories: [] }, legacy: null };
+  return { version: 2, entities: [], boardTasks: [], events: [], inbox: [], inspirations: [], experiments: [], experimentTemplates: [], reimbursements: [], softwareProjects: [], shoppingItems: [], insightEntries: [], trash: [], logs: [], vaults: [], links: [], periodReviews: [], planningSessions: [], settings: { name: 'weiwei', categories: [] }, legacy: null };
 }
 export function migrate(old, today = dateKey()) {
   if (old?.version === 2) return validateState(old);
@@ -479,6 +480,9 @@ export function withoutEntities(state, ids) {
         feature.taskRef?.startsWith('entity:')?{...feature,taskRef:''}:feature)
     })),
     shoppingItems: (state.shoppingItems||[]).map(row=>removed.has(row.entityId)?{...row,entityId:''}:row),
+    insightEntries:(state.insightEntries||[]).map(row=>({...row,
+      entityId:removed.has(row.entityId)?'':row.entityId,
+      relatedIds:row.relatedIds.filter(id=>!removed.has(id))})),
     reimbursements: (state.reimbursements||[]).map(row=>({
       ...row,
       ...(removed.has(row.projectId)?{projectId:'',projectStepId:''}:{}),
@@ -496,7 +500,7 @@ export function withoutEntities(state, ids) {
   };
 }
 
-const recoverable = ['entities', 'boardTasks', 'events', 'inbox', 'inspirations', 'experiments', 'reimbursements', 'softwareProjects', 'shoppingItems'];
+const recoverable = ['entities', 'boardTasks', 'events', 'inbox', 'inspirations', 'experiments', 'reimbursements', 'softwareProjects', 'shoppingItems', 'insightEntries'];
 const relations = {
   entities: { parentId: 'entities', projectId: 'entities', suspendedBy: 'entities', sourceEntityId: 'entities' },
   inbox: { entityId: 'entities' },
@@ -505,7 +509,8 @@ const relations = {
   experiments: { projectId: 'entities', taskId: 'entities' },
   reimbursements: {projectId:'entities',entityId:'entities',boardTaskId:'boardTasks'},
   softwareProjects: { projectId:'entities' },
-  shoppingItems: { entityId:'entities' }
+  shoppingItems: { entityId:'entities' },
+  insightEntries: { entityId:'entities' }
 };
 const itemKey = (collection, id) => collection + ':' + id;
 const validRecordId = id => typeof id === 'string' && /^[a-zA-Z0-9-]+$/.test(id);
@@ -516,6 +521,8 @@ function detachUnavailable(state, collection, record) {
     if (next[field] && !(collection === target && next[field] === next.id) &&
         !state[target].some(item => item.id === next[field])) next[field] = '';
   }
+  if(collection==='insightEntries')next.relatedIds=(next.relatedIds||[])
+    .filter(id=>state.entities.some(entity=>entity.id===id)&&id!==next.entityId);
   if ('stepId' in next && !next.entityId) next.stepId = '';
   if ('sourceStepId' in next && !next.sourceEntityId) next.sourceStepId = '';
   if(collection==='softwareProjects') {
@@ -972,6 +979,8 @@ export function validateState(value) {
   });
   s.shoppingItems ??= [];
   s.shoppingItems = validateShoppingItems(s,s.shoppingItems);
+  s.insightEntries ??= [];
+  s.insightEntries = validateInsights(s,s.insightEntries);
   s.trash ??= [];
   validateTrash(s);
   s.settings ||= { name: 'weiwei' };

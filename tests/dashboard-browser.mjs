@@ -867,6 +867,39 @@ try {
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.id==="+JSON.stringify(createdShoppingTask)+")?.kind"),'week');
   assert.ok(await evaluate("document.querySelector('[data-action=\"detail\"][data-id="+JSON.stringify(createdShoppingTask)+"]')!==null"));
   assert.ok(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).shoppingItems.some(x=>x.id==="+JSON.stringify(convertShoppingId)+")"));
+
+  // Insight records can be created from projects and viewed or converted later.
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"project\"]').click()");
+  await evaluate("document.querySelector('[data-action=\"detail\"][data-id=\""+projectId+"\"]').click()");
+  assert.ok(await evaluate("!!document.querySelector('[data-action=\"insight-new\"][data-id=\""+projectId+"\"]')"));
+  await evaluate("document.querySelector('[data-action=\"insight-new\"][data-id=\""+projectId+"\"]').click()");
+  assert.equal(await evaluate("document.querySelector('#editor-title').textContent"),'记录感悟');
+  await evaluate("(()=>{const f=document.querySelector('#edit-form');f.elements.title.value='项目复盘感悟';f.elements.body.value='**改进实验设计**并记录方法';f.elements.date.value='2026-12-13';f.elements.tags.value='实验,方法';f.elements.important.value='important';f.querySelector('[data-category-picker]').value='技术思考';f.querySelector('[data-category-picker]').dispatchEvent(new Event('change',{bubbles:true}));f.requestSubmit();})()");
+  const insightId=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).insightEntries.find(x=>x.title==='项目复盘感悟')?.id"),'感悟记录未保存');
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).insightEntries.find(x=>x.id==="+JSON.stringify(insightId)+")?.entityId"),projectId);
+  assert.ok(await evaluate("document.querySelector('[aria-label=\"关联感悟记录\"]').textContent.includes('项目复盘感悟')"));
+  await evaluate("document.querySelector('[data-action=\"insight-convert-idea\"][data-id=\""+insightId+"\"]').click()");
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).inspirations.some(x=>x.title==='项目复盘感悟')"),true);
+  await evaluate("document.querySelector('[data-action=\"insight-convert-task\"][data-id=\""+insightId+"\"]').click()");
+  assert.equal(await evaluate("document.querySelector('#editor-title').textContent"),'将感悟整理为任务');
+  await evaluate("document.querySelector('#edit-form [name=\"kind\"]').value='week';document.querySelector('#edit-form').requestSubmit()");
+  await until(()=>evaluate("!!document.querySelector('#edit-form [name=\"insightId\"]')"),'感悟任务表单未打开');
+  assert.equal(await evaluate("document.querySelector('#edit-form input[name=\"title\"]').value"),'项目复盘感悟');
+  await evaluate("document.querySelector('#edit-form').requestSubmit()");
+  const insightConvertedTask=await until(()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).insightEntries.find(x=>x.id==="+JSON.stringify(insightId)+")?.convertedTaskId"),'感悟任务转换未保存');
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.some(x=>x.id==="+JSON.stringify(insightConvertedTask)+")"),true);
+  await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"insights\"]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.insight-stats button').length"),4);
+  assert.ok(await evaluate("document.querySelector('.insight-card h3').textContent.includes('项目复盘感悟')"));
+  await evaluate("document.querySelector('[data-action=\"insight-view\"][data-id=\"timeline\"]').click()");
+  assert.ok(await evaluate("document.querySelector('.insight-timeline')!==null"));
+  await evaluate("document.querySelector('#insight-category').value='技术思考';document.querySelector('#insight-category').dispatchEvent(new Event('change',{bubbles:true}))");
+  assert.equal(await evaluate("document.querySelectorAll('.insight-card').length"),1);
+  await evaluate("document.querySelector('[data-action=\"insight-view\"][data-id=\"rows\"]').click()");
+  assert.ok(await evaluate("document.querySelector('.insight-list')!==null"));
+  await evaluate("document.querySelector('[data-action=\"insight-edit\"][data-id=\""+insightId+"\"]').click()");
+  assert.equal(await evaluate("document.querySelector('#edit-form textarea[name=\"body\"]').value"),'**改进实验设计**并记录方法');
+  await evaluate("document.querySelector('#edit-form [data-action=\"close\"]').click()");
   console.log('Browser verification passed: undo/redo, experiments, templates, deadlines, multi-reminders, Obsidian exports, dashboard and project files.');
 
 
