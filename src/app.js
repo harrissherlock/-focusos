@@ -11,7 +11,7 @@ import { projectTimeline, saveExperiment, saveDeadlineReminders, scheduledRemind
 import { operationJournal } from './operation-history.js';
 import { defaultExperimentTemplates, customExperimentTemplates, templateById, saveCustomTemplate, deleteCustomTemplate, experimentFromTemplate } from './experiment-templates.js';
 import { obsidianTaskDocuments, obsidianSyncSettings, writeObsidianTasks } from './obsidian-export.js';
-import { manualTaskProgress, saveTaskProgress, deleteTaskProgress, progressSummary } from './task-progress.js';
+import { manualTaskProgress, saveTaskProgress, deleteTaskProgress, progressSummary, relatedProgressScope } from './task-progress.js';
 import { saveSoftwareProject, saveSoftwareFeature, deleteSoftwareFeature,
   saveSoftwareSummary, softwareCounts, softwareOverview, ensureFocusOSSoftware,
   softwareStatuses, featureStatuses, featurePriorities } from './software-development.js';
@@ -966,16 +966,42 @@ function detail() {
   const p = progress(state, e), childKind = kinds[kinds.indexOf(e.kind) + 1];
   const associated = state.links.filter(l => l.entityId === e.id);
   return `<div class="page-heading"><div><p>${labels[e.kind]}详情</p><h2>${esc(e.title)}</h2></div><div class="tool-actions">${button('返回列表', 'back')}${button('复制事项链接', 'copy-link', e.id)}${button('编辑', 'edit', e.id, 'pill')}${button('记录进展','progress-add','entity|'+e.id+'|')}${button('截止日期与提醒','reminder-settings','entity|'+e.id)}${button(e.kind === 'project' ? '删除项目' : '删除任务', 'delete-entity', e.id, 'text-button danger-button')}</div></div><div class="two-columns"><section class="panel"><div class="status-line"><span class="badge">${itemStatus(e)}</span>${manualTaskProgress(e)!==null?`<b>${manualTaskProgress(e)}%</b><span>手动进度</span>`:''}</div><p class="section-copy">分类：${esc(categoryOf(state,e).replaceAll('/', ' / '))}</p>${e.deadline?`<p class="section-copy">截止日期：${esc(e.deadline)}</p>`:''}${(e.reminders?.length||e.remindAt)?`<p class="section-copy">已设置 ${new Set([...(e.reminders||[]),e.remindAt].filter(Boolean)).size} 次提醒</p>`:''}${e.obsidianTask && e.notes ? `<div class="markdown">${markdown(e.notes)}</div>` : e.notes || e.kind !== 'day' ? `<p class="long-text">${esc(e.notes || '添加目标、阶段和预期成果，让规划更清晰。')}</p>` : ''}${e.projectStepId?`<p class="section-copy">所属项目子分类：${esc(projectStepPath(state,projectOf(state,e)?.id,e.projectStepId))}</p>`:''}${e.kind !== 'project' ? `<p class="section-copy">当前周期 ${esc(e.period)} · 原始周期 ${esc(e.originalPeriod)} · 顺延 ${e.rollovers || 0} 次</p>` : ''}${entity(e.sourceEntityId) ? `<p class="section-copy">原收集记录关联：${button(esc(associationLabel({entityId: e.sourceEntityId, stepId: e.sourceStepId || ''})), 'detail', e.sourceEntityId)}</p>` : ''}${e.kind === 'project' ? projectFolder(e) : taskSource(e)}<div class="tool-actions">${e.status === 'active' ? button('移入待办库', 'pause', e.id) : e.status === 'paused' ? button('重新安排', 'resume', e.id) : ''}${button(e.archived ? '取消归档' : '归档事项', 'archive', e.id)}</div></section><section class="panel"><div class="panel-head"><h2>关联笔记</h2>${button('＋ 关联', 'link-note', e.id, 'pill')}</div>${associated.map(l => { const n = notes.find(n => n.id === l.noteId); return `<div class="note-association">${button(esc(n?.title || l.path || '关联笔记'), 'note', l.noteId)}<small>${n?.missing ? '文件缺失，请重新关联' : esc(n?.path || l.path || '索引尚未加载')}</small>${button('解除', 'unlink-note', l.id)}</div>`; }).join('') || empty('可关联 Obsidian 中的项目文档。')}</section></div>${e.kind === 'project' ? `<section class="panel"><div class="panel-head"><h2>阶段与里程碑</h2>${button('＋ 里程碑', 'milestone', e.id, 'pill')}</div>${(e.milestones || []).map(m => `<div class="milestone"><input type="checkbox" data-milestone="${m.id}" data-parent="${e.id}" aria-label="完成里程碑 ${esc(m.title)}" ${m.done ? 'checked' : ''}><div><strong>${esc(m.title)}</strong><small>${esc(m.date || '未设置日期')} · 权重 ${m.weight}</small></div>${button('编辑', 'edit-milestone', m.id)}${button('删除', 'delete-milestone', m.id)}</div>`).join('') || empty('为重要阶段设置里程碑，可根据权重计算项目进度。')}</section>` : ''}${`<section class="panel"><div class="panel-head"><div><h2>${e.kind === 'project' ? '项目子分类' : '任务环节'}</h2><p class="section-copy">${e.kind==='project'?'支持多级子分类，任务创建时可以直接关联。':'支持多级环节拆分。'}</p></div>${button(e.kind==='project'?'＋ 添加任务子分类':'＋ 添加环节', 'task-step-add', e.id, 'pill')}</div>
-    <div class="task-phase-tree">${taskPhaseTree(e) || empty('尚未添加下级环节。')}</div></section>`}${childKind ? `<section class="panel"><div class="panel-head"><h2>关联${labels[childKind]}</h2>${button('＋ 创建', 'child', e.id, 'pill')}</div><div class="work-grid">${children(state, e.id).map(e => card(e)).join('')}</div>${!children(state, e.id).length ? empty('尚未创建下级事项。') : ''}</section>` : ''}${activityPanel(e)}${reimbursementRelations(e)}${shoppingRelatedHtml(state,e)}${taskDependencyPanel(e)}${e.kind==='project'?projectTimelinePanel(e)+projectExperimentsPanel(e):''}<section class="panel"><div class="panel-head"><h2>关联灵感</h2>${button('＋ 记录灵感', 'idea-new', e.id, 'pill')}</div>${inspirationCards(state.inspirations.filter(idea => idea.entityId === e.id)) || empty('暂无关联灵感。')}</section>`;
+    <div class="task-phase-tree">${taskPhaseTree(e) || empty('尚未添加下级环节。')}</div></section>`}${childKind ? `<section class="panel"><div class="panel-head"><h2>关联${labels[childKind]}</h2>${button('＋ 创建', 'child', e.id, 'pill')}</div><div class="work-grid">${children(state, e.id).map(e => card(e)).join('')}</div>${!children(state, e.id).length ? empty('尚未创建下级事项。') : ''}</section>` : ''}${linkedTaskProgressPanel(e)}${activityPanel(e)}${reimbursementRelations(e)}${shoppingRelatedHtml(state,e)}${taskDependencyPanel(e)}${e.kind==='project'?projectTimelinePanel(e)+projectExperimentsPanel(e):''}<section class="panel"><div class="panel-head"><h2>关联灵感</h2>${button('＋ 记录灵感', 'idea-new', e.id, 'pill')}</div>${inspirationCards(state.inspirations.filter(idea => idea.entityId === e.id)) || empty('暂无关联灵感。')}</section>`;
+}
+function linkedTaskProgressPanel(item) {
+  const scope=relatedProgressScope(state,item.id);
+  if(!scope.tasks.length&&!scope.boards.length)return '';
+  const {total,done,open}=scope.counts;
+  const taskRows=scope.latest.map(({row,latestRecord,latestLog})=>{
+    const percentage=manualTaskProgress(row);
+    const newerLog=latestLog&&(!latestRecord||latestLog.at.slice(0,10)>=latestRecord.date);
+    const recent=newerLog?latestLog?.text:latestRecord?.text||latestRecord?.nextSteps||'';
+    const date=newerLog?latestLog?.at.slice(0,10):latestRecord?.date;
+    const relatedProject=projectOf(state,row);
+    return `<div class="linked-task-progress-row" data-linked-progress-task="${esc(row.id)}">
+      <div><strong>${esc(row.title)}</strong><small>${esc(labels[row.kind])} · ${row.status==='done'?'已完成':row.status==='paused'?'已暂缓':'进行中'}${percentage===null?'':' · 手动进度 '+percentage+'%'}${relatedProject&&item.kind!=='project'?' · '+esc(relatedProject.title):''}</small>
+      ${recent?`<p class="section-copy">最近记录 · ${esc(date)}：${esc(recent)}</p>`:''}</div>
+      ${button('打开任务','detail',row.id)}
+    </div>`;
+  });
+  const boardRows=scope.boards.map(row=>`<div class="linked-task-progress-row" data-linked-board="${esc(row.id)}">
+    <div><strong>${esc(row.title)}</strong><small>看板任务 · ${row.stage==='done'?'已完成':'进行中'}${manualTaskProgress(row)==null?'':' · 手动进度 '+manualTaskProgress(row)+'%'}</small></div>
+    ${button('打开看板任务','board-edit',row.id)}
+  </div>`);
+  return `<section class="panel linked-task-progress" aria-label="关联任务进展">
+    <div class="panel-head"><div><h2>关联任务进展</h2>
+    <p class="section-copy">自动汇总关联的下级任务与看板任务；完成情况随原任务更新。</p></div></div>
+    <p class="linked-progress-summary">关联任务 ${total} 项 · 已完成 ${done} 项 · 进行中及暂缓 ${open} 项
+      ${scope.boards.length?' · 看板任务 '+scope.boards.length+' 项':''}</p>
+    ${taskRows.concat(boardRows).join('')}
+  </section>`;
 }
 function activityPanel(item) {
   const isProject=item.kind==='project';
-  const related=isProject?state.entities.filter(row=>row.id===item.id||
-    projectOf(state,row)?.id===item.id):[item];
+  const scope=relatedProgressScope(state,item.id);
+  const related=scope.entities;
   const relatedIds=new Set(related.map(row=>row.id));
-  const boards=isProject?state.boardTasks.filter(row=>row.projectId===item.id||
-    projectOf(state,entity(row.dailyTaskId))?.id===item.id):
-    item.kind==='day'?state.boardTasks.filter(row=>row.dailyTaskId===item.id):[];
+  const boards=scope.boards;
   const all=[];
   const addProgress=(row,kind,ownerId,stepId='',source='')=>{
     for(const entry of row.progressEntries||[]) {
@@ -988,7 +1014,8 @@ function activityPanel(item) {
           <div class="tool-actions">
             ${button('编辑','progress-edit',link)}
             ${button('删除','progress-delete',link,'text-button danger-button')}
-            ${kind==='entity'&&ownerId!==item.id?button('查看任务','detail',ownerId):''}
+            ${(kind==='entity'||kind==='step')&&ownerId!==item.id?button('查看任务','detail',ownerId):''}
+          ${kind==='board'?button('查看看板','board-edit',ownerId):''}
           </div></div>`});
     }
   };
@@ -1025,7 +1052,7 @@ function activityPanel(item) {
   const selected=all.filter(record=>activityFilter==='all'||record.type===activityFilter);
   return `<section class="panel" aria-label="${isProject?'项目动态':'任务动态'}">
     <div class="panel-head"><div><h2>${isProject?'项目动态':'任务动态'}</h2>
-      <p class="section-copy">按时间查看工作进展和操作记录${isProject?'，包含项目关联任务及其子分类':''}。</p></div>
+      <p class="section-copy">按时间汇总此${isProject?'项目':'任务'}及其关联下级任务、任务环节和看板任务的进展。来源任务的修改会自动更新此处。</p></div>
       ${button('＋ 记录进展','progress-add','entity|'+item.id+'|','pill')}</div>
     <div class="daily-view-switch" role="group" aria-label="筛选项目动态">
       ${[['all','全部动态'],['progress','工作进展'],['operation','操作记录']].map(([id,label])=>
