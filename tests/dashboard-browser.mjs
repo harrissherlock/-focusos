@@ -505,6 +505,7 @@ try {
   await evaluate('document.querySelector('+JSON.stringify('[data-action="progress-add"][data-id="step|'+projectId+'|'+projectStepId+'"]')+').click()');
   await evaluate("document.querySelector('#edit-form [name=\"text\"]').value='已经完成第一阶段数据清洗';document.querySelector('#edit-form [name=\"percent\"]').value='40';document.querySelector('#edit-form').requestSubmit()");
   assert.ok(await evaluate("document.querySelector('[aria-label=\"项目动态\"]')?.textContent.includes('已经完成第一阶段数据清洗')"));
+  assert.ok(await evaluate("document.querySelector('[aria-label=\"关联任务进展\"]')?.textContent.includes('子分类关联测试任务')"));
   await evaluate('document.querySelector('+JSON.stringify('[data-action="progress-add"][data-id="step|'+projectId+'|'+projectStepId+'"]')+').click()');
   assert.equal(await evaluate("document.querySelector('.task-progress-history-heading h3')?.textContent"),'进展记录（1）');
   assert.equal(await evaluate("document.querySelector('.task-progress-history .timeline .long-text')?.textContent"),'已经完成第一阶段数据清洗');
