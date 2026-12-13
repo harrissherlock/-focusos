@@ -1,5 +1,5 @@
 import {escape as esc,markdown} from './markdown.js';
-import {categoryPaths,categoryOf,projectOf} from './domain.js';
+import {categoryPaths,categoryOf,projectOf,dateKey} from './domain.js';
 import {insightOverview,insightsForEntity,insightRelationIds,insightKinds} from './insights.js';
 
 const option=(id,title,selected)=>'<option value="'+esc(id)+'" '+(id===selected?'selected':'')+'>'+esc(title)+'</option>';
@@ -15,7 +15,7 @@ export function insightEditorHtml(state,entry={},defaultEntityId='') {
     .map(e=>option(e.id,e.title+(e.period?' · '+e.period:''),primary)).join('');
   return '<label>标题<input name="title" required maxlength="200" value="'+esc(entry.title||'')+'"></label>'+
     '<label>感悟内容（支持 Markdown）<textarea name="body" maxlength="20000" rows="7" required>'+esc(entry.body||'')+'</textarea></label>'+
-    '<div class="form-row"><label>记录日期<input name="date" type="date" required value="'+esc(entry.date||new Date().toLocaleDateString('en-CA'))+'"></label>'+
+    '<div class="form-row"><label>记录日期<input name="date" type="date" required value="'+esc(entry.date||dateKey())+'"></label>'+
     '<label>重要程度<select name="important">'+option('normal','普通',entry.important?'important':'normal')+option('important','重要',entry.important?'important':'normal')+'</select></label></div>'+
     '<div class="category-editor-fields"><label>感悟分类<select data-category-picker aria-label="感悟分类">'+
       option('','请选择分类',custom?'__custom__':category)+
