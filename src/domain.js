@@ -521,6 +521,8 @@ function detachUnavailable(state, collection, record) {
     if (next[field] && !(collection === target && next[field] === next.id) &&
         !state[target].some(item => item.id === next[field])) next[field] = '';
   }
+  if(collection==='insightEntries')next.relatedIds=(next.relatedIds||[])
+    .filter(id=>state.entities.some(entity=>entity.id===id)&&id!==next.entityId);
   if ('stepId' in next && !next.entityId) next.stepId = '';
   if ('sourceStepId' in next && !next.sourceEntityId) next.sourceStepId = '';
   if(collection==='softwareProjects') {
