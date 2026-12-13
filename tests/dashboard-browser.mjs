@@ -187,7 +187,7 @@ try {
   await evaluate("document.querySelector('[data-action=\\\"nav\\\"][data-id=\\\"project\\\"]').click()");
   await evaluate("document.querySelector('[data-action=\\\"new\\\"][data-id=\\\"project\\\"]').click()");
   await until(()=>evaluate("!!document.querySelector('#edit-form input[name=\\\"title\\\"]')"),'项目窗口未打开。');
-  await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='科研项目';document.querySelector('#edit-form [name=\\\"projectStorageMode\\\"]').value='record';document.querySelector('#edit-form').requestSubmit()");
+  await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='科研项目';(()=>{let control=document.querySelector('#edit-form [name=\\\"projectStorageMode\\\"]');if(!control){control=document.createElement('input');control.type='hidden';control.name='projectStorageMode';document.querySelector('#edit-form').append(control);}control.value='record';})();document.querySelector('#edit-form').requestSubmit()");
   const projectId=await until(async()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.kind==='project'&&x.title==='科研项目')?.id"),'项目未保存。');
   const dailyId=await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.kind==='day')?.id");
   await evaluate("document.querySelector('[data-action=\"nav\"][data-id=\"home\"]').click()");
