@@ -102,9 +102,11 @@ export function insightsPageHtml(state,ui) {
       '<label>结束日期<input id="insight-to" type="date" value="'+esc(ui.to)+'"></label></div></section>'+
     '<div class="insight-toolbar"><span>符合条件的感悟：'+matches.length+' 条</span>'+
     '<div role="group" aria-label="感悟展示方式" class="insight-view-switch">'+
-      [['cards','图块展示','layout-grid'],['rows','列表展示','list'],['timeline','时间线','clock']].map(([id,label,icon])=>
-       '<button type="button" data-action="insight-view" data-id="'+id+'" title="'+label+'" aria-label="'+label+'" aria-pressed="'+(display===id)+'">'+
-       (icon==='layout-grid'?'▦':icon==='list'?'☷':'◷')+'</button>').join('')+'</div></div>'+
+      [['cards','图块展示','<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>'],
+       ['rows','列表展示','<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h12M9 12h12M9 18h12M3 6h2M3 12h2M3 18h2"/></svg>'],
+       ['timeline','时间线','<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="5" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="5" cy="19" r="2"/><path d="M11 5h10M11 12h10M11 19h10"/></svg>']
+      ].map(([id,label,icon])=>
+       '<button type="button" data-action="insight-view" data-id="'+id+'" title="'+label+'" aria-label="'+label+'" aria-pressed="'+(display===id)+'">'+icon+'</button>').join('')+'</div></div>'+
     (matches.length?insightCardsHtml(state,matches,display):'<p class="empty">没有符合条件的感悟记录。</p>')+
     '<section class="panel insight-sources"><h2>有感悟的项目与任务</h2><div class="insight-source-list">'+
       ([...sources.values()].sort((a,b)=>b.count-a.count).map(({entity,count})=>
