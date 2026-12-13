@@ -44,8 +44,8 @@ export function insightCardsHtml(state,rows,view='cards') {
     (row.tags.length?'<div class="insight-tags">'+row.tags.map(tag=>'<span>#'+esc(tag)+'</span>').join('')+'</div>':'')+
     insightSourceButtons(state,row)+
     '<div class="insight-actions">'+
-      (row.convertedTaskId?btn('查看关联任务','detail',row.convertedTaskId):btn('整理为任务','insight-convert-task',row.id))+
-      (row.convertedIdeaId?btn('查看灵感','idea-edit',row.convertedIdeaId):btn('整理为灵感','insight-convert-idea',row.id))+
+      (row.convertedTaskId&&state.entities.some(e=>e.id===row.convertedTaskId)?btn('查看关联任务','detail',row.convertedTaskId):btn('整理为任务','insight-convert-task',row.id))+
+      (row.convertedIdeaId&&state.inspirations.some(e=>e.id===row.convertedIdeaId)?btn('查看灵感','idea-edit',row.convertedIdeaId):btn('整理为灵感','insight-convert-idea',row.id))+
       btn('编辑','insight-edit',row.id)+btn('删除','insight-delete',row.id,'text-button danger-button')+
     '</div></article>';
   if(view==='timeline') {
@@ -58,18 +58,32 @@ export function insightCardsHtml(state,rows,view='cards') {
 export function insightsPageHtml(state,ui) {
   const rows=state.insightEntries||[],metrics=insightOverview(state);
   const sources=new Map();
-  for(const row of rows)for(const id of insightRelationIds(row)) {
-    const entity=state.entities.find(e=>e.id===id);
-    if(!entity)continue;
-    const x=sources.get(id)||{entity,count:0};
-    x.count++;sources.set(id,x);
+  for(const row of rows) {
+    const linked=new Set();
+    for(const id of insightRelationIds(row)) {
+      const entity=state.entities.find(e=>e.id===id);
+      if(!entity)continue;
+      linked.add(id);
+      const project=projectOf(state,entity);
+      if(project)linked.add(project.id);
+    }
+    for(const id of linked) {
+      const entity=state.entities.find(e=>e.id===id);
+      const x=sources.get(id)||{entity,count:0};
+      x.count++;sources.set(id,x);
+    }
   }
   const matches=rows.filter(row=>
     (!ui.search||(row.title+' '+row.body+' '+row.tags.join(' ')).toLowerCase().includes(ui.search.toLowerCase()))&&
     (ui.category==='全部'||categoryOf(state,row)===ui.category||categoryOf(state,row).startsWith(ui.category+'/'))&&
     (!ui.important||row.important)&&
-    (!ui.source||insightRelationIds(row).includes(ui.source)||((ui.source.startsWith('project:'))&&
-      insightRelationIds(row).some(id=>projectOf(state,state.entities.find(e=>e.id===id))?.id===ui.source.slice(8))))&&
+    (ui.metric!=='projects'||insightRelationIds(row).some(id=>{
+      const entity=state.entities.find(e=>e.id===id);
+      return entity?.kind==='project'||Boolean(projectOf(state,entity));
+    }))&&
+    (ui.metric!=='tasks'||insightRelationIds(row).some(id=>state.entities.some(e=>e.id===id&&e.kind!=='project')))&&
+    (!ui.source||insightRelationIds(row).some(id=>id===ui.source||
+      projectOf(state,state.entities.find(e=>e.id===id))?.id===ui.source))&&
     (!ui.from||row.date>=ui.from)&&(!ui.to||row.date<=ui.to)
   ).sort((a,b)=>b.date.localeCompare(a.date)||b.updatedAt.localeCompare(a.updatedAt));
   const display=ui.view==='rows'?'rows':ui.view==='timeline'?'timeline':'cards';
