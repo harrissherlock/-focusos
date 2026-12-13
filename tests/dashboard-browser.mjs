@@ -185,9 +185,11 @@ try {
   await capture('dashboard-with-tasks-mobile');
   await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
   await evaluate("if(document.querySelector('#editor').open)document.querySelector('#editor').close()");
+  await until(()=>evaluate("!document.querySelector('#editor').open"),'任务编辑窗口未关闭。');
   await evaluate("document.querySelector('[data-action=\\\"nav\\\"][data-id=\\\"project\\\"]').click()");
+  await until(()=>evaluate("document.querySelector('[data-action=\\\"nav\\\"][data-id=\\\"project\\\"]').classList.contains('active')"),'项目导航未切换。');
   await evaluate("document.querySelector('[data-action=\\\"new\\\"][data-id=\\\"project\\\"]').click()");
-  await until(()=>evaluate("!!document.querySelector('#edit-form input[name=\\\"title\\\"]')"),'项目窗口未打开。');
+  await until(()=>evaluate("document.querySelector('#editor')?.open&&document.querySelector('#editor-title')?.textContent==='新建项目'"),'项目编辑窗口未打开。');
   await evaluate("document.querySelector('#edit-form input[name=\\\"title\\\"]').value='科研项目';(()=>{let control=document.querySelector('#edit-form [name=\\\"projectStorageMode\\\"]');if(!control){control=document.createElement('input');control.type='hidden';control.name='projectStorageMode';document.querySelector('#edit-form').append(control);}control.value='record';})();document.querySelector('#edit-form').requestSubmit()");
   const projectId=await until(async()=>evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.kind==='project'&&x.title==='科研项目')?.id"),'项目未保存。');
   const dailyId=await evaluate("JSON.parse(localStorage.getItem('focusos.v2')).entities.find(x=>x.kind==='day')?.id");
